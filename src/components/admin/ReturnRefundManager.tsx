@@ -51,8 +51,23 @@ export const ReturnRefundManager: React.FC = () => {
     processReturnRefund,
     dispatchReturnReplacement,
     ridersList,
+    orders,
+    outlets,
+    activeOutlet,
+    currentRole,
     currentUser,
   } = useStore();
+
+  const isSuperAdmin = currentRole === 'super_admin' || currentUser.role === 'super_admin';
+  const myStoreId = isSuperAdmin
+    ? activeOutlet?.id || outlets[0]?.id || 'out_hazratganj'
+    : currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
+
+  const scopedReturnRequests = returnExchangeRequests.filter((req) => {
+    const ord = orders.find((o) => o.id === req.orderId);
+    const ordStoreId = ord?.outletId || ord?.dispatchDetails?.outletId || 'out_hazratganj';
+    return ordStoreId === myStoreId;
+  });
 
   const [activeTab, setActiveTab] = useState<'policies' | 'requests' | 'terms_preview'>('requests');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -68,6 +83,7 @@ export const ReturnRefundManager: React.FC = () => {
     type: 'approve_pickup' | 'process_refund' | 'dispatch_replacement' | 'reject';
     request: ReturnExchangeRequest;
   } | null>(null);
+  const [viewingRequest, setViewingRequest] = useState<ReturnExchangeRequest | null>(null);
 
   // Form states for actions
   const [pickupDate, setPickupDate] = useState(() => {
@@ -89,8 +105,8 @@ export const ReturnRefundManager: React.FC = () => {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Filter requests
-  const filteredRequests = returnExchangeRequests.filter((req) => {
+  // Filter requests (strictly isolated to selected store)
+  const filteredRequests = scopedReturnRequests.filter((req) => {
     const matchesStatus = statusFilter === 'all' || req.status === statusFilter;
     const matchesCategory = categoryFilter === 'all' || req.categoryId === categoryFilter;
     const query = searchQuery.toLowerCase().trim();
@@ -105,11 +121,11 @@ export const ReturnRefundManager: React.FC = () => {
   });
 
   // Calculate metrics
-  const totalPending = returnExchangeRequests.filter((r) => r.status === 'requested').length;
-  const totalPickup = returnExchangeRequests.filter((r) => r.status === 'pickup_scheduled' || r.status === 'out_for_pickup').length;
-  const totalRefunded = returnExchangeRequests.filter((r) => r.status === 'refund_processed').length;
-  const totalReplacements = returnExchangeRequests.filter((r) => r.status === 'replacement_dispatched').length;
-  const totalRefundAmount = returnExchangeRequests
+  const totalPending = scopedReturnRequests.filter((r) => r.status === 'requested').length;
+  const totalPickup = scopedReturnRequests.filter((r) => r.status === 'pickup_scheduled' || r.status === 'out_for_pickup').length;
+  const totalRefunded = scopedReturnRequests.filter((r) => r.status === 'refund_processed').length;
+  const totalReplacements = scopedReturnRequests.filter((r) => r.status === 'replacement_dispatched').length;
+  const totalRefundAmount = scopedReturnRequests
     .filter((r) => r.status === 'refund_processed')
     .reduce((sum, r) => sum + r.refundAmount, 0);
 
@@ -240,139 +256,68 @@ export const ReturnRefundManager: React.FC = () => {
         </div>
       )}
 
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white rounded-2xl p-4 sm:p-6 shadow-md border border-blue-800">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="p-2 rounded-xl bg-blue-500/20 border border-blue-400/30">
-                <RotateCcw className="w-5 h-5 text-blue-300" />
-              </span>
-              <h2 className="text-lg sm:text-xl font-black tracking-tight">
-                Category Return, Refund & Exchange Master
-              </h2>
-            </div>
-            <p className="text-xs text-blue-200 max-w-2xl leading-relaxed">
-              Define return window closing timers, terms & conditions per product category. Review customer return requests, inspect photo proof, schedule doorstep pickups, disburse wallet refunds with +5% bonus, or dispatch replacements.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 self-start sm:self-center">
-            <button
-              type="button"
-              onClick={() => {
-                resetCategoryReturnPolicies();
-                showToast('Reset all category return policies to factory standards.', 'success');
-              }}
-              className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl border border-white/20 cursor-pointer transition-colors"
-            >
-              Reset Policies to Default
-            </button>
-          </div>
+      {/* Clean & Clear Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+        <div>
+          <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
+            <RotateCcw className="w-5 h-5 text-blue-600" />
+            <span>Refunds &amp; Returns</span>
+          </h2>
+          <p className="text-xs text-slate-500">
+            Clean and clear order refund and return management with instant actionable controls.
+          </p>
         </div>
 
-        {/* Top KPI Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5 pt-4 border-t border-blue-800/60 font-mono text-xs">
-          <div className="bg-blue-950/40 border border-blue-800/40 p-2.5 rounded-xl">
-            <span className="text-blue-300 text-[10px] uppercase font-sans font-bold block">
-              Pending Review
-            </span>
-            <span className="text-lg font-black text-white">{totalPending}</span>
-          </div>
-          <div className="bg-blue-950/40 border border-blue-800/40 p-2.5 rounded-xl">
-            <span className="text-amber-300 text-[10px] uppercase font-sans font-bold block">
-              Doorstep Pickup
-            </span>
-            <span className="text-lg font-black text-amber-300">{totalPickup}</span>
-          </div>
-          <div className="bg-blue-950/40 border border-blue-800/40 p-2.5 rounded-xl">
-            <span className="text-emerald-300 text-[10px] uppercase font-sans font-bold block">
-              Refunds Settled
-            </span>
-            <span className="text-lg font-black text-emerald-300">{totalRefunded}</span>
-          </div>
-          <div className="bg-blue-950/40 border border-blue-800/40 p-2.5 rounded-xl">
-            <span className="text-purple-300 text-[10px] uppercase font-sans font-bold block">
-              Replacements Sent
-            </span>
-            <span className="text-lg font-black text-purple-300">{totalReplacements}</span>
-          </div>
-          <div className="bg-blue-950/40 border border-blue-800/40 p-2.5 rounded-xl col-span-2 sm:col-span-1">
-            <span className="text-emerald-300 text-[10px] uppercase font-sans font-bold block">
-              Disbursed Value
-            </span>
-            <span className="text-sm font-black text-white truncate block">
-              {formatINR(totalRefundAmount)}
-            </span>
-          </div>
+        <div className="flex items-center gap-2 self-start sm:self-center">
+          <button
+            type="button"
+            onClick={() => setActiveTab('requests')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+              activeTab === 'requests'
+                ? 'bg-blue-600 text-white shadow-2xs'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            Orders Queue ({scopedReturnRequests.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('policies')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+              activeTab === 'policies'
+                ? 'bg-blue-600 text-white shadow-2xs'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            Category Policies ({categoryReturnPolicies.length})
+          </button>
         </div>
-      </div>
-
-      {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('requests')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-            activeTab === 'requests'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <RotateCcw className="w-4 h-4" />
-          <span>Customer Return Requests ({returnExchangeRequests.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('policies')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-            activeTab === 'policies'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <Sliders className="w-4 h-4" />
-          <span>Category Policy Settings ({categoryReturnPolicies.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('terms_preview')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-            activeTab === 'terms_preview'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          <span>Customer Terms & Window Rules</span>
-        </button>
       </div>
 
       {/* ========================================================================= */}
-      {/* TAB 1: CUSTOMER REQUESTS QUEUE */}
+      {/* TAB 1: CLEAN AND CLEAR ORDER ID, STATUS & ACTIONABLE BUTTONS */}
       {/* ========================================================================= */}
       {activeTab === 'requests' && (
-        <div className="space-y-4">
-          {/* Filters Bar */}
-          <div className="p-3 bg-white border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-              <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by Request ID, Order ID, Customer, Phone..."
-                  className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
+        <div className="space-y-3">
+          {/* Minimalist Filter Bar */}
+          <div className="p-3 bg-white border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+            <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+              <Search className="w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by Order ID..."
+                className="w-full text-xs px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-600"
+              />
+            </div>
 
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500 font-medium">Status:</span>
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="py-1.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-semibold focus:outline-none"
+                className="text-xs px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-600 cursor-pointer"
               >
                 <option value="all">All Statuses ({returnExchangeRequests.length})</option>
                 <option value="requested">Pending Review</option>
@@ -385,345 +330,214 @@ export const ReturnRefundManager: React.FC = () => {
                 <option value="completed">Completed</option>
                 <option value="rejected">Rejected</option>
               </select>
-
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="py-1.5 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-semibold focus:outline-none"
-              >
-                <option value="all">All Categories</option>
-                {categoryReturnPolicies.map((p) => (
-                  <option key={p.categoryId} value={p.categoryId}>
-                    {p.categoryName}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="text-xs text-slate-500 font-medium">
-              Showing <strong>{filteredRequests.length}</strong> cases
             </div>
           </div>
 
-          {/* Requests Grid / Table */}
+          {/* Clean and Clear Requests Table */}
           {filteredRequests.length === 0 ? (
-            <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-2">
-              <RotateCcw className="w-10 h-10 text-slate-300 mx-auto" />
-              <h4 className="text-sm font-bold text-slate-800">No return or exchange requests found</h4>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                No customer cases match the current filter criteria. Customers can initiate returns directly from their tracking screen.
+            <div className="p-8 text-center bg-white border border-slate-200 rounded-xl space-y-1">
+              <RotateCcw className="w-8 h-8 text-slate-300 mx-auto" />
+              <div className="text-xs font-bold text-slate-700">No return or refund orders found</div>
+              <p className="text-[11px] text-slate-400">
+                All customer orders are compliant or no returns match the search.
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {filteredRequests.map((req) => {
-                const isRefund = req.requestType === 'refund';
-                const isReplacement = req.requestType === 'replacement';
-                const isExchange = req.requestType === 'exchange';
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] border-b border-slate-200">
+                      <th className="py-3 px-3 whitespace-nowrap">Order ID</th>
+                      <th className="py-3 px-3 whitespace-nowrap">Status</th>
+                      <th className="py-3 px-3 text-right whitespace-nowrap">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredRequests.map((req) => {
+                      const isRefund = req.requestType === 'refund';
+                      const isReplacement = req.requestType === 'replacement';
+                      const isExchange = req.requestType === 'exchange';
 
-                return (
-                  <div
-                    key={req.id}
-                    className="p-4 bg-white border border-slate-200 hover:border-slate-300 rounded-2xl shadow-2xs transition-all space-y-3"
-                  >
-                    {/* Header Row */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono font-black text-slate-900 text-xs">
-                          {req.id}
-                        </span>
-                        <span className="text-slate-300">•</span>
-                        <span className="text-xs text-slate-600">
-                          Order: <strong className="font-mono text-slate-800">{req.orderId}</strong>
-                        </span>
-                        <span className="text-slate-300">•</span>
-                        <span className="text-[11px] text-slate-500">
-                          {new Date(req.requestedAt).toLocaleDateString('en-IN', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
+                      const getStatusBadgeStyle = (status: ReturnRequestStatus) => {
+                        switch (status) {
+                          case 'refund_processed':
+                          case 'completed':
+                            return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                          case 'inspected_passed':
+                            return 'bg-purple-50 text-purple-800 border-purple-200';
+                          case 'pickup_scheduled':
+                          case 'out_for_pickup':
+                          case 'item_picked_up':
+                            return 'bg-blue-50 text-blue-800 border-blue-200';
+                          case 'approved':
+                            return 'bg-indigo-50 text-indigo-800 border-indigo-200';
+                          case 'rejected':
+                            return 'bg-rose-50 text-rose-800 border-rose-200';
+                          default:
+                            return 'bg-amber-50 text-amber-800 border-amber-200';
+                        }
+                      };
 
-                      <div className="flex items-center gap-2">
-                        {/* Resolution Badge */}
-                        <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                            isRefund
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : isReplacement
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-purple-50 text-purple-800 border-purple-200'
-                          }`}
-                        >
-                          {isRefund ? (
-                            <Wallet className="w-3 h-3 text-emerald-600" />
-                          ) : isReplacement ? (
-                            <RefreshCw className="w-3 h-3 text-amber-600" />
-                          ) : (
-                            <ArrowLeftRight className="w-3 h-3 text-purple-600" />
-                          )}
-                          <span>
-                            {isRefund
-                              ? 'Refund Request'
-                              : isReplacement
-                              ? 'Replacement Request'
-                              : 'Exchange Request'}
-                          </span>
-                        </span>
-
-                        {/* Status Badge */}
-                        <span
-                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase font-mono border ${
-                            req.status === 'refund_processed' || req.status === 'completed'
-                              ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                              : req.status === 'rejected'
-                              ? 'bg-rose-100 text-rose-900 border-rose-300'
-                              : req.status === 'pickup_scheduled'
-                              ? 'bg-amber-100 text-amber-900 border-amber-300'
-                              : 'bg-blue-100 text-blue-900 border-blue-300'
-                          }`}
-                        >
-                          {req.status.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Request Details Grid */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                      {/* Product & Category */}
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                          Product & Category
-                        </span>
-                        <div className="font-bold text-slate-900">{req.productName}</div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                          <span className="font-mono">Qty: {req.quantity}</span>
-                          <span>•</span>
-                          <span className="font-mono font-bold text-slate-700">
-                            {formatINR(req.itemTotal)}
-                          </span>
-                          <span>•</span>
-                          <span className="text-blue-700 font-semibold">{req.categoryName}</span>
-                        </div>
-                        {(req.productSku || req.serialNumber) && (
-                          <div className="text-[11px] font-mono text-slate-600">
-                            <strong>SKU / Serial:</strong>{' '}
-                            {[req.productSku, req.serialNumber].filter(Boolean).join(' • ')}
-                          </div>
-                        )}
-                        {req.exchangeOptions && (
-                          <div className="text-[11px] font-medium text-purple-700 bg-purple-50 border border-purple-200 px-2 py-1 rounded-md">
-                            Requested Exchange:{' '}
-                            <strong>
-                              {req.exchangeOptions.requestedSize && `Size: ${req.exchangeOptions.requestedSize}`}
-                              {req.exchangeOptions.requestedColor && ` Color: ${req.exchangeOptions.requestedColor}`}
-                            </strong>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Customer & Reason */}
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                          Customer & Issue
-                        </span>
-                        <div className="font-bold text-slate-900">
-                          {req.customerName} ({req.customerPhone})
-                        </div>
-                        <div className="text-[11px] text-slate-700">
-                          <strong>Reason:</strong>{' '}
-                          <span className="text-amber-800 font-semibold">
-                            {req.reason.replace(/_/g, ' ').toUpperCase()}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-600 italic line-clamp-2">
-                          "{req.reasonDescription || 'No notes entered'}"
-                        </p>
-                      </div>
-
-                      {/* Doorstep Pickup & Settlement Info */}
-                      <div className="space-y-1 bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                          Doorstep Pickup & Fulfillment
-                        </span>
-                        <div className="text-[11px] text-slate-700 space-y-0.5">
-                          <div className="flex items-center gap-1.5 text-blue-800 font-bold">
-                            <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                            <span>
-                              {req.pickupSlot || 'Pickup pending schedule'}
+                      return (
+                        <tr key={req.id} className="hover:bg-slate-50/80 transition-colors">
+                          {/* ORDER ID */}
+                          <td className="py-3 px-3">
+                            <button
+                              type="button"
+                              onClick={() => setViewingRequest(req)}
+                              className="font-mono font-black text-blue-600 hover:text-blue-800 text-xs sm:text-sm hover:underline cursor-pointer block whitespace-nowrap text-left"
+                              title="Click to view details"
+                            >
+                              {req.orderId}
+                            </button>
+                            <span className="text-[11px] text-slate-600 font-medium block truncate max-w-[220px]">
+                              {req.productName} ({formatINR(req.itemTotal)})
                             </span>
-                          </div>
-                          <div className="text-slate-600">
-                            Pickup Address: <span className="font-medium">{req.pickupAddress}</span>
-                          </div>
-                          {req.assignedPickupRiderName && (
-                            <div className="text-emerald-700 font-semibold">
-                              Courier: {req.assignedPickupRiderName}
-                            </div>
-                          )}
-                        </div>
-
-                        {req.status === 'refund_processed' && (
-                          <div className="pt-1 mt-1 border-t border-slate-200 text-[11px] text-emerald-800 font-bold flex items-center justify-between">
-                            <span>Refund Paid: {formatINR(req.refundAmount)}</span>
-                            <span className="text-[10px] font-mono text-emerald-700 uppercase">
-                              {req.refundMethod.replace(/_/g, ' ')}
+                            <span className="text-[10px] text-slate-400 block font-mono">
+                              Req: {req.id} • {req.customerName}
                             </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                          </td>
 
-                    {/* Unboxing Video & Photos Preview if Uploaded */}
-                    {(req.unboxingVideoName ||
-                      req.unboxingVideoUrl ||
-                      (req.evidenceImages && req.evidenceImages.length > 0)) && (
-                      <div className="flex flex-wrap items-center gap-3 pt-1">
-                        {(req.unboxingVideoName || req.unboxingVideoUrl) && (
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase">
-                              Unboxing Video:
+                          {/* STATUS */}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border uppercase tracking-wider inline-block ${getStatusBadgeStyle(
+                                req.status
+                              )}`}
+                            >
+                              {req.status.replace(/_/g, ' ')}
                             </span>
-                            {req.unboxingVideoUrl ? (
-                              <a
-                                href={req.unboxingVideoUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold hover:bg-blue-100"
-                              >
-                                {req.unboxingVideoName || 'View Unboxing Video'}
-                              </a>
-                            ) : (
-                              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium">
-                                {req.unboxingVideoName}
-                              </span>
-                            )}
-                          </div>
-                        )}
+                            <span className="text-[10px] text-slate-400 block mt-0.5 capitalize">
+                              {isRefund
+                                ? '• Refund Requested'
+                                : isReplacement
+                                ? '• Replacement'
+                                : '• Size/Color Exchange'}
+                            </span>
+                          </td>
 
-                        {req.evidenceImages && req.evidenceImages.length > 0 && (
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase">
-                              Issue Proof ({req.evidenceImages.length}):
-                            </span>
-                            <div className="flex items-center gap-1.5 overflow-x-auto">
-                              {req.evidenceImages.map((imgUrl: string, i: number) => (
-                                <a
-                                  key={i}
-                                  href={imgUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="w-10 h-10 rounded-lg overflow-hidden border border-slate-200 hover:border-blue-500 shrink-0 block"
-                                  title="Click to view full photo"
+                          {/* ACTION BUTTON */}
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              {/* Primary Action Button Based on Current Status */}
+                              {['requested', 'approved'].includes(req.status) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setActionModal({ type: 'approve_pickup', request: req })}
+                                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
                                 >
-                                  <img
-                                    src={imgUrl}
-                                    alt="Proof"
-                                    className="w-full h-full object-cover"
-                                  />
-                                </a>
-                              ))}
+                                  <Truck className="w-3.5 h-3.5" />
+                                  <span>Schedule Pickup</span>
+                                </button>
+                              )}
+
+                              {['pickup_scheduled', 'out_for_pickup', 'item_picked_up'].includes(req.status) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateReturnRequestStatus(
+                                      req.id,
+                                      'inspected_passed',
+                                      'Quality inspection passed. Item in acceptable condition for resolution.',
+                                      currentUser.name
+                                    );
+                                    showToast(`Quality verification recorded for ${req.orderId}!`, 'success');
+                                  }}
+                                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
+                                >
+                                  <PackageCheck className="w-3.5 h-3.5" />
+                                  <span>Pass QC</span>
+                                </button>
+                              )}
+
+                              {isRefund && ['inspected_passed'].includes(req.status) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setActionModal({ type: 'process_refund', request: req })}
+                                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
+                                >
+                                  <Wallet className="w-3.5 h-3.5" />
+                                  <span>Disburse Refund</span>
+                                </button>
+                              )}
+
+                              {(isReplacement || isExchange) && ['inspected_passed'].includes(req.status) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setActionModal({ type: 'dispatch_replacement', request: req })}
+                                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                  <span>Dispatch</span>
+                                </button>
+                              )}
+
+                              {req.status === 'refund_processed' && (
+                                <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold inline-flex items-center gap-1">
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>Refunded</span>
+                                </span>
+                              )}
+
+                              {req.status === 'completed' && (
+                                <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold inline-flex items-center gap-1">
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>Completed</span>
+                                </span>
+                              )}
+
+                              {req.status === 'rejected' && (
+                                <span className="px-2.5 py-1 bg-rose-50 text-rose-800 border border-rose-200 rounded-lg text-xs font-bold inline-flex items-center gap-1">
+                                  <X className="w-3.5 h-3.5 text-rose-600" />
+                                  <span>Rejected</span>
+                                </span>
+                              )}
+
+                              {/* Direct Status Selector Dropdown */}
+                              <select
+                                value={req.status}
+                                onChange={(e) => {
+                                  const newStatus = e.target.value as ReturnRequestStatus;
+                                  updateReturnRequestStatus(
+                                    req.id,
+                                    newStatus,
+                                    `Status updated to ${newStatus.replace(/_/g, ' ')} via quick selector`,
+                                    currentUser.name
+                                  );
+                                  showToast(`Order ${req.orderId} status updated to ${newStatus.replace(/_/g, ' ')}.`, 'success');
+                                }}
+                                className="text-xs font-semibold px-2 py-1 bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-600 cursor-pointer"
+                                title="Change status directly"
+                              >
+                                <option value="requested">Requested</option>
+                                <option value="approved">Approved</option>
+                                <option value="pickup_scheduled">Pickup Scheduled</option>
+                                <option value="item_picked_up">Item Picked Up</option>
+                                <option value="inspected_passed">QC Inspection Passed</option>
+                                <option value="refund_processed">Refund Processed</option>
+                                <option value="replacement_dispatched">Replacement Dispatched</option>
+                                <option value="completed">Completed</option>
+                                <option value="rejected">Rejected</option>
+                              </select>
+
+                              {/* View Details Button */}
+                              <button
+                                type="button"
+                                onClick={() => setViewingRequest(req)}
+                                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+                                title="View details"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
                             </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Admin Action Buttons */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                      <div className="text-[11px] text-slate-500">
-                        {req.adminNotes && (
-                          <span className="text-slate-700">
-                            <strong>Admin Note:</strong> {req.adminNotes}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {/* Action 1: Approve Doorstep Pickup */}
-                        {['requested', 'approved'].includes(req.status) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActionModal({ type: 'approve_pickup', request: req });
-                            }}
-                            className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
-                          >
-                            <Truck className="w-3.5 h-3.5" />
-                            <span>Schedule Pickup</span>
-                          </button>
-                        )}
-
-                        {/* Action 2: Mark Quality Inspected */}
-                        {['pickup_scheduled', 'out_for_pickup', 'item_picked_up'].includes(req.status) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateReturnRequestStatus(
-                                req.id,
-                                'inspected_passed',
-                                'Quality inspection passed. Item in acceptable condition for resolution.',
-                                currentUser.name
-                              );
-                              showToast(`Quality verification recorded for ${req.id}!`, 'success');
-                            }}
-                            className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
-                          >
-                            <PackageCheck className="w-3.5 h-3.5" />
-                            <span>Pass QC Inspection</span>
-                          </button>
-                        )}
-
-                        {/* Action 3: Process Refund */}
-                        {isRefund && ['inspected_passed', 'item_picked_up', 'pickup_scheduled', 'approved', 'requested'].includes(req.status) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActionModal({ type: 'process_refund', request: req });
-                            }}
-                            className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
-                          >
-                            <Wallet className="w-3.5 h-3.5" />
-                            <span>Disburse Refund</span>
-                          </button>
-                        )}
-
-                        {/* Action 4: Dispatch Replacement / Exchange */}
-                        {(isReplacement || isExchange) && ['inspected_passed', 'item_picked_up', 'pickup_scheduled', 'approved', 'requested'].includes(req.status) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActionModal({ type: 'dispatch_replacement', request: req });
-                            }}
-                            className="px-2.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
-                          >
-                            <RefreshCw className="w-3.5 h-3.5" />
-                            <span>Dispatch {isExchange ? 'Exchange' : 'Replacement'}</span>
-                          </button>
-                        )}
-
-                        {/* Action 5: Reject Request */}
-                        {!['refund_processed', 'completed', 'rejected'].includes(req.status) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActionModal({ type: 'reject', request: req });
-                            }}
-                            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            <span>Reject</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -1551,6 +1365,199 @@ export const ReturnRefundManager: React.FC = () => {
                   </div>
                 </form>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 3: VIEW ORDER RETURN & REFUND FULL DETAILS */}
+      {/* ========================================================================= */}
+      {viewingRequest && (
+        <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="p-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 rounded-xl bg-slate-800 text-blue-400 shrink-0">
+                  <RotateCcw className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm sm:text-base font-black font-mono tracking-tight text-white truncate">
+                      {viewingRequest.orderId}
+                    </h3>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 uppercase">
+                      {viewingRequest.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Request ID: {viewingRequest.id} • Placed {new Date(viewingRequest.requestedAt).toLocaleDateString('en-IN')}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setViewingRequest(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Scrollable Content */}
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+              {/* Product and Value */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Product &amp; Refund Amount
+                </span>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-sm">{viewingRequest.productName}</h4>
+                    <div className="text-slate-500 text-[11px]">
+                      Quantity: <strong>{viewingRequest.quantity}</strong> • Category: <strong>{viewingRequest.categoryName}</strong>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-mono font-black text-sm text-slate-900">
+                      {formatINR(viewingRequest.itemTotal)}
+                    </div>
+                    <div className="text-[10px] font-bold text-emerald-700">
+                      Refund Value: {formatINR(viewingRequest.refundAmount)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Customer and Pickup Details */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Customer Details
+                  </span>
+                  <div className="font-bold text-slate-900">{viewingRequest.customerName}</div>
+                  <div className="text-slate-600 font-mono text-[11px]">{viewingRequest.customerPhone}</div>
+                </div>
+
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Pickup Schedule &amp; Address
+                  </span>
+                  <div className="font-bold text-slate-900">
+                    {viewingRequest.pickupSlot || 'Pending schedule'}
+                  </div>
+                  <div className="text-slate-600 text-[11px] leading-relaxed truncate">
+                    {viewingRequest.pickupAddress}
+                  </div>
+                </div>
+              </div>
+
+              {/* Return Reason */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Return Reason
+                </span>
+                <div className="font-bold text-amber-900 uppercase">
+                  {viewingRequest.reason.replace(/_/g, ' ')}
+                </div>
+                {viewingRequest.reasonDescription && (
+                  <p className="text-slate-700 italic pt-0.5">"{viewingRequest.reasonDescription}"</p>
+                )}
+              </div>
+
+              {/* Unboxing Video & Proof Images */}
+              {(viewingRequest.unboxingVideoUrl ||
+                viewingRequest.unboxingVideoName ||
+                (viewingRequest.evidenceImages && viewingRequest.evidenceImages.length > 0)) && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Evidence &amp; Proof
+                  </span>
+                  {viewingRequest.unboxingVideoUrl && (
+                    <a
+                      href={viewingRequest.unboxingVideoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-bold text-xs hover:bg-blue-100"
+                    >
+                      <span>Watch Unboxing Video</span>
+                    </a>
+                  )}
+
+                  {viewingRequest.evidenceImages && viewingRequest.evidenceImages.length > 0 && (
+                    <div className="flex items-center gap-2 overflow-x-auto pt-1">
+                      {viewingRequest.evidenceImages.map((img: string, i: number) => (
+                        <a
+                          key={i}
+                          href={img}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-14 h-14 rounded-lg overflow-hidden border border-slate-200 shrink-0 block hover:opacity-80"
+                        >
+                          <img src={img} alt="Proof" className="w-full h-full object-cover" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div className="p-3.5 bg-slate-100 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewingRequest(null)}
+                className="px-4 py-2 border border-slate-300 bg-white text-slate-700 rounded-xl font-bold cursor-pointer hover:bg-slate-50 text-xs"
+              >
+                Close
+              </button>
+
+              <div className="flex items-center gap-2">
+                {['requested', 'approved'].includes(viewingRequest.status) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const req = viewingRequest;
+                      setViewingRequest(null);
+                      setActionModal({ type: 'approve_pickup', request: req });
+                    }}
+                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Schedule Pickup
+                  </button>
+                )}
+
+                {['inspected_passed'].includes(viewingRequest.status) && viewingRequest.requestType === 'refund' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const req = viewingRequest;
+                      setViewingRequest(null);
+                      setActionModal({ type: 'process_refund', request: req });
+                    }}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Disburse Refund
+                  </button>
+                )}
+
+                {!['refund_processed', 'completed', 'rejected'].includes(viewingRequest.status) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const req = viewingRequest;
+                      setViewingRequest(null);
+                      setActionModal({ type: 'reject', request: req });
+                    }}
+                    className="px-3 py-2 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold cursor-pointer hover:bg-rose-100"
+                  >
+                    Reject
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

@@ -8,6 +8,7 @@ import {
   formatBase32Secret,
 } from '../../utils/authenticator';
 import { generateQrDataUrl } from '../../utils/qrcode';
+import { INDIAN_STATES_AND_UTS } from '../../utils/indiaStates';
 import {
   X,
   Lock,
@@ -38,6 +39,7 @@ export const AuthModal: React.FC = () => {
   const {
     activeModal,
     setActiveModal,
+    authInitialMode,
     loginUser,
     verifyAdminOtpAndLogin,
     registerCustomer,
@@ -47,7 +49,7 @@ export const AuthModal: React.FC = () => {
     accounts,
   } = useStore();
 
-  const [authMode, setAuthMode] = useState<'customer_login' | 'customer_register' | 'staff_login'>('customer_login');
+  const [authMode, setAuthMode] = useState<'customer_login' | 'customer_register' | 'staff_login'>(authInitialMode || 'customer_login');
   const [showPassword, setShowPassword] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -62,6 +64,8 @@ export const AuthModal: React.FC = () => {
   const [regPhone, setRegPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regCity, setRegCity] = useState('Nalasopara');
+  const [regState, setRegState] = useState('Maharashtra');
+  const [regDistrict, setRegDistrict] = useState('');
   const [regPincode, setRegPincode] = useState('401209');
   const [regAddress, setRegAddress] = useState('');
 
@@ -139,6 +143,14 @@ export const AuthModal: React.FC = () => {
     }, 1000);
     return () => clearInterval(interval);
   }, [customerOtpTimer]);
+
+  useEffect(() => {
+    if (activeModal === 'auth') {
+      setAuthMode(authInitialMode || 'customer_login');
+      setStatusMessage(null);
+      setPendingAdminAccount(null);
+    }
+  }, [activeModal, authInitialMode]);
 
   if (activeModal !== 'auth') return null;
 
@@ -221,6 +233,8 @@ export const AuthModal: React.FC = () => {
       email: regEmail,
       phone: regPhone,
       password: regPassword,
+      state: regState,
+      district: regDistrict,
       city: regCity,
       pincode: regPincode,
       addressLine: regAddress,
@@ -940,6 +954,39 @@ export const AuthModal: React.FC = () => {
                           >
                             {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            State Name <span className="text-rose-500">*</span>
+                          </label>
+                          <select
+                            required
+                            value={regState}
+                            onChange={(e) => setRegState(e.target.value)}
+                            className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900"
+                          >
+                            {INDIAN_STATES_AND_UTS.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            District Name <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={regDistrict}
+                            onChange={(e) => setRegDistrict(e.target.value)}
+                            placeholder="e.g. Palghar"
+                            className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900"
+                          />
                         </div>
                       </div>
 

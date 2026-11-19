@@ -129,6 +129,20 @@ export const OrderConfirmationModal: React.FC = () => {
                 </span>
               </div>
 
+              <div className="flex items-center justify-between text-slate-700">
+                <span>Subtotal</span>
+                <span className="font-mono font-semibold text-slate-900">
+                  {formatINR(order.subtotal)}
+                </span>
+              </div>
+
+              {order.couponDiscount > 0 && (
+                <div className="flex items-center justify-between text-emerald-700">
+                  <span>Coupon Discount</span>
+                  <span className="font-mono font-semibold">-{formatINR(order.couponDiscount)}</span>
+                </div>
+              )}
+
               {order.prepaidDiscount && order.prepaidDiscount > 0 && (
                 <div className="flex items-center justify-between text-emerald-700">
                   <span>Prepaid Discount</span>
@@ -142,6 +156,21 @@ export const OrderConfirmationModal: React.FC = () => {
                   <span className="font-mono font-semibold">+{formatINR(order.codExtraCharge)}</span>
                 </div>
               )}
+
+              <div className="flex items-center justify-between text-slate-700">
+                <span>
+                  {order.deliveryType === 'store_pickup'
+                    ? 'Store Counter Pickup'
+                    : 'Home Delivery Charge'}
+                </span>
+                <span className="font-mono font-semibold text-slate-900">
+                  {order.deliveryType === 'store_pickup' ? (
+                    <span className="text-emerald-700 font-bold">FREE</span>
+                  ) : (
+                    `+${formatINR(order.deliveryFee > 0 ? order.deliveryFee : settings.deliveryFee || 40)}`
+                  )}
+                </span>
+              </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900">
                 <span>Total Amount</span>
@@ -179,6 +208,65 @@ export const OrderConfirmationModal: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {/* Store Counter Number, Complete Store Address, Contact Info & Order Pack Time (ONLY for Store Pickup orders) */}
+            {order.deliveryType === 'store_pickup' && (
+              <div className="p-3.5 bg-indigo-50/80 border border-indigo-200 rounded-xl text-left space-y-2 text-xs">
+                <div className="flex items-center justify-between border-b border-indigo-200/70 pb-1.5">
+                  <span className="font-extrabold uppercase tracking-wider text-indigo-950 text-[10px]">
+                    🏪 Store Pickup Counter Details
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono text-[10px] font-extrabold">
+                    {order.pickupCounterNumber || 'Counter #1'}
+                  </span>
+                </div>
+
+                <div className="space-y-1 text-[11px] text-slate-700">
+                  <p>
+                    <strong>Counter Number:</strong>{' '}
+                    <span className="font-mono font-bold text-indigo-900">
+                      {order.pickupCounterNumber || 'Counter #1'} ({order.pickupCounterName || 'Order Pickup Desk'})
+                    </span>
+                  </p>
+                  <p>
+                    <strong>Complete Address:</strong>{' '}
+                    {order.pickupStoreCompleteAddress ||
+                      'Shop 09, Ground Floor, Sai Dham Building, Near Achole Talav, Nalasopara East, Palghar - 401209'}
+                  </p>
+                  <p>
+                    <strong>Contact Info:</strong>{' '}
+                    {order.pickupStoreContactPerson || 'Imran Siddiqui (Store Counter Head)'} •{' '}
+                    <span className="font-mono font-bold">
+                      {order.pickupStoreContactPhone || '+91 98390 11223'}
+                    </span>
+                  </p>
+                  <p>
+                    <strong>Order Pack Time:</strong>{' '}
+                    <span className="font-mono font-bold text-emerald-700">
+                      {order.packedAt
+                        ? new Date(order.packedAt).toLocaleString('en-IN')
+                        : 'Packing in progress (Est. 15–20 mins)'}
+                    </span>
+                  </p>
+                </div>
+
+                {order.customerPickupCode8Digit && (
+                  <div className="p-2.5 rounded-lg bg-white border border-emerald-300 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase text-emerald-800 block">
+                        8-Digit Store Counter Pickup Code
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Show this 8-digit code at {order.pickupCounterNumber || 'Counter #1'} (also in My Orders)
+                      </span>
+                    </div>
+                    <span className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-mono text-sm font-black tracking-widest">
+                      {order.customerPickupCode8Digit}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Order QR Code */}
             {order.qrCodeDataUrl && (

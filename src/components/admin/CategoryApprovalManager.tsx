@@ -1,5 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { MANDATORY_EAN_FORMAT_FIELD } from '../../data/categoryFormatsData';
+import { normalizeEanNumbers } from '../../utils/ean';
+import { EanNumbersInputSection } from './EanNumbersInputSection';
 import {
   BusinessCategory,
   CategoryApprovalStatus,
@@ -38,6 +41,7 @@ interface CategoryApprovalManagerProps {
 }
 
 const DEFAULT_TELEVISION_PRESET_FIELDS: CategoryFormatField[] = [
+  { ...MANDATORY_EAN_FORMAT_FIELD, id: 'tv_ean_number' },
   {
     id: 'tv_brand',
     key: 'brand',
@@ -234,6 +238,7 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
   const [uploadPurchaseCost, setUploadPurchaseCost] = useState<number | ''>('');
   const [uploadStock, setUploadStock] = useState<number>(10);
   const [uploadImageUrl, setUploadImageUrl] = useState<string>('');
+  const [uploadEanNumbers, setUploadEanNumbers] = useState<string[]>(['']);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Legacy Category Governance states
@@ -430,6 +435,7 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
     setUploadPurchaseCost('');
     setUploadStock(10);
     setUploadImageUrl('');
+    setUploadEanNumbers(['']);
     setUploadError(null);
   };
 
@@ -465,6 +471,9 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
           : 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=800&q=80'
       );
     }
+    if (normalizeEanNumbers(uploadEanNumbers).length === 0) {
+      setUploadEanNumbers([`890${Date.now().toString().slice(-10)}`]);
+    }
     setUploadError(null);
   };
 
@@ -473,8 +482,15 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
     e.preventDefault();
     if (!uploadingFormat) return;
 
-    // Validate required fields in the format
+    const validEans = normalizeEanNumbers(uploadEanNumbers);
+    if (validEans.length === 0) {
+      setUploadError('At least one EAN number is mandatory for every product.');
+      return;
+    }
+
+    // Validate required fields in the format (skipping ean_number which is validated via multi-EAN section)
     for (const field of uploadingFormat.fields) {
+      if (field.key === 'ean_number') continue;
       if (field.required && !(formatValues[field.key] || '').trim()) {
         setUploadError(`Please enter required format field: "${field.label}"`);
         return;
@@ -501,8 +517,11 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
     const finalCost = uploadPurchaseCost ? Number(uploadPurchaseCost) : Math.round(finalPrice * 0.8);
 
     // Build structured specifications from all format fields
-    const specsObj: Record<string, string> = {};
+    const specsObj: Record<string, string> = {
+      'EAN Number(s)': validEans.join(', '),
+    };
     uploadingFormat.fields.forEach((f) => {
+      if (f.key === 'ean_number') return;
       const val = (formatValues[f.key] || '').trim();
       if (val) {
         specsObj[f.label] = val;
@@ -550,7 +569,8 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
 
     const productPayload = {
       sku: prodPartNumber || `JE-${prodBrand.slice(0, 2).toUpperCase()}-${Date.now().toString().slice(-6)}`,
-      barcode: `890${Date.now().toString().slice(-10)}`,
+      barcode: validEans[0],
+      eanNumbers: validEans,
       name: prodName,
       brand: prodBrand,
       modelNumber: prodPartNumber,
@@ -560,7 +580,7 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
       packerName: prodPacker,
       warrantyInfo: prodWarranty,
       categoryFormatId: uploadingFormat.id,
-      categoryFormatValues: { ...formatValues },
+      categoryFormatValues: { ...formatValues, ean_number: validEans.join(', ') },
       categoryId: uploadingFormat.categoryId,
       subCategoryId: uploadingFormat.subCategoryId,
       subCategoryName: uploadingFormat.subCategoryName,
@@ -1411,9 +1431,22 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
                 </div>
               </div>
 
+              {/* Mandatory EAN Numbers at the Top of Format Upload */}
+              <EanNumbersInputSection
+                eanNumbers={uploadEanNumbers}
+                onChange={(next) => {
+                  setUploadEanNumbers(next);
+                  if (uploadError && normalizeEanNumbers(next).length > 0) {
+                    setUploadError(null);
+                  }
+                }}
+              />
+
               {/* Dynamic Format Fields Grouped Cleanly */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {uploadingFormat.fields.map((field) => (
+                {uploadingFormat.fields
+                  .filter((field) => field.key !== 'ean_number')
+                  .map((field) => (
                   <div
                     key={field.id}
                     className={field.type === 'textarea' ? 'sm:col-span-2' : 'sm:col-span-1'}

@@ -12,6 +12,7 @@ import { OrderConfirmationModal } from './components/orders/OrderConfirmationMod
 import { OrderTrackingModal } from './components/orders/OrderTrackingModal';
 import { PrintableInvoice } from './components/orders/PrintableInvoice';
 import { CustomerAccountModal } from './components/customer/CustomerAccountModal';
+import { CustomerDeliveryFeedbackModal } from './components/customer/CustomerDeliveryFeedbackModal';
 import { PincodeCheckModal } from './components/common/PincodeCheckModal';
 import { QuickQRModal } from './components/common/QuickQRModal';
 import { PolicyModal } from './components/common/PolicyModal';
@@ -30,12 +31,17 @@ import { PromotionalLandingPageModal } from './components/storefront/Promotional
 import { MahaSaleModal } from './components/storefront/MahaSaleModal';
 import { CategoryPills } from './components/storefront/CategoryPills';
 import { FullScreenCategoryModal } from './components/storefront/FullScreenCategoryModal';
+import { WmsStation } from './components/wms/WmsStation';
+import { StorefrontSurgeBanner } from './components/common/StorefrontSurgeBanner';
+import { DbSapPartnerPortal } from './components/common/DbSapPartnerPortal';
 
 const AppContent: React.FC = () => {
   const {
     currentRole,
     currentUser,
     isAuthenticated,
+    isOperationalView,
+    isPartnerPortalOpen,
     previewFestivalCampaign,
     setPreviewFestivalCampaign,
     activeModal,
@@ -45,67 +51,76 @@ const AppContent: React.FC = () => {
     activeBudgetFilter,
   } = useStore();
 
-  const isDashboardView = isAuthenticated && currentRole !== 'customer';
+  const isDashboardView = isOperationalView && isAuthenticated && currentRole !== 'customer';
   const showHeroBanner =
     !searchQuery.trim() && selectedCategory === 'all' && activeBudgetFilter === null;
 
   return (
-    <div className={`min-h-screen flex flex-col bg-white text-slate-900 font-sans w-full max-w-full overflow-x-hidden ${isDashboardView ? 'pb-0' : 'pb-16'}`}>
-      {/* Role Preview Switcher Banner - Strictly for Super Admin accounts */}
-      {isAuthenticated && currentUser.role === 'super_admin' && <RoleSwitcherBanner />}
+    <div className={`min-h-screen flex flex-col bg-white text-slate-900 font-sans w-full max-w-full overflow-x-hidden ${isDashboardView || isPartnerPortalOpen ? 'pb-0' : 'pb-16'}`}>
+      {isPartnerPortalOpen && !isDashboardView ? (
+        <DbSapPartnerPortal />
+      ) : (
+        <>
+          {/* Role Preview Switcher Banner - Strictly for Super Admin in operational mode */}
+          {isOperationalView && isAuthenticated && currentUser.role === 'super_admin' && <RoleSwitcherBanner />}
 
-      {/* Main Global Header */}
-      <Header />
+          {/* Main Global Header */}
+          <Header />
 
-      {/* Main View Router based on Active User Role */}
-      <main className="flex-1 pb-8 w-full max-w-full min-w-0">
-        {isDashboardView ? (
-          currentRole === 'delivery_staff' ? (
-            <DeliveryStaffPortal />
-          ) : (
-            <AdminDashboard />
-          )
-        ) : (
-          <>
-            {/* TOP HOMEPAGE PROMOTIONAL SPACE (Announcement Bar / Banner / Badge) */}
-            <PromotionalHomepageSlot position="top" />
+          {/* High Volume Surge Protection Storefront Alert Banner */}
+          <StorefrontSurgeBanner />
 
-            {previewFestivalCampaign ? (
-              <FestivalHomepage
-                activeCampaign={previewFestivalCampaign}
-                previewCampaign={previewFestivalCampaign}
-                onExitPreview={() => setPreviewFestivalCampaign(null)}
-              />
+          {/* Main View Router based on Active User Role */}
+          <main className="flex-1 pb-8 w-full max-w-full min-w-0">
+            {isDashboardView ? (
+              currentRole === 'delivery_staff' ? (
+                <DeliveryStaffPortal />
+              ) : (
+                <AdminDashboard />
+              )
             ) : (
-              showHeroBanner && <HeroBanner />
+              <>
+                {/* TOP HOMEPAGE PROMOTIONAL SPACE (Announcement Bar / Banner / Badge) */}
+                <PromotionalHomepageSlot position="top" />
+
+                {previewFestivalCampaign ? (
+                  <FestivalHomepage
+                    activeCampaign={previewFestivalCampaign}
+                    previewCampaign={previewFestivalCampaign}
+                    onExitPreview={() => setPreviewFestivalCampaign(null)}
+                  />
+                ) : (
+                  showHeroBanner && <HeroBanner />
+                )}
+
+                {/* STOREFRONT ALL CATEGORIES SECTION (Click any category to view all items in full screen) */}
+                <CategoryPills />
+
+                {/* MIDDLE HOMEPAGE PROMOTIONAL SPACE (Interactive Cards / Deals / Sale Grids) */}
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-2 mb-4">
+                  <PromotionalHomepageSlot position="middle" />
+                </div>
+
+                {/* Clean Product Catalog Grid */}
+                <div id="products-section" className="scroll-mt-4">
+                  <ProductGrid />
+                </div>
+
+                {/* BOTTOM HOMEPAGE PROMOTIONAL SPACE (Showcase / Mega Banner / Festival Teaser) */}
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
+                  <PromotionalHomepageSlot position="bottom" />
+                </div>
+              </>
             )}
+          </main>
 
-            {/* STOREFRONT ALL CATEGORIES SECTION (Click any category to view all items in full screen) */}
-            <CategoryPills />
+          {/* Customer Storefront Footer - Hidden on Admin, Store, Rider & Management Dashboards */}
+          {!isDashboardView && <Footer />}
 
-            {/* MIDDLE HOMEPAGE PROMOTIONAL SPACE (Interactive Cards / Deals / Sale Grids) */}
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-2 mb-4">
-              <PromotionalHomepageSlot position="middle" />
-            </div>
-
-            {/* Clean Product Catalog Grid */}
-            <div id="products-section" className="scroll-mt-4">
-              <ProductGrid />
-            </div>
-
-            {/* BOTTOM HOMEPAGE PROMOTIONAL SPACE (Showcase / Mega Banner / Festival Teaser) */}
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
-              <PromotionalHomepageSlot position="bottom" />
-            </div>
-          </>
-        )}
-      </main>
-
-      {/* Customer Storefront Footer - Hidden on Admin, Store, Rider & Management Dashboards */}
-      {!isDashboardView && <Footer />}
-
-      {/* Mobile Fixed 5-Tab Bottom Navigation Bar (Home, Maha Sale, Categories, Account, Cart) */}
-      {!isDashboardView && <MobileBottomNav />}
+          {/* Mobile Fixed 5-Tab Bottom Navigation Bar (Home, Maha Sale, Categories, Account, Cart) */}
+          {!isDashboardView && <MobileBottomNav />}
+        </>
+      )}
 
       {/* Modals & Dialogs */}
       <FullScreenCategoryModal />
@@ -122,10 +137,20 @@ const AppContent: React.FC = () => {
       <PolicyModal />
       <AuthModal />
       <PromotionalLandingPageModal />
-      {!isDashboardView && <CustomerSupportChatbot />}
+      {!isDashboardView && !isPartnerPortalOpen && <CustomerDeliveryFeedbackModal />}
+      {!isDashboardView && !isPartnerPortalOpen && <CustomerSupportChatbot />}
       <OfflineIndicator />
       {activeModal === 'pos_terminal' && (
         <POSTerminal onClose={() => setActiveModal(null)} isFullScreenMode={true} />
+      )}
+      {(activeModal === 'wms_station' || activeModal === 'wms_packer_login') && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-50">
+          <WmsStation
+            initialOpenPackerLogin={activeModal === 'wms_packer_login'}
+            onBackToAdmin={() => setActiveModal(null)}
+            onBackToStore={() => setActiveModal(null)}
+          />
+        </div>
       )}
     </div>
   );

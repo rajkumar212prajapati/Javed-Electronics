@@ -28,6 +28,9 @@ import {
 } from 'lucide-react';
 import { cleanCustomerName } from '../../utils/cleaners';
 import { getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
+import { isOrderEligibleForOpenBox, OPEN_BOX_TERMS } from '../../utils/openBoxDelivery';
+import { OpenBoxDeliveryModal } from '../orders/OpenBoxDeliveryModal';
+import { useStore } from '../../context/StoreContext';
 
 interface RiderDeliveryCompletionModalProps {
   order: Order;
@@ -72,6 +75,8 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
   onClose,
   onDeliveryCompleted,
 }) => {
+  const { requestDeliveryApprovalWithoutOtp } = useStore();
+
   // Steps: 1: COD Collection -> 2: 4-Digit Delivery Code -> 3: Take POD -> 4: Customer Feedback -> 5: Done Celebration
   const isCodOrder = order.paymentMethod === 'cod' || order.dispatchDetails?.isCod;
   const targetOtp =
@@ -130,6 +135,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
 
   // Feedback Submitted State
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [showOpenBoxInfoModal, setShowOpenBoxInfoModal] = useState<boolean>(false);
 
   // Auto focus first OTP input when reaching step 2
   useEffect(() => {
@@ -262,30 +268,37 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
     setStep(3);
   };
 
-  // Mark Delivered Directly when Customer Denies OTP
-  const handleMarkDeliveredWithoutOtp = () => {
+  // Rider selects "Customer Denied to Share OTP" -> Enforce Compulsory POD and Store Approval Request
+  const handleInitiateOtpDenialBypass = () => {
     setCustomerDeniedOtp(true);
     setIsOtpVerified(false);
     setOtpError(null);
-    const fallbackPod = podImageUrl || SAMPLE_POD_IMAGES[0];
-    setPodImageUrl(fallbackPod);
-    const denialNote = 'Delivered at doorstep (Customer denied to share OTP)';
-    setDeliveryNote(denialNote);
+    setDeliveryNote('Customer refused to provide delivery OTP. Compulsory POD photo attached for Store Manager verification.');
+    // Must capture compulsory POD photo in step 3
+    setStep(3);
+  };
 
-    onDeliveryCompleted({
+  // Submit Store Approval Request with compulsory POD photo (Cannot mark delivered directly)
+  const handleSubmitStoreApprovalRequest = () => {
+    if (!podImageUrl) {
+      return;
+    }
+
+    requestDeliveryApprovalWithoutOtp({
+      orderId: order.id,
+      riderId: rider.id,
+      riderName: rider.name,
+      riderPhone: rider.phone,
+      podImageUrl,
+      note: deliveryNote || 'Handed over at customer doorstep (Customer declined OTP)',
       collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
       paymentMethodCollected,
-      receiverName: receiverName || order.customer.name,
-      note: denialNote,
-      podImageUrl: fallbackPod,
-      deliveryPinEntered: 'OTP_DENIED_BY_CUSTOMER',
-      verifiedOtp: false,
     });
 
     setStep(5);
   };
 
-  // Step 3 -> Step 4: Mark Delivered!
+  // Step 3 -> Mark Delivered! (Feedback is collected in Customer App)
   const handleMarkDelivered = () => {
     if (!podImageUrl) {
       return;
@@ -305,7 +318,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
       verifiedOtp: !customerDeniedOtp && isOtpVerified,
     });
 
-    setStep(4);
+    setStep(5);
   };
 
   // Step 4 -> Complete with Customer Feedback
@@ -358,8 +371,8 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
   const activeRatingInfo = getRatingLabel(hoveredStar || customerRating);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden my-auto animate-in zoom-in-95 duration-200 flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 bg-white w-screen h-screen flex flex-col overflow-hidden">
+      <div className="bg-white w-full h-full overflow-hidden flex flex-col">
         {/* Modal Top Header */}
         <div className="p-4 bg-linear-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shrink-0 flex items-center justify-between border-b border-indigo-900/50">
           <div>
@@ -386,16 +399,15 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
           </button>
         </div>
 
-        {/* 5-Step Progression Bar */}
+        {/* Step Progression Bar */}
         <div className="bg-slate-100 border-b border-slate-200 px-4 py-2.5 shrink-0">
           <div className="flex items-center justify-between max-w-md mx-auto">
             {[
               { num: 1, label: isCodOrder ? '1. Collect COD' : '1. Payment' },
               { num: 2, label: '2. 4-Digit Code' },
               { num: 3, label: '3. Take POD' },
-              { num: 4, label: '4. Feedback' },
             ].map((s) => {
-              const isCurrent = step === s.num || (step === 5 && s.num === 4);
+              const isCurrent = step === s.num || (step === 5 && s.num === 3);
               const isDone = step > s.num;
               return (
                 <div key={s.num} className="flex items-center gap-1.5 text-xs">
@@ -404,7 +416,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                       isDone
                         ? 'bg-emerald-600 text-white shadow-2xs'
                         : isCurrent
-                        ? 'bg-indigo-600 text-white ring-2 ring-indigo-200 shadow-2xs'
+                        ? 'bg-slate-900 text-white shadow-2xs'
                         : 'bg-white text-slate-400 border border-slate-300'
                     }`}
                   >
@@ -413,7 +425,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                   <span
                     className={`text-[10px] sm:text-[11px] font-bold hidden sm:inline ${
                       isCurrent
-                        ? 'text-indigo-900 font-extrabold'
+                        ? 'text-slate-900 font-extrabold'
                         : isDone
                         ? 'text-emerald-800'
                         : 'text-slate-500'
@@ -562,6 +574,46 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
           {/* ================= STEP 2: 4-DIGIT DELIVERY CODE ================= */}
           {step === 2 && (
             <div className="space-y-4">
+              {/* OPEN BOX VERIFICATION BANNER FOR RIDER */}
+              {isOrderEligibleForOpenBox(order) && (
+                <div className="p-3.5 bg-linear-to-r from-fuchsia-50 via-pink-50 to-amber-50 border border-fuchsia-200 rounded-2xl text-slate-900 space-y-2.5 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-lg bg-fuchsia-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                        📦
+                      </span>
+                      <div>
+                        <span className="text-[10px] font-extrabold text-fuchsia-800 uppercase tracking-wider block">
+                          Mandatory Protocol
+                        </span>
+                        <h4 className="font-extrabold text-xs text-slate-900">
+                          Open Box Delivery Applicable
+                        </h4>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowOpenBoxInfoModal(true)}
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-fuchsia-100 text-fuchsia-700 border border-fuchsia-300 text-[11px] font-extrabold cursor-pointer transition shadow-2xs shrink-0"
+                    >
+                      View Terms &amp; Rules
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] bg-white/80 p-2.5 rounded-xl border border-fuchsia-100">
+                    <div className="flex items-start gap-1.5">
+                      <span className="text-emerald-600 font-bold">1.</span>
+                      <span className="text-slate-700">Open &amp; let customer inspect product, seal &amp; accessories in front of you.</span>
+                    </div>
+                    <div className="flex items-start gap-1.5">
+                      <span className="text-emerald-600 font-bold">2.</span>
+                      <span className="text-slate-700">Take OTP <strong>ONLY AFTER</strong> customer accepts the physical item.</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-950 flex items-start gap-2.5">
                 <KeyRound className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
                 <div>
@@ -569,7 +621,9 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                     Ask Customer for 4-Digit Delivery OTP
                   </h4>
                   <p className="text-[11px] text-indigo-800 mt-0.5">
-                    Request the 4-digit OTP from the customer and enter it below to confirm delivery.
+                    {isOrderEligibleForOpenBox(order)
+                      ? 'Customer will share OTP after inspecting the open box package at doorstep.'
+                      : 'Request the 4-digit OTP from the customer and enter it below to confirm delivery.'}
                   </p>
                 </div>
               </div>
@@ -644,27 +698,28 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                 </button>
               </div>
 
-              {/* Customer Denied to Give OTP -> Mark Delivered or Connect to Support Team */}
-              <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2.5">
+              {/* Customer Denied to Give OTP -> Compulsory POD and Store Approval Request */}
+              <div className="p-3.5 bg-amber-50/80 border border-amber-300 rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-900">
-                    Customer Denied to Share OTP?
+                  <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 text-amber-600" />
+                    <span>Customer Denied to Share OTP?</span>
                   </span>
-                  <span className="text-[10px] font-semibold text-amber-800">
-                    Fallback Options
+                  <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-200">
+                    Compulsory POD Protocol
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-600">
-                  If the customer refuses or is unable to share the OTP, you can mark the order delivered directly or connect with the Support Team (Admin / Store can also mark delivered manually).
+                <p className="text-[11px] text-slate-700 leading-relaxed">
+                  If customer refuses or cannot share OTP, you cannot mark delivered directly. You must capture a <strong>Compulsory Proof of Delivery (POD) photo</strong> and submit a request. The Store Manager must verify the POD to approve delivery.
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={handleMarkDeliveredWithoutOtp}
-                    className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                    onClick={handleInitiateOtpDenialBypass}
+                    className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Mark Delivered (OTP Denied)</span>
+                    <Camera className="w-3.5 h-3.5 text-white" />
+                    <span>Customer Denied OTP → Request Store Approval (Compulsory POD)</span>
                   </button>
 
                   <a
@@ -695,17 +750,31 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
           {/* ================= STEP 3: TAKE POD IMAGE & MARK DELIVERED ================= */}
           {step === 3 && (
             <div className="space-y-4">
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-950 flex items-start gap-2.5">
-                <Camera className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-bold text-sm text-emerald-900">
-                    Step 3: Capture Proof of Delivery (POD) Image
-                  </h4>
-                  <p className="text-[11px] text-emerald-800 mt-0.5">
-                    Take a clear photo of the delivered parcel at the customer's doorstep or during handover.
-                  </p>
+              {customerDeniedOtp ? (
+                <div className="p-3.5 bg-amber-50 border-2 border-amber-400 rounded-xl text-amber-950 flex items-start gap-2.5 shadow-xs">
+                  <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="font-extrabold text-xs uppercase tracking-wider text-amber-900">
+                      Compulsory Proof of Delivery (POD) Required
+                    </h4>
+                    <p className="text-[11px] text-amber-800 mt-1 leading-relaxed">
+                      Customer denied the 4-digit OTP. Standard protocol enforces capturing a <strong>compulsory POD photo</strong>. You can only submit a request to the store. The Store Manager will review your POD photo and approve delivery.
+                    </p>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-950 flex items-start gap-2.5">
+                  <Camera className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="font-bold text-sm text-emerald-900">
+                      Step 3: Capture Proof of Delivery (POD) Image
+                    </h4>
+                    <p className="text-[11px] text-emerald-800 mt-0.5">
+                      Take a clear photo of the delivered parcel at the customer's doorstep or during handover.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* POD Photo Preview Container */}
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
@@ -837,7 +906,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                 </div>
               </div>
 
-              {/* Action Buttons: Mark Delivered & Proceed to Feedback */}
+              {/* Action Buttons: Mark Delivered (if OTP verified) vs Request Store Approval (if OTP denied) */}
               <div className="flex items-center gap-2 pt-2">
                 <button
                   type="button"
@@ -846,181 +915,141 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                 >
                   ← Back
                 </button>
-                <button
-                  type="button"
-                  onClick={handleMarkDelivered}
-                  disabled={!podImageUrl}
-                  className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Mark Delivered &amp; Ask Customer Feedback →</span>
-                </button>
+                {customerDeniedOtp ? (
+                  <button
+                    type="button"
+                    onClick={handleSubmitStoreApprovalRequest}
+                    disabled={!podImageUrl}
+                    className="flex-1 py-3 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Submit Delivery Request to Store (Compulsory POD Attached) →</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleMarkDelivered}
+                    disabled={!podImageUrl}
+                    className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Mark Delivered</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
 
-          {/* ================= STEP 4: CUSTOMER FEEDBACK SHEET ================= */}
-          {step === 4 && (
-            <div className="space-y-4">
-              {/* Hand Phone to Customer Banner */}
-              <div className="p-3.5 bg-linear-to-r from-indigo-600 via-indigo-700 to-purple-700 rounded-2xl text-white shadow-xs space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="p-1 rounded-lg bg-white/20 text-white">
-                    <Smartphone className="w-4 h-4" />
-                  </span>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-indigo-100">
-                    Customer Experience Sheet
-                  </span>
-                </div>
-                <h4 className="text-base font-black text-white">
-                  Hand Phone to Customer: {order.customer.name}
-                </h4>
-                <p className="text-[11px] text-indigo-100">
-                  Order <strong>{order.id}</strong> is marked delivered! Please rate your doorstep experience with rider <strong>{rider.name}</strong>.
-                </p>
-              </div>
-
-              {/* 5-Star Interactive Selector */}
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 text-center space-y-3">
-                <span className="text-[11px] uppercase tracking-wider font-bold text-slate-500 block">
-                  Tap Stars to Rate Delivery (1 - 5)
-                </span>
-
-                <div className="flex items-center justify-center gap-2 sm:gap-3 py-1">
-                  {[1, 2, 3, 4, 5].map((star) => {
-                    const isFilled = (hoveredStar || customerRating) >= star;
-                    return (
-                      <button
-                        key={star}
-                        type="button"
-                        onMouseEnter={() => setHoveredStar(star)}
-                        onMouseLeave={() => setHoveredStar(0)}
-                        onClick={() => setCustomerRating(star)}
-                        className="p-1 transition-transform hover:scale-125 focus:outline-none cursor-pointer"
-                        title={`${star} Star`}
-                      >
-                        <Star
-                          className={`w-9 h-9 sm:w-11 sm:h-11 transition-all ${
-                            isFilled
-                              ? 'text-amber-400 fill-amber-400 drop-shadow-xs'
-                              : 'text-slate-300 fill-transparent hover:text-amber-200'
-                          }`}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-slate-200 shadow-2xs">
-                  <span className="text-base">{activeRatingInfo.emoji}</span>
-                  <span className={`font-black text-xs ${activeRatingInfo.color}`}>
-                    {activeRatingInfo.text} ({customerRating}/5)
-                  </span>
-                </div>
-              </div>
-
-              {/* Compliments / Tags Chips */}
-              <div className="space-y-2">
-                <label className="font-bold text-slate-700 block text-[11px]">
-                  What did you like about this delivery? (Select compliments)
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {COMPLIMENT_TAGS.map((tag) => {
-                    const isSelected = selectedTags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => toggleTag(tag)}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {tag}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Customer Comments Textarea */}
-              <div className="space-y-1.5">
-                <label className="font-bold text-slate-700 block text-[11px]">
-                  Customer Remarks / Suggestions (Optional):
-                </label>
-                <textarea
-                  rows={2}
-                  value={customerComments}
-                  onChange={(e) => setCustomerComments(e.target.value)}
-                  placeholder="e.g. Very fast delivery, polite rider, box arrived in perfect condition!"
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              {/* Submit Feedback Button */}
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={handleSubmitCustomerFeedback}
-                  disabled={isSubmitting}
-                  className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer text-sm"
-                >
-                  <ThumbsUp className="w-4 h-4" />
-                  <span>{isSubmitting ? 'Submitting Feedback...' : 'Submit Feedback & Complete Delivery ✓'}</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ================= STEP 5: FINAL CELEBRATION CARD ================= */}
+          {/* ================= STEP 5: FINAL COMPLETION / APPROVAL CARD ================= */}
           {step === 5 && (
             <div className="py-6 px-4 text-center space-y-4 animate-in zoom-in-95 duration-200">
-              <div className="w-16 h-16 rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
-                <CheckCircle2 className="w-10 h-10" />
-              </div>
-
-              <div className="space-y-1">
-                <h4 className="text-lg font-black text-slate-900">
-                  Delivery &amp; Customer Feedback Complete!
-                </h4>
-                <p className="text-xs text-slate-600 max-w-sm mx-auto">
-                  Order <strong>{order.id}</strong> has been successfully delivered to{' '}
-                  <strong>{order.customer.name}</strong>.
-                </p>
-              </div>
-
-              {/* Summary Pill */}
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left max-w-sm mx-auto space-y-2 text-xs">
-                <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                  <span className="text-slate-500">Delivery Status:</span>
-                  <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    DELIVERED ✓
-                  </span>
-                </div>
-                {isCodOrder && (
-                  <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                    <span className="text-slate-500">COD Cash Collected:</span>
-                    <span className="font-mono font-black text-slate-900">
-                      {formatINR(collectedAmount)} ({paymentMethodCollected === 'cash' ? 'Cash' : 'Doorstep UPI'})
-                    </span>
+              {customerDeniedOtp ? (
+                <>
+                  <div className="w-16 h-16 rounded-3xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto shadow-sm">
+                    <Clock className="w-10 h-10 text-amber-600" />
                   </div>
-                )}
-                <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                  <span className="text-slate-500">OTP Verification:</span>
-                  <span className="font-mono font-bold text-indigo-700">
-                    {customerDeniedOtp ? 'OTP Denied by Customer (Manual Handover)' : 'Verified ✓'}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500">Customer Rating:</span>
-                  <span className="font-bold text-amber-600 flex items-center gap-1">
-                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    <span>{customerRating}/5 Stars</span>
-                  </span>
-                </div>
-              </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
+                      OTP Denied by Customer
+                    </span>
+                    <h4 className="text-lg font-black text-slate-900 mt-1">
+                      Request Submitted
+                    </h4>
+                    <p className="text-xs text-slate-600 max-w-sm mx-auto">
+                      Request submitted please wait or contact to store team. Your request for Order <strong>{order.id}</strong> with compulsory POD has been sent for approval.
+                    </p>
+                  </div>
+
+                  {/* Summary Card with Compulsory POD Preview */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left max-w-sm mx-auto space-y-2.5 text-xs">
+                    <div className="flex justify-between items-center pb-2 border-b border-slate-200">
+                      <span className="text-slate-500">Status:</span>
+                      <span className="font-extrabold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-300">
+                        PENDING STORE APPROVAL ⏳
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between items-center pb-2 border-b border-slate-200">
+                      <span className="text-slate-500">OTP Status:</span>
+                      <span className="font-bold text-rose-600">
+                        Customer Refused OTP
+                      </span>
+                    </div>
+
+                    {isCodOrder && (
+                      <div className="flex justify-between items-center pb-2 border-b border-slate-200">
+                        <span className="text-slate-500">COD Collected:</span>
+                        <span className="font-mono font-black text-slate-900">
+                          {formatINR(collectedAmount)} ({paymentMethodCollected === 'cash' ? 'Cash' : 'Doorstep UPI'})
+                        </span>
+                      </div>
+                    )}
+
+                    {podImageUrl && (
+                      <div className="pt-1">
+                        <span className="text-slate-500 block mb-1.5 font-bold text-[11px]">
+                          Attached Compulsory POD Photo:
+                        </span>
+                        <div className="relative rounded-xl overflow-hidden border-2 border-amber-400 bg-black max-h-36 flex items-center justify-center">
+                          <img
+                            src={podImageUrl}
+                            alt="Compulsory POD"
+                            className="w-full h-full object-cover max-h-36"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="w-16 h-16 rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
+                    <CheckCircle2 className="w-10 h-10" />
+                  </div>
+
+                  <div className="space-y-1">
+                    <h4 className="text-lg font-black text-slate-900">
+                      Delivery &amp; Customer Feedback Complete!
+                    </h4>
+                    <p className="text-xs text-slate-600 max-w-sm mx-auto">
+                      Order <strong>{order.id}</strong> has been successfully delivered to{' '}
+                      <strong>{order.customer.name}</strong>.
+                    </p>
+                  </div>
+
+                  {/* Summary Pill */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left max-w-sm mx-auto space-y-2 text-xs">
+                    <div className="flex justify-between items-center pb-2 border-b border-slate-200">
+                      <span className="text-slate-500">Delivery Status:</span>
+                      <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                        DELIVERED ✓
+                      </span>
+                    </div>
+                    {isCodOrder && (
+                      <div className="flex justify-between items-center pb-2 border-b border-slate-200">
+                        <span className="text-slate-500">COD Cash Collected:</span>
+                        <span className="font-mono font-black text-slate-900">
+                          {formatINR(collectedAmount)} ({paymentMethodCollected === 'cash' ? 'Cash' : 'Doorstep UPI'})
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center pb-2 border-b border-slate-200">
+                      <span className="text-slate-500">OTP Verification:</span>
+                      <span className="font-mono font-bold text-indigo-700">
+                        Verified ✓
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-500">Customer Rating:</span>
+                      <span className="font-bold text-amber-600 flex items-center gap-1">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                        <span>{customerRating}/5 Stars</span>
+                      </span>
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="pt-3">
                 <button
@@ -1035,6 +1064,16 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
           )}
         </div>
       </div>
+
+      {/* Open Box Terms & Rules Modal */}
+      {showOpenBoxInfoModal && (
+        <OpenBoxDeliveryModal
+          isOpen={showOpenBoxInfoModal}
+          onClose={() => setShowOpenBoxInfoModal(false)}
+          orderId={order.id}
+          itemCount={order.items?.length}
+        />
+      )}
     </div>
   );
 };

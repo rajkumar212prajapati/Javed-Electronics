@@ -20,8 +20,10 @@ import {
 
 export const StockTransfersManager: React.FC = () => {
   const { stockTransfers, requestStockTransfer, processStockTransfer, outlets, activeOutlet, currentUser, products, currentRole } = useStore();
-  const isSuperAdmin = currentRole === 'super_admin';
-  const myStoreId = currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
+  const isSuperAdmin = currentRole === 'super_admin' || currentUser.role === 'super_admin';
+  const myStoreId = isSuperAdmin
+    ? activeOutlet?.id || outlets[0]?.id || 'out_hazratganj'
+    : currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
 
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -39,7 +41,7 @@ export const StockTransfersManager: React.FC = () => {
   const [actionStaffNote, setActionStaffNote] = useState('');
 
   const filteredTransfers = stockTransfers.filter((t) => {
-    if (!isSuperAdmin && t.sourceOutletId !== myStoreId && t.destinationOutletId !== myStoreId) {
+    if (t.sourceOutletId !== myStoreId && t.destinationOutletId !== myStoreId) {
       return false;
     }
     const matchesSearch =
@@ -105,10 +107,10 @@ export const StockTransfersManager: React.FC = () => {
         <div>
           <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
             <ArrowLeftRight className="w-5 h-5 text-blue-600" />
-            <span>Inter-Outlet Stock Transfers & Logistics Pipeline</span>
+            <span>Store-to-Store Stock Transfers</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Dispatch inventory between Central Hub, Hazratganj, Gomti Nagar, and Alambagh outlets with chain-of-custody tracking.
+            Transfer inventory strictly between retail store outlets with chain-of-custody tracking.
           </p>
         </div>
         <button

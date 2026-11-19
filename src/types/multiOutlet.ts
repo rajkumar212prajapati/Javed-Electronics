@@ -99,6 +99,7 @@ export interface Outlet {
   pan?: string;
   address: string;
   city: string;
+  district?: string;
   state: string;
   pincode: string;
   coordinates: OutletCoordinates;

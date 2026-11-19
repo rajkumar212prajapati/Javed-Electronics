@@ -271,6 +271,8 @@ export const CustomerAccountModal: React.FC = () => {
     if (res.success) {
       setIsEditingProfile(false);
       showToast(res.message, 'success');
+    } else {
+      showToast(res.message, 'error');
     }
   };
 
@@ -573,9 +575,112 @@ export const CustomerAccountModal: React.FC = () => {
                             </span>
                           </div>
 
-                          <div className="text-slate-700 font-medium line-clamp-2">
-                            {order.items.map((i) => `${i.productName} (x${i.quantity})`).join(', ')}
+                          <div className="flex items-center justify-between bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+                            <span className="text-xs font-bold text-slate-800">
+                              📦 {order.items.reduce((sum, i) => sum + i.quantity, 0)} Units ({order.items.length} {order.items.length === 1 ? 'Item' : 'Items'})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedOrderForModal(order);
+                                setActiveModal('order_tracking');
+                              }}
+                              className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
+                            >
+                              View product &amp; customer details inside order →
+                            </button>
                           </div>
+
+                          {/* Store Counter Number, Complete Store Address, Contact Info & Order Pack Time (ONLY for Store Pickup orders) */}
+                          {order.deliveryType === 'store_pickup' && (
+                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11px]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-extrabold uppercase tracking-wider text-slate-800 text-[10px]">
+                                  🏪 Store Pickup Counter:{' '}
+                                  <span className="text-indigo-700 font-mono">
+                                    {order.pickupCounterNumber || 'Counter #1'} ({order.pickupCounterName || 'Order Pickup Desk'})
+                                  </span>
+                                </span>
+                                <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                                  Pack Time:{' '}
+                                  {order.packedAt
+                                    ? new Date(order.packedAt).toLocaleTimeString('en-IN', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })
+                                    : 'Packing (Est. 15m)'}
+                                </span>
+                              </div>
+                              <p className="text-slate-600">
+                                <strong>Complete Store Address:</strong>{' '}
+                                {order.pickupStoreCompleteAddress ||
+                                  'Shop 09, Ground Floor, Sai Dham Building, Near Achole Talav, Nalasopara East, Palghar - 401209'}
+                              </p>
+                              <p className="text-slate-600">
+                                <strong>Store Contact:</strong>{' '}
+                                {order.pickupStoreContactPerson || 'Imran Siddiqui (Store Counter Head)'} •{' '}
+                                <span className="font-mono font-bold text-slate-800">
+                                  {order.pickupStoreContactPhone || '+91 98390 11223'}
+                                </span>
+                              </p>
+
+                              {/* 8-Digit Customer Pickup Code for Store Pickup Orders */}
+                              <div className="pt-1.5 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                {order.customerPickedAtCounter || order.orderStatus === 'delivered' ? (
+                                  <div className="w-full p-2 rounded-lg bg-emerald-600 text-white font-extrabold text-[11px] flex items-center justify-between">
+                                    <span>
+                                      ✓ Order Picked Up at {order.pickupCounterNumber || 'Counter #1'} • Payment Confirmed ({order.counterPaymentConfirmedMode || 'Paid at Counter'})
+                                    </span>
+                                    <span className="font-mono">
+                                      Code: {order.customerPickupCode8Digit || '84920173'}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div>
+                                      <span className="text-[10px] font-extrabold uppercase text-emerald-800 block">
+                                        Your 8-Digit Store Counter Pickup Code
+                                      </span>
+                                      <span className="text-[10px] text-slate-500">
+                                        Show this 8-digit code at {order.pickupCounterNumber || 'Counter #1'} &amp; confirm payment to pick up order
+                                      </span>
+                                    </div>
+                                    <span className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-mono text-sm font-black tracking-widest self-start sm:self-center">
+                                      {order.customerPickupCode8Digit || '84920173'}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Packet ID Visible to Customer After Order Dispatched */}
+                          {(order.orderStatus === 'out_for_delivery' ||
+                            order.orderStatus === 'delivered' ||
+                            Boolean(order.counterDispatchedToRiderAt) ||
+                            Boolean(order.customerPickedAtCounter)) &&
+                            order.packetId && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/80 p-2.5 rounded-xl border border-indigo-200 text-[11px]">
+                                <span className="text-[10px] font-extrabold uppercase text-indigo-950">
+                                  📦 Dispatched Packet ID:
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                                  <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-black">
+                                    {order.packetId}
+                                  </span>
+                                  {order.bagId && (
+                                    <span className="px-1.5 py-0.5 rounded bg-white text-amber-900 border border-amber-300 font-bold">
+                                      Bag: {order.bagId}
+                                    </span>
+                                  )}
+                                  {order.cartonBoxId && (
+                                    <span className="px-1.5 py-0.5 rounded bg-white text-sky-900 border border-sky-300 font-bold">
+                                      Box: {order.cartonBoxId}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
 
                           {dispatch && (
                             <div className="p-2.5 bg-slate-50 border border-slate-200/80 rounded-xl flex items-center justify-between gap-2 flex-wrap">

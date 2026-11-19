@@ -16,6 +16,8 @@ import {
   KeyRound,
   Scan,
   Zap,
+  Boxes,
+  Store,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PredictiveSearchDropdown, saveRecentSearch } from './PredictiveSearchDropdown';
@@ -34,11 +36,18 @@ export const Header: React.FC = () => {
     setActiveBudgetFilter,
     setActiveModal,
     openQrModal,
+    outlets,
     activeOutlet,
+    activeOutletId,
+    setActiveOutletId,
     brandingSettings,
     currentUser,
     currentRole,
     isAuthenticated,
+    isOperationalView,
+    setIsOperationalView,
+    setIsPartnerPortalOpen,
+    setAuthInitialMode,
     logoutUser,
   } = useStore();
 
@@ -118,7 +127,7 @@ export const Header: React.FC = () => {
       .join('')
       .toUpperCase() || 'JE';
 
-  const isDashboardView = isAuthenticated && currentRole !== 'customer';
+  const isDashboardView = isOperationalView && isAuthenticated && currentRole !== 'customer';
 
   const defaultPincode =
     currentUser?.savedAddresses?.find((a) => a.isDefault)?.pincode ||
@@ -139,24 +148,71 @@ export const Header: React.FC = () => {
     return (
       <header className="sticky top-0 z-40 bg-linear-to-r from-slate-50/95 via-white to-indigo-50/30 backdrop-blur-md border-b border-slate-200/80 shadow-2xs no-print w-full max-w-full overflow-hidden box-border">
         <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2 w-full min-w-0 box-border">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
             <div
               className="w-8 h-8 rounded-lg text-white flex items-center justify-center font-extrabold text-sm shadow-xs shrink-0"
               style={{ backgroundColor: brandingSettings.theme.primaryColor || '#1d4ed8' }}
             >
               {brandInitials}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 overflow-hidden">
               <span className="text-xs sm:text-base font-bold tracking-tight text-slate-900 block truncate">
                 {brandingSettings.brandName.toUpperCase()}
               </span>
-              <span className="text-[10px] text-slate-500 font-semibold tracking-wide uppercase block truncate">
-                {currentRole.replace('_', ' ').toUpperCase()} PORTAL • {activeOutlet?.name || 'All Outlets'}
-              </span>
+              {currentUser.role === 'super_admin' && currentRole === 'super_admin' ? (
+                <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+                  <span className="text-[10px] text-slate-500 font-semibold tracking-wide uppercase shrink-0 hidden xs:inline">
+                    {currentRole.replace('_', ' ').toUpperCase()} •
+                  </span>
+                  <select
+                    aria-label="Switch Active Store"
+                    value={activeOutlet?.id || activeOutletId}
+                    onChange={(e) => setActiveOutletId(e.target.value)}
+                    className="bg-transparent text-[10px] font-bold text-blue-700 uppercase tracking-wide border-none p-0 focus:outline-none cursor-pointer truncate max-w-[135px] sm:max-w-[260px]"
+                  >
+                    {outlets.map((o) => (
+                      <option key={o.id} value={o.id} className="bg-white text-slate-900 normal-case">
+                        {o.name} ({o.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : currentRole === 'marketing_manager' || currentRole === 'marketing_staff' ? (
+                <span className="text-[10px] text-rose-600 font-bold tracking-wide uppercase block truncate">
+                  {currentRole === 'marketing_manager' ? 'STUDIOOS MAIN PORTAL' : 'STUDIOOS EXECUTIVE & STAFF PORTAL'}
+                </span>
+              ) : (
+                <span className="text-[10px] text-slate-500 font-semibold tracking-wide uppercase block truncate">
+                  {currentRole.replace('_', ' ').toUpperCase()} PORTAL • {activeOutlet?.name || 'All Outlets'}
+                </span>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsOperationalView(false)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs font-bold shadow-2xs transition active:scale-95 cursor-pointer"
+              title="View Customer Storefront Home"
+            >
+              <Store className="w-3.5 h-3.5 text-blue-600" />
+              <span className="hidden sm:inline">Storefront</span>
+            </button>
+
+            {/* FulfillmentOS Station Trigger (Exclusive to COCO Stores & Super Admin) */}
+            {(currentRole === 'super_admin' || activeOutlet?.ownershipModel === 'COCO') && (
+              <button
+                type="button"
+                onClick={() => setActiveModal('wms_station')}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-slate-700/80 text-xs font-bold shadow-2xs transition active:scale-95 cursor-pointer"
+                title="Open FullfilmentOS"
+              >
+                <Boxes className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden sm:inline">FullfilmentOS</span>
+              </button>
+            )}
+
             <div className="flex items-center gap-1.5 bg-white/90 p-1 pl-2.5 rounded-xl border border-slate-200/90 shadow-2xs text-xs">
               <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-black">
                 {currentUser.name.charAt(0)}
@@ -276,7 +332,10 @@ export const Header: React.FC = () => {
               </div>
             ) : (
               <button
-                onClick={() => setActiveModal('auth')}
+                onClick={() => {
+                  setAuthInitialMode('customer_login');
+                  setActiveModal('auth');
+                }}
                 className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
               >
                 <LogIn className="w-3.5 h-3.5 text-blue-600" />
@@ -321,7 +380,10 @@ export const Header: React.FC = () => {
             ) : (
               <button
                 type="button"
-                onClick={() => setActiveModal('auth')}
+                onClick={() => {
+                  setAuthInitialMode('customer_login');
+                  setActiveModal('auth');
+                }}
                 className="px-2 py-1 rounded-lg bg-blue-600 text-[11px] font-bold text-white cursor-pointer"
               >
                 Sign In
@@ -412,13 +474,14 @@ export const Header: React.FC = () => {
             </button>
             <button
               onClick={() => {
-                setActiveModal('auth');
+                setIsPartnerPortalOpen(true);
                 setMobileMenuOpen(false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className="p-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs font-bold text-blue-700 flex items-center gap-2 cursor-pointer"
             >
               <KeyRound className="w-4 h-4 text-blue-600" />
-              <span>Staff / Portal Login</span>
+              <span>DB π SAP Partner</span>
             </button>
           </div>
           <PWAInstallButton variant="card" />

@@ -25,8 +25,10 @@ import {
 } from 'lucide-react';
 import { OrderStatus, OrderItem } from '../../types';
 import { LiveOrderTrackingMap } from './LiveOrderTrackingMap';
-import { cleanCustomerName } from '../../utils/cleaners';
 import { ProductReturnExchangeModal } from './ProductReturnExchangeModal';
+import { OpenBoxDeliveryModal } from './OpenBoxDeliveryModal';
+import { isOrderEligibleForOpenBox } from '../../utils/openBoxDelivery';
+import { cleanCustomerName } from '../../utils/cleaners';
 
 export const OrderTrackingModal: React.FC = () => {
   const {
@@ -58,6 +60,7 @@ export const OrderTrackingModal: React.FC = () => {
   const [copiedAwb, setCopiedAwb] = useState(false);
   const [viewingPodModal, setViewingPodModal] = useState<string | null>(null);
   const [selectedItemForReturn, setSelectedItemForReturn] = useState<OrderItem | null>(null);
+  const [showOpenBoxModal, setShowOpenBoxModal] = useState(false);
 
   if (activeModal !== 'order_tracking') return null;
 
@@ -349,45 +352,196 @@ export const OrderTrackingModal: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 5-Step Progress Tracker */}
-                {currentStep > 0 && (
-                  <div className="pt-3 border-t border-slate-100">
-                    <div className="relative flex items-center justify-between px-1">
-                      <div className="absolute left-2 right-2 top-3.5 h-0.5 bg-slate-200 z-0" />
-                      <div
-                        className="absolute left-2 top-3.5 h-0.5 bg-blue-600 transition-all duration-500 z-0"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, ((currentStep - 1) / 4) * 100))}%`,
-                        }}
-                      />
+                {/* Rider Delivery Steps Progress Tracker */}
+                {(currentStep > 0 ||
+                  activeOrder.orderStatus === 'return_requested' ||
+                  activeOrder.orderStatus === 'returned' ||
+                  Boolean(activeOrder.rtoRequest)) &&
+                activeOrder.deliveryType !== 'store_pickup' ? (
+                  <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                    <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
+                      Delivery Steps
+                    </span>
+                    {(() => {
+                      const isCod =
+                        activeOrder.paymentMethod === 'cod' ||
+                        Boolean(activeOrder.dispatchDetails?.isCod);
+                      const flow = activeOrder.riderFlowStep;
+                      const isDelivered = activeOrder.orderStatus === 'delivered';
+                      const isRto =
+                        activeOrder.orderStatus === 'returned' ||
+                        activeOrder.orderStatus === 'return_requested' ||
+                        Boolean(activeOrder.rtoRequest);
 
-                      {[
-                        { step: 1, label: 'Placed' },
-                        { step: 2, label: 'Confirmed' },
-                        { step: 3, label: 'Packed' },
-                        { step: 4, label: 'On the Way' },
-                        { step: 5, label: 'Delivered' },
-                      ].map((s) => {
-                        const isPassed = currentStep >= s.step;
-                        return (
-                          <div key={s.step} className="relative z-10 flex flex-col items-center">
+                      const stepRank: Record<string, number> = {
+                        assigned: 1,
+                        pickup_counter: 2,
+                        mark_dispatched: 3,
+                        arrived_customer: 4,
+                        cod_collected: 5,
+                        product_pod: 6,
+                        final_action: 7,
+                      };
+                      const currentRank = isDelivered
+                        ? 8
+                        : flow
+                        ? stepRank[flow] || 1
+                        : activeOrder.orderStatus === 'out_for_delivery'
+                        ? 4
+                        : activeOrder.orderStatus === 'assigned_to_delivery'
+                        ? 1
+                        : 0;
+
+                      const steps = [
+                        {
+                          key: 'assigned',
+                          label: 'Assigned',
+                          done: currentRank > 1 || activeOrder.orderStatus === 'assigned_to_delivery' || isDelivered,
+                          active: currentRank === 1 && !isDelivered,
+                          time: activeOrder.assignedRiderAt,
+                        },
+                        {
+                          key: 'pickup_counter',
+                          label: 'Pickup from Counter',
+                          done: currentRank > 2 || Boolean(activeOrder.counterDispatchedToRiderAt) || isDelivered,
+                          active: currentRank === 2 && !isDelivered,
+                          time: activeOrder.counterDispatchedToRiderAt,
+                        },
+                        {
+                          key: 'mark_dispatched',
+                          label: 'Dispatched',
+                          done:
+                            currentRank > 3 ||
+                            activeOrder.orderStatus === 'out_for_delivery' ||
+                            Boolean(activeOrder.riderDispatchedAt) ||
+                            isDelivered,
+                          active: currentRank === 3 && !isDelivered,
+                          time: activeOrder.riderDispatchedAt,
+                        },
+                        {
+                          key: 'arrived_customer',
+                          label: 'Arrived At Customer Address',
+                          done: currentRank > 4 || Boolean(activeOrder.riderArrivedAt) || isDelivered,
+                          active: currentRank === 4 && !isDelivered,
+                          time: activeOrder.riderArrivedAt,
+                        },
+                        ...(isCod
+                          ? [
+                              {
+                                key: 'cod_collected',
+                                label: 'COD Collected',
+                                done:
+                                  currentRank > 5 ||
+                                  Boolean(activeOrder.riderCodCollectedAt) ||
+                                  isDelivered,
+                                active: currentRank === 5 && !isDelivered,
+                                time: activeOrder.riderCodCollectedAt,
+                              },
+                            ]
+                          : []),
+                        {
+                          key: 'product_pod',
+                          label: 'Product POD',
+                          done:
+                            currentRank > 6 ||
+                            Boolean(activeOrder.riderPodImageUrl) ||
+                            Boolean(activeOrder.deliveryProof?.podImageUrl) ||
+                            isDelivered,
+                          active: currentRank === 6 && !isDelivered,
+                          time: activeOrder.deliveryProof?.timestamp,
+                        },
+                        {
+                          key: 'final_action',
+                          label: isRto ? 'Mark RTO' : 'Delivered',
+                          done: isDelivered || activeOrder.orderStatus === 'returned',
+                          active: currentRank === 7 && !isDelivered,
+                          time: isDelivered ? activeOrder.deliveryProof?.timestamp : undefined,
+                        },
+                      ];
+
+                      return (
+                        <div className="space-y-2">
+                          {steps.map((st, idx) => (
                             <div
-                              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
-                                isPassed
-                                  ? 'bg-blue-600 text-white'
-                                  : 'bg-white border border-slate-300 text-slate-400'
-                              }`}
+                              key={st.key}
+                              className="flex items-center justify-between gap-2 text-xs"
                             >
-                              {isPassed ? <CheckCircle className="w-3.5 h-3.5" /> : s.step}
+                              <div className="flex items-center gap-2.5">
+                                <div
+                                  className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                                    st.done
+                                      ? 'bg-emerald-600 text-white'
+                                      : st.active
+                                      ? 'bg-slate-900 text-white'
+                                      : 'bg-white border border-slate-300 text-slate-400'
+                                  }`}
+                                >
+                                  {st.done ? <CheckCircle className="w-3.5 h-3.5" /> : idx + 1}
+                                </div>
+                                <span
+                                  className={
+                                    st.done || st.active
+                                      ? 'font-bold text-slate-900'
+                                      : 'font-medium text-slate-400'
+                                  }
+                                >
+                                  {st.label}
+                                </span>
+                              </div>
+                              {st.time && (
+                                <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                                  {new Date(st.time).toLocaleTimeString('en-IN', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              )}
                             </div>
-                            <span className="text-[10px] font-medium text-slate-600 mt-1 text-center">
-                              {s.label}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
+                ) : (
+                  currentStep > 0 && (
+                    <div className="pt-3 border-t border-slate-100">
+                      <div className="relative flex items-center justify-between px-1">
+                        <div className="absolute left-2 right-2 top-3.5 h-0.5 bg-slate-200 z-0" />
+                        <div
+                          className="absolute left-2 top-3.5 h-0.5 bg-blue-600 transition-all duration-500 z-0"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, ((currentStep - 1) / 4) * 100))}%`,
+                          }}
+                        />
+
+                        {[
+                          { step: 1, label: 'Placed' },
+                          { step: 2, label: 'Confirmed' },
+                          { step: 3, label: 'Packed' },
+                          { step: 4, label: 'Ready at Counter' },
+                          { step: 5, label: 'Picked Up' },
+                        ].map((s) => {
+                          const isPassed = currentStep >= s.step;
+                          return (
+                            <div key={s.step} className="relative z-10 flex flex-col items-center">
+                              <div
+                                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
+                                  isPassed
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-white border border-slate-300 text-slate-400'
+                                }`}
+                              >
+                                {isPassed ? <CheckCircle className="w-3.5 h-3.5" /> : s.step}
+                              </div>
+                              <span className="text-[10px] font-medium text-slate-600 mt-1 text-center">
+                                {s.label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )
                 )}
               </div>
 
@@ -396,16 +550,66 @@ export const OrderTrackingModal: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider">
                     <Truck className="w-4 h-4 text-slate-600" />
-                    <span>Delivery Details</span>
+                    <span>
+                      {activeOrder.deliveryType === 'store_pickup'
+                        ? 'Store Pickup Details'
+                        : 'Delivery Details'}
+                    </span>
                   </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {activeOrder.deliveryType !== 'store_pickup' &&
+                      isOrderEligibleForOpenBox(activeOrder) && (
+                        <button
+                          type="button"
+                          onClick={() => setShowOpenBoxModal(true)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-700 border border-fuchsia-200 text-xs font-extrabold cursor-pointer transition shadow-2xs"
+                          title="Click to view Open Box Doorstep Inspection rules"
+                        >
+                          <Package className="w-3.5 h-3.5 text-fuchsia-600" />
+                          <span>Open Box Delivery</span>
+                        </button>
+                      )}
 
-                  {activeOrder.orderStatus !== 'delivered' &&
-                    (activeOrder.deliveryCode || activeOrder.dispatchDetails?.riderOtp) && (
-                      <span className="text-xs font-mono font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
-                        PIN: {activeOrder.deliveryCode || activeOrder.dispatchDetails?.riderOtp}
-                      </span>
-                    )}
+                    {activeOrder.deliveryType !== 'store_pickup' &&
+                      activeOrder.orderStatus !== 'delivered' &&
+                      (activeOrder.deliveryCode || activeOrder.dispatchDetails?.riderOtp) && (
+                        <span className="text-xs font-mono font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                          PIN: {activeOrder.deliveryCode || activeOrder.dispatchDetails?.riderOtp}
+                        </span>
+                      )}
+                  </div>
                 </div>
+
+                {activeOrder.deliveryType !== 'store_pickup' &&
+                  isOrderEligibleForOpenBox(activeOrder) &&
+                  activeOrder.orderStatus !== 'delivered' && (
+                    <div
+                      onClick={() => setShowOpenBoxModal(true)}
+                      className="p-3 bg-linear-to-r from-fuchsia-50 via-pink-50 to-amber-50 rounded-xl border border-fuchsia-200 flex items-center justify-between gap-3 cursor-pointer hover:border-fuchsia-300 transition shadow-2xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-lg bg-fuchsia-600 text-white flex items-center justify-center shrink-0">
+                          <Package className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-black text-slate-900">
+                              Open Box Verification Applicable
+                            </span>
+                            <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded-full bg-white text-fuchsia-700 border border-fuchsia-200">
+                              Electronics / High Value
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 mt-0.5">
+                            Inspect physical item condition at doorstep before sharing your OTP.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold text-fuchsia-700 hover:text-fuchsia-900 whitespace-nowrap shrink-0">
+                        View Rules →
+                      </span>
+                    </div>
+                  )}
 
                 {activeOrder.dispatchDetails ? (
                   activeOrder.dispatchDetails.fulfillmentType === 'express_partner' ? (
@@ -526,11 +730,108 @@ export const OrderTrackingModal: React.FC = () => {
                   <div className="text-xs text-slate-600 flex items-center justify-between">
                     <span>
                       {activeOrder.deliveryType === 'store_pickup'
-                        ? `Store Pickup: ${settings.address}`
+                        ? `Store Pickup: ${activeOrder.pickupStoreCompleteAddress || settings.address}`
                         : `Delivering to: ${activeOrder.customer.address}, ${activeOrder.customer.area} (${activeOrder.customer.pincode})`}
                     </span>
                   </div>
                 )}
+
+                {/* Store Counter Details ONLY for Store Pickup Orders (Never shown for Home Delivery) */}
+                {activeOrder.deliveryType === 'store_pickup' && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
+                      <span className="font-extrabold uppercase tracking-wider text-slate-800 text-[10px]">
+                        🏪 Store Pickup Counter:{' '}
+                        <span className="text-indigo-700 font-mono">
+                          {activeOrder.pickupCounterNumber || 'Counter #1'} ({activeOrder.pickupCounterName || 'Order Pickup Desk'})
+                        </span>
+                      </span>
+                      <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                        Order Pack Time:{' '}
+                        {activeOrder.packedAt
+                          ? new Date(activeOrder.packedAt).toLocaleString('en-IN')
+                          : 'Packing in progress (Est. 15–20 mins)'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1 text-[11px] text-slate-700">
+                      <p>
+                        <strong>Complete Store Address:</strong>{' '}
+                        {activeOrder.pickupStoreCompleteAddress ||
+                          'Shop 09, Ground Floor, Sai Dham Building, Near Achole Talav, Nalasopara East, Palghar - 401209'}
+                      </p>
+                      <p>
+                        <strong>Counter Contact Info:</strong>{' '}
+                        {activeOrder.pickupStoreContactPerson || 'Imran Siddiqui (Store Counter Head)'} •{' '}
+                        <span className="font-mono font-bold text-slate-900">
+                          {activeOrder.pickupStoreContactPhone || '+91 98390 11223'}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      {activeOrder.customerPickedAtCounter || activeOrder.orderStatus === 'delivered' ? (
+                        <div className="w-full p-2.5 rounded-lg bg-emerald-600 text-white font-extrabold text-xs flex items-center justify-between">
+                          <span>
+                            ✓ Order Picked Up at {activeOrder.pickupCounterNumber || 'Counter #1'} • Payment Confirmed ({activeOrder.counterPaymentConfirmedMode || 'Paid at Counter'})
+                          </span>
+                          <span className="font-mono">
+                            8-Digit Code: {activeOrder.customerPickupCode8Digit || '84920173'}
+                          </span>
+                        </div>
+                      ) : (
+                        <>
+                          <div>
+                            <span className="text-[10px] font-extrabold uppercase text-emerald-800 block">
+                              Your 8-Digit Store Counter Pickup Code
+                            </span>
+                            <span className="text-[11px] text-slate-600">
+                              Give this 8-digit code to the Store Team at {activeOrder.pickupCounterNumber || 'Counter #1'}, complete payment, and pick up your order.
+                            </span>
+                          </div>
+                          <span className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-mono text-base font-black tracking-widest self-start sm:self-center">
+                            {activeOrder.customerPickupCode8Digit || '84920173'}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Packet ID Visible to Customer After Order Dispatched */}
+                {(activeOrder.orderStatus === 'out_for_delivery' ||
+                  activeOrder.orderStatus === 'delivered' ||
+                  Boolean(activeOrder.counterDispatchedToRiderAt) ||
+                  Boolean(activeOrder.customerPickedAtCounter)) &&
+                  activeOrder.packetId && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/90 p-2.5 rounded-xl border border-indigo-200 text-xs">
+                      <div>
+                        <span className="text-[10px] font-extrabold uppercase text-indigo-950 block">
+                          📦 Dispatched Packet &amp; Container ID
+                        </span>
+                        <span className="text-[10px] text-indigo-700">
+                          {activeOrder.deliveryType === 'store_pickup'
+                            ? `Verified at ${activeOrder.pickupCounterNumber || 'Counter'}`
+                            : 'Verified & Dispatched for Delivery'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
+                        <span className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-black">
+                          Packet ID: {activeOrder.packetId}
+                        </span>
+                        {activeOrder.bagId && (
+                          <span className="px-2 py-1 rounded-lg bg-white text-amber-900 border border-amber-300 font-bold text-[11px]">
+                            Bag: {activeOrder.bagId}
+                          </span>
+                        )}
+                        {activeOrder.cartonBoxId && (
+                          <span className="px-2 py-1 rounded-lg bg-white text-sky-900 border border-sky-300 font-bold text-[11px]">
+                            Box: {activeOrder.cartonBoxId}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
               </div>
 
               {/* Live Map (Only when order is actively out for delivery or assigned) */}
@@ -626,6 +927,18 @@ export const OrderTrackingModal: React.FC = () => {
                     <span>Subtotal</span>
                     <span className="font-mono">{formatINR(activeOrder.subtotal)}</span>
                   </div>
+                  {activeOrder.couponDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Coupon Discount {activeOrder.couponCode ? `(${activeOrder.couponCode})` : ''}</span>
+                      <span className="font-mono">-{formatINR(activeOrder.couponDiscount)}</span>
+                    </div>
+                  )}
+                  {activeOrder.bulkDiscountAmount && activeOrder.bulkDiscountAmount > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Bulk Order Discount</span>
+                      <span className="font-mono">-{formatINR(activeOrder.bulkDiscountAmount)}</span>
+                    </div>
+                  )}
                   {activeOrder.prepaidDiscount && activeOrder.prepaidDiscount > 0 && (
                     <div className="flex justify-between text-emerald-700">
                       <span>Prepaid Order Discount</span>
@@ -638,6 +951,20 @@ export const OrderTrackingModal: React.FC = () => {
                       <span className="font-mono">+{formatINR(activeOrder.codExtraCharge)}</span>
                     </div>
                   )}
+                  <div className="flex justify-between text-slate-700 font-medium">
+                    <span>
+                      {activeOrder.deliveryType === 'store_pickup'
+                        ? 'Store Counter Pickup'
+                        : 'Home Delivery Charge'}
+                    </span>
+                    <span className="font-mono">
+                      {activeOrder.deliveryType === 'store_pickup' ? (
+                        <span className="text-emerald-700 font-bold">FREE</span>
+                      ) : (
+                        `+${formatINR(activeOrder.deliveryFee > 0 ? activeOrder.deliveryFee : settings.deliveryFee || 40)}`
+                      )}
+                    </span>
+                  </div>
                   <div className="flex justify-between font-bold text-slate-900 pt-1.5 border-t border-slate-100 text-sm">
                     <span>Total</span>
                     <span className="font-mono">{formatINR(activeOrder.finalTotal)}</span>
@@ -1078,6 +1405,15 @@ export const OrderTrackingModal: React.FC = () => {
           item={selectedItemForReturn}
           isOpen={!!selectedItemForReturn}
           onClose={() => setSelectedItemForReturn(null)}
+        />
+      )}
+      {/* Open Box Delivery Doorstep Verification Modal */}
+      {showOpenBoxModal && activeOrder && (
+        <OpenBoxDeliveryModal
+          isOpen={showOpenBoxModal}
+          onClose={() => setShowOpenBoxModal(false)}
+          orderId={activeOrder.id}
+          itemCount={activeOrder.items?.length}
         />
       )}
     </div>

@@ -34,10 +34,27 @@ export const PayoutsLedgerManager: React.FC = () => {
     createPayoutItem,
     addLedgerEntry,
     currentRole,
+    currentUser,
+    activeOutlet,
     outlets,
   } = useStore();
 
-  const isSuperAdmin = currentRole === 'super_admin';
+  const isSuperAdmin = currentRole === 'super_admin' || currentUser.role === 'super_admin';
+  const myStoreId = isSuperAdmin
+    ? activeOutlet?.id || outlets[0]?.id || 'out_hazratganj'
+    : currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
+
+  const scopedPayoutItems = useMemo(() => {
+    return payoutItems.filter((p) => (p.outletId || 'out_hazratganj') === myStoreId);
+  }, [payoutItems, myStoreId]);
+
+  const scopedLedger = useMemo(() => {
+    return financialLedger.filter((entry) => (entry.outletId || 'out_hazratganj') === myStoreId);
+  }, [financialLedger, myStoreId]);
+
+  const scopedParticipants = useMemo(() => {
+    return participants.filter((p) => (p.linkedOutletId || 'out_hazratganj') === myStoreId);
+  }, [participants, myStoreId]);
 
   const [activeSubTab, setActiveSubTab] = useState<'payouts' | 'ledger' | 'participants'>('payouts');
   const [searchTerm, setSearchTerm] = useState('');
@@ -57,27 +74,27 @@ export const PayoutsLedgerManager: React.FC = () => {
   const [incentivesInput, setIncentivesInput] = useState(450);
   const [payoutNotes, setPayoutNotes] = useState('Bi-weekly settlement run');
 
-  // KPI Calculations
+  // KPI Calculations (Strictly scoped to selected store)
   const stats = useMemo(() => {
     let totalPaid = 0;
     let pendingApproval = 0;
     let processingDisbursement = 0;
     let totalLedgerVolume = 0;
 
-    payoutItems.forEach((p) => {
+    scopedPayoutItems.forEach((p) => {
       if (p.status === 'paid') totalPaid += p.netPayable;
       if (p.status === 'pending_verification' || p.status === 'calculated') pendingApproval += p.netPayable;
       if (p.status === 'approved' || p.status === 'scheduled' || p.status === 'processing') processingDisbursement += p.netPayable;
     });
 
-    financialLedger.forEach((entry) => {
+    scopedLedger.forEach((entry) => {
       totalLedgerVolume += entry.amount;
     });
 
     return { totalPaid, pendingApproval, processingDisbursement, totalLedgerVolume };
-  }, [payoutItems, financialLedger]);
+  }, [scopedPayoutItems, scopedLedger]);
 
-  const filteredPayouts = payoutItems.filter((p) => {
+  const filteredPayouts = scopedPayoutItems.filter((p) => {
     const matchesSearch =
       p.participantName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       p.payoutId.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -87,7 +104,7 @@ export const PayoutsLedgerManager: React.FC = () => {
     return matchesSearch && matchesStatus && matchesType;
   });
 
-  const filteredLedger = financialLedger.filter((entry) => {
+  const filteredLedger = scopedLedger.filter((entry) => {
     return (
       entry.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
       entry.referenceId.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -239,7 +256,7 @@ export const PayoutsLedgerManager: React.FC = () => {
               activeSubTab === 'payouts' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            Disbursement Payouts ({payoutItems.length})
+            Disbursement Payouts ({scopedPayoutItems.length})
           </button>
           <button
             onClick={() => setActiveSubTab('ledger')}
@@ -247,7 +264,7 @@ export const PayoutsLedgerManager: React.FC = () => {
               activeSubTab === 'ledger' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            Financial Subledger & Audits ({financialLedger.length})
+            Financial Subledger & Audits ({scopedLedger.length})
           </button>
           <button
             onClick={() => setActiveSubTab('participants')}
@@ -255,7 +272,7 @@ export const PayoutsLedgerManager: React.FC = () => {
               activeSubTab === 'participants' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            Beneficiary Accounts ({participants.length})
+            Beneficiary Accounts ({scopedParticipants.length})
           </button>
         </div>
 
@@ -415,7 +432,7 @@ export const PayoutsLedgerManager: React.FC = () => {
       {/* TAB 3: PARTICIPANTS */}
       {activeSubTab === 'participants' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {participants.map((p) => (
+          {scopedParticipants.map((p) => (
             <div key={p.id} className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between">
               <div>
                 <div className="flex items-start justify-between gap-2 mb-2">
@@ -615,7 +632,7 @@ export const PayoutsLedgerManager: React.FC = () => {
                   onChange={(e) => setSelectedParticipantId(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                 >
-                  {participants.map((p) => (
+                  {scopedParticipants.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name} ({p.type}) — {p.outletName || 'Central'}
                     </option>

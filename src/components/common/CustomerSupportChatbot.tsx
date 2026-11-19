@@ -21,18 +21,20 @@ import {
   HelpCircle,
   ShieldCheck,
   ChevronDown,
+  Headphones,
 } from 'lucide-react';
 
 import { INITIAL_CHATBOT_AI_SETTINGS } from '../../data/chatbotKnowledgeData';
 import { safeLocalStorageSetItem } from '../../utils/storage';
+import { CustomerExecutiveChatTopic } from '../../types';
 
 interface ChatMessageAction {
   label: string;
-  actionType?: 'order_tracking' | 'pincode_check' | 'whatsapp' | 'promotional_page';
+  actionType?: 'order_tracking' | 'pincode_check' | 'whatsapp' | 'promotional_page' | 'connect_executive';
   orderId?: string;
   actionTarget?: string;
   url?: string;
-  iconType?: 'package' | 'truck' | 'whatsapp' | 'link';
+  iconType?: 'package' | 'truck' | 'whatsapp' | 'link' | 'executive';
 }
 
 interface ChatMessage {
@@ -57,7 +59,20 @@ export const CustomerSupportChatbot: React.FC = () => {
     chatbotAiSettings,
     updateKnowledgeItem,
     openPromotionalPageBySlug,
+    currentUser,
+    customerChatSessions,
+    escalateChatToExecutive,
+    sendCustomerChatMessage,
   } = useStore();
+
+  const [activeLiveSessionId, setActiveLiveSessionId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('je_active_exec_session_id');
+    } catch {
+      return null;
+    }
+  });
+  const activeLiveSession = customerChatSessions.find((s) => s.id === activeLiveSessionId);
 
   const [isOpen, setIsOpen] = useState(false);
   const [hasUnread, setHasUnread] = useState(false);
@@ -157,13 +172,23 @@ export const CustomerSupportChatbot: React.FC = () => {
     }
   }, [isOpen]);
 
+  useEffect(() => {
+    try {
+      if (activeLiveSessionId) {
+        localStorage.setItem('je_active_exec_session_id', activeLiveSessionId);
+      } else {
+        localStorage.removeItem('je_active_exec_session_id');
+      }
+    } catch {}
+  }, [activeLiveSessionId]);
+
   // Quick Action Prompts (Admin configurable)
   const defaultQuickPrompts = [
     { id: 'qp1', label: '📦 Track an order', query: 'Can you help me track my recent order?' },
     { id: 'qp2', label: '⚡ Fast Delivery', query: 'How does fast express delivery work and what are the delivery charges?' },
     { id: 'qp3', label: '🛡️ JE Assured Guarantee', query: 'What is JE Assured quality guarantee and brand warranty?' },
-    { id: 'qp4', label: '🏪 Branch Locations', query: 'Where are your store branches located and what are opening hours?' },
-    { id: 'qp5', label: '🎁 Refer & Coupons', query: 'How does Refer & Earn work and what coupon codes can I use?' },
+    { id: 'qp4', label: '💸 Refund / Replacement', query: 'I want help regarding refund or replacement' },
+    { id: 'qp5', label: '🎧 Talk to Executive', query: 'Connect me to a StudioOS Customer Executive for product inquiry' },
   ];
 
   const activeQuickPrompts =
@@ -171,9 +196,40 @@ export const CustomerSupportChatbot: React.FC = () => {
       ? chatbotAiSettings.quickPromptPills
       : defaultQuickPrompts;
 
+  const detectEscalationTopic = (text: string): CustomerExecutiveChatTopic | null => {
+    const q = text.toLowerCase();
+    if (/refund|money back|return amount|cashback issue|credit back/.test(q)) return 'refund';
+    if (/replace|replacement|exchange|defective|broken|damaged item/.test(q)) return 'replacement';
+    if (/product inquiry|product enquiry|spec|specification|model|price quote|in stock|talk to executive|customer executive|human agent|connect executive|support agent/.test(q)) {
+      return /talk to executive|customer executive|human agent|connect executive|support agent/.test(q)
+        ? 'general'
+        : 'product_inquiry';
+    }
+    return null;
+  };
+
+  const handleEscalateNow = (topic: CustomerExecutiveChatTopic = 'general', seedText = '') => {
+    const session = escalateChatToExecutive({
+      topic,
+      initialMessage: seedText || `Requested StudioOS Customer Executive (${topic.replace('_', ' ')})`,
+      customerName: currentUser?.name,
+      customerPhone: currentUser?.phone,
+      customerEmail: currentUser?.email,
+      existingMessages: messages.map((m) => ({ sender: m.sender, text: m.text, timestamp: m.timestamp })),
+    });
+    setActiveLiveSessionId(session.id);
+  };
+
   const handleSendMessage = async (customText?: string) => {
     const textToSend = (customText || inputText).trim();
     if (!textToSend || isLoading) return;
+
+    // If connected to an active StudioOS Customer Executive live session, route straight there
+    if (activeLiveSession && activeLiveSession.status !== 'resolved') {
+      sendCustomerChatMessage(activeLiveSession.id, textToSend);
+      setInputText('');
+      return;
+    }
 
     const userMsg: ChatMessage = {
       id: `msg_u_${Date.now()}`,
@@ -184,6 +240,25 @@ export const CustomerSupportChatbot: React.FC = () => {
 
     setMessages((prev) => [...prev, userMsg]);
     setInputText('');
+
+    const escalationTopic = detectEscalationTopic(textToSend);
+    if (escalationTopic) {
+      const sess = escalateChatToExecutive({
+        topic: escalationTopic,
+        initialMessage: textToSend,
+        customerName: currentUser?.name,
+        customerPhone: currentUser?.phone,
+        customerEmail: currentUser?.email,
+        existingMessages: [...messages, userMsg].map((m) => ({
+          sender: m.sender,
+          text: m.text,
+          timestamp: m.timestamp,
+        })),
+      });
+      setActiveLiveSessionId(sess.id);
+      return;
+    }
+
     setIsLoading(true);
 
     try {
@@ -409,6 +484,8 @@ export const CustomerSupportChatbot: React.FC = () => {
         return <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />;
       case 'link':
         return <Sparkles className="w-3.5 h-3.5 text-amber-500" />;
+      case 'executive':
+        return <Headphones className="w-3.5 h-3.5 text-indigo-600" />;
       default:
         return null;
     }
@@ -423,6 +500,8 @@ export const CustomerSupportChatbot: React.FC = () => {
       setActiveModal('order_tracking');
     } else if (btn.actionType === 'pincode_check') {
       setActiveModal('pincode_check');
+    } else if (btn.actionType === 'connect_executive') {
+      handleEscalateNow((btn.actionTarget as CustomerExecutiveChatTopic) || 'general');
     } else if (btn.actionType === 'whatsapp') {
       const waUrl =
         btn.url ||
@@ -437,6 +516,7 @@ export const CustomerSupportChatbot: React.FC = () => {
   };
 
   const handleClearHistory = () => {
+    setActiveLiveSessionId(null);
     setMessages([
       {
         id: 'msg_welcome',
@@ -570,10 +650,21 @@ export const CustomerSupportChatbot: React.FC = () => {
 
             {/* Header Action Buttons */}
             <div className="flex items-center gap-1">
+              {!activeLiveSession && (
+                <button
+                  type="button"
+                  onClick={() => handleEscalateNow('general')}
+                  className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="Connect to StudioOS Customer Executive"
+                >
+                  <Headphones className="w-3 h-3" />
+                  <span>Executive</span>
+                </button>
+              )}
               <button
                 onClick={handleClearHistory}
                 className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800/80 transition-colors cursor-pointer"
-                title="Clear chat history"
+                title="Reset chat"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
@@ -587,23 +678,77 @@ export const CustomerSupportChatbot: React.FC = () => {
             </div>
           </div>
 
+          {/* Live StudioOS Customer Executive Banner */}
+          {activeLiveSession && (
+            <div
+              className={`px-3 py-2 text-[11px] font-bold flex items-center justify-between gap-2 border-b shrink-0 ${
+                activeLiveSession.status === 'executive_connected'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : activeLiveSession.status === 'resolved'
+                  ? 'bg-slate-100 border-slate-200 text-slate-700'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Headphones className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {activeLiveSession.status === 'executive_connected'
+                    ? `Live Executive: ${activeLiveSession.assignedExecutiveName}`
+                    : activeLiveSession.status === 'resolved'
+                    ? `Ticket ${activeLiveSession.id} Resolved`
+                    : `Ticket ${activeLiveSession.id} · Connecting StudioOS Executive...`}
+                </span>
+              </span>
+              {activeLiveSession.status === 'resolved' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveLiveSessionId(null)}
+                  className="text-[10px] underline cursor-pointer shrink-0"
+                >
+                  Switch to AI
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Quick FAQ Prompts Chips Bar */}
-          <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 text-[11px]">
-            {activeQuickPrompts.map((p, idx) => (
-              <button
-                key={p.id || idx}
-                onClick={() => handleSendMessage(p.query)}
-                disabled={isLoading}
-                className="shrink-0 bg-white hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 text-slate-700 px-2.5 py-1 rounded-full border border-slate-200 transition-colors cursor-pointer whitespace-nowrap shadow-2xs disabled:opacity-50"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+          {!activeLiveSession && (
+            <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 text-[11px]">
+              {activeQuickPrompts.map((p, idx) => (
+                <button
+                  key={p.id || idx}
+                  onClick={() => handleSendMessage(p.query)}
+                  disabled={isLoading}
+                  className="shrink-0 bg-white hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 text-slate-700 px-2.5 py-1 rounded-full border border-slate-200 transition-colors cursor-pointer whitespace-nowrap shadow-2xs disabled:opacity-50"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Messages Scroll Area */}
           <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3.5 bg-slate-50/50 text-xs">
-            {messages.map((msg) => {
+            {(activeLiveSession
+              ? activeLiveSession.messages.map((m) => ({
+                  id: m.id,
+                  sender: m.sender === 'customer' ? ('user' as const) : ('bot' as const),
+                  senderLabel: m.senderName,
+                  isExecutive: m.sender === 'executive',
+                  text: m.text,
+                  timestamp: m.timestamp,
+                  actionButtons: undefined as ChatMessageAction[] | undefined,
+                }))
+              : messages.map((m) => ({
+                  id: m.id,
+                  sender: m.sender,
+                  senderLabel: m.sender === 'user' ? 'You' : chatbotAiSettings?.botName || 'Javed AI',
+                  isExecutive: false,
+                  text: m.text,
+                  timestamp: m.timestamp,
+                  actionButtons: m.actionButtons,
+                }))
+            ).map((msg) => {
               const isUser = msg.sender === 'user';
 
               return (
@@ -616,10 +761,18 @@ export const CustomerSupportChatbot: React.FC = () => {
                     className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center text-[10px] shadow-2xs ${
                       isUser
                         ? 'bg-blue-600 text-white'
+                        : msg.isExecutive
+                        ? 'bg-emerald-600 text-white'
                         : 'bg-white border border-slate-200 text-indigo-700'
                     }`}
                   >
-                    {isUser ? <User className="w-3.5 h-3.5" /> : <Bot className="w-4 h-4 text-indigo-600" />}
+                    {isUser ? (
+                      <User className="w-3.5 h-3.5" />
+                    ) : msg.isExecutive ? (
+                      <Headphones className="w-3.5 h-3.5" />
+                    ) : (
+                      <Bot className="w-4 h-4 text-indigo-600" />
+                    )}
                   </div>
 
                   {/* Message Bubble */}

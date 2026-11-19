@@ -11,6 +11,7 @@ import {
   POSReceiptData,
 } from '../../../types/pos';
 import { formatINR } from '../../../utils/currency';
+import { getProductEans, matchesProductEan } from '../../../utils/ean';
 import { playBeepSound } from '../../../utils/audio';
 import { buildUpiPaymentUri, generateQrDataUrl } from '../../../utils/qrcode';
 import { validateGSTIN } from '../../../utils/gstTaxEngine';
@@ -319,7 +320,7 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
         const mName = p.name.toLowerCase().includes(q);
         const mBrand = p.brand.toLowerCase().includes(q);
         const mSku = p.sku.toLowerCase().includes(q);
-        const mBarcode = p.barcode.toLowerCase().includes(q);
+        const mBarcode = getProductEans(p).some((ean) => ean.toLowerCase().includes(q));
         return mName || mBrand || mSku || mBarcode;
       }
       return true;
@@ -528,9 +529,12 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     const code = barcodeInput.trim();
     if (!code) return;
 
-    // Search by product barcode, sku, or gtin
+    // Search by product EAN(s), barcode, sku, or gtin
     const match = products.find(
-      (p) => p.barcode.toLowerCase() === code.toLowerCase() || p.sku.toLowerCase() === code.toLowerCase()
+      (p) =>
+        matchesProductEan(p, code) ||
+        p.barcode.toLowerCase() === code.toLowerCase() ||
+        p.sku.toLowerCase() === code.toLowerCase()
     );
 
     if (match) {

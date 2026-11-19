@@ -77,6 +77,7 @@ export const FranchiseAgreementsManager: React.FC = () => {
   const [modelTypeFilter, setModelTypeFilter] = useState<string>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingAgreement, setEditingAgreement] = useState<FranchiseAgreement | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [isModalFullscreen, setIsModalFullscreen] = useState(true);
   const [modalActiveTab, setModalActiveTab] = useState<
     'identity' | 'location_geofence' | 'payment_structure' | 'financial_settlement'
@@ -268,6 +269,7 @@ export const FranchiseAgreementsManager: React.FC = () => {
     }
 
     setModalActiveTab('identity');
+    setModalError(null);
     setShowCreateModal(true);
   };
 
@@ -327,11 +329,13 @@ export const FranchiseAgreementsManager: React.FC = () => {
     setRollingReservePercent(5);
 
     setModalActiveTab('identity');
+    setModalError(null);
     setShowCreateModal(true);
   };
 
   const handleSaveAgreement = (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     const out = outlets.find((o) => o.id === outletId);
 
     const financialData: FranchiseFinancialDetails = {
@@ -341,7 +345,7 @@ export const FranchiseAgreementsManager: React.FC = () => {
       ifscCode: ifscCode.trim(),
       accountType,
       upiId: upiId.trim(),
-      panNumber: pan.trim() || 'AAACH7409R',
+      panNumber: pan.trim(),
       securityDepositAmount: Number(securityDeposit),
       bankGuaranteeAmount: Number(bankGuarantee),
     };
@@ -415,10 +419,13 @@ export const FranchiseAgreementsManager: React.FC = () => {
         outletCode || editingAgreement?.documentNumber || `UP-LKO-2026-FRAN-889`,
     };
 
-    if (editingAgreement) {
-      updateAgreement(agreementPayload);
-    } else {
-      createAgreement(agreementPayload);
+    const saveRes = editingAgreement
+      ? updateAgreement(agreementPayload)
+      : createAgreement(agreementPayload);
+
+    if (!saveRes.success) {
+      setModalError(saveRes.message);
+      return;
     }
 
     if (out) {
@@ -704,6 +711,14 @@ export const FranchiseAgreementsManager: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Clean Error Banner if Duplicate Mobile / Email / Document ID */}
+            {modalError && (
+              <div className="mx-4 sm:mx-6 mt-3 p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold flex items-start gap-2 shrink-0">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span className="flex-1">{modalError}</span>
+              </div>
+            )}
 
             {/* Clean Step Tabs */}
             <div className="px-4 sm:px-6 bg-slate-50 border-b border-slate-200 shrink-0 flex items-center gap-2 overflow-x-auto py-2">

@@ -60,11 +60,16 @@ export const OutletsManager: React.FC = () => {
     updateOutlet,
     deleteOutlet,
     toggleOutletStatus,
+    closeAllStoreOrdersAndPayments,
     updateOutletOrderAcceptanceConfig,
+    orders,
+    payoutItems,
+    riderRemittances,
     currentRole,
+    currentUser,
   } = useStore();
 
-  const isSuperAdmin = currentRole === 'super_admin';
+  const isSuperAdmin = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -77,6 +82,7 @@ export const OutletsManager: React.FC = () => {
   const [editingOutlet, setEditingOutlet] = useState<Outlet | null>(null);
   const [slotModalOutlet, setSlotModalOutlet] = useState<Outlet | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Form states for Create/Edit Outlet
   const [selectedStoreType, setSelectedStoreType] = useState<StoreType>('grocery');
@@ -173,6 +179,7 @@ export const OutletsManager: React.FC = () => {
 
   const resetForm = (targetType: StoreType = 'grocery') => {
     const meta = STORE_TYPES_METADATA[targetType];
+    setModalError(null);
     setSelectedStoreType(targetType);
     setName('');
     setCode(`OUT-${targetType.substring(0, 3).toUpperCase()}-00${outlets.length + 1}`);
@@ -182,9 +189,9 @@ export const OutletsManager: React.FC = () => {
     setOwnerEmail('');
     setManagerName('');
     setManagerPhone('');
-    setGstin('27AAACJ1234F1Z5');
-    setFssaiNumber(targetType === 'grocery' || targetType === 'cafe_kitchen' || targetType === 'fruits_veg_dairy' ? '11523999000123' : '');
-    setDrugLicenseNumber(targetType === 'pharma' ? 'MH-TZ2-284901' : '');
+    setGstin('');
+    setFssaiNumber('');
+    setDrugLicenseNumber('');
     setAddress('');
     setCity('Nalasopara');
     setState('Maharashtra');
@@ -243,11 +250,13 @@ export const OutletsManager: React.FC = () => {
     setDeliveryTimePromise(out.deliveryTimePromise || config.deliveryTimePromise);
     setDeliveryMode(config.deliveryMode || 'hybrid_both');
     setAveragePrepTimeMinutes(config.averagePrepTimeMinutes || 15);
+    setModalError(null);
     setShowCreateModal(true);
   };
 
   const handleSaveOutlet = (e: React.FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     if (!name || !code) return;
 
     const parsedPincodes = pincodesInput
@@ -268,7 +277,7 @@ export const OutletsManager: React.FC = () => {
     };
 
     if (editingOutlet) {
-      updateOutlet({
+      const res = updateOutlet({
         ...editingOutlet,
         storeType: selectedStoreType,
         deliveryTimePromise,
@@ -299,9 +308,13 @@ export const OutletsManager: React.FC = () => {
         serviceablePincodes: parsedPincodes,
         status,
       });
+      if (!res.success) {
+        setModalError(res.message);
+        return;
+      }
       showToast(`Store "${name}" updated successfully with ${STORE_TYPES_METADATA[selectedStoreType].title} parameters.`);
     } else {
-      createOutlet({
+      const res = createOutlet({
         name,
         code,
         storeType: selectedStoreType,
@@ -313,11 +326,11 @@ export const OutletsManager: React.FC = () => {
         ownershipModel,
         parentCompany,
         ownerName: ownerName || 'Store Franchise Partner',
-        ownerPhone: ownerPhone || '+91 98390 12345',
-        ownerEmail: ownerEmail || 'store@javedgroup.in',
+        ownerPhone: ownerPhone.trim(),
+        ownerEmail: ownerEmail.trim(),
         managerName: managerName || 'Branch Dispatch Officer',
-        managerPhone: managerPhone || '+91 98390 54321',
-        gstin,
+        managerPhone: managerPhone.trim(),
+        gstin: gstin.trim(),
         address,
         city,
         state,
@@ -337,37 +350,63 @@ export const OutletsManager: React.FC = () => {
         monthlyRevenue: 350000,
         activeOrdersCount: 4,
       });
+      if (!res.success) {
+        setModalError(res.message);
+        return;
+      }
       showToast(`New ${STORE_TYPES_METADATA[selectedStoreType].title} "${name}" onboarded with standard slots!`);
     }
 
     setShowCreateModal(false);
   };
 
-  // 1-Click Activate / Deactivate / Reactivate
-  const handleToggleStoreStatus = (outlet: Outlet) => {
-    let newStatus: OutletStatus = 'active';
-    let actionLabel = 'activated';
-    if (outlet.status === 'active') {
-      newStatus = 'inactive';
-      actionLabel = 'deactivated';
-    } else {
-      newStatus = 'active';
-      actionLabel = 'reactivated';
-    }
-    toggleOutletStatus(outlet.id, newStatus);
-    showToast(`Store "${outlet.name}" has been ${actionLabel.toUpperCase()} successfully.`);
+  const getStoreOpenSummary = (outletId: string) => {
+    const storeOrders = orders.filter(
+      (o) => (o.outletId || o.dispatchDetails?.outletId || 'out_hazratganj') === outletId
+    );
+    const openOrdersCount = storeOrders.filter(
+      (o) => !['delivered', 'cancelled', 'returned'].includes(o.orderStatus)
+    ).length;
+    const unpaidOrdersCount = storeOrders.filter(
+      (o) =>
+        o.orderStatus !== 'cancelled' &&
+        o.paymentStatus !== 'verified_paid' &&
+        o.paymentStatus !== 'refunded'
+    ).length;
+    const unpaidPayoutsCount = payoutItems.filter(
+      (p) => (p.outletId || 'out_hazratganj') === outletId && p.status !== 'paid'
+    ).length;
+    const pendingRiderCashCount = riderRemittances.filter(
+      (r) => r.outletId === outletId && r.status === 'pending_approval'
+    ).length;
+    return {
+      openOrdersCount,
+      pendingPaymentsCount: unpaidOrdersCount + unpaidPayoutsCount + pendingRiderCashCount,
+    };
   };
 
-  // Delete store
+  // Set store status (Active / Inactive / Suspended) with closed orders & payments enforcement
+  const handleSetStoreStatus = (outlet: Outlet, newStatus: OutletStatus) => {
+    const res = toggleOutletStatus(outlet.id, newStatus);
+    showToast(res.message);
+  };
+
+  // 1-Click Activate / Deactivate / Reactivate
+  const handleToggleStoreStatus = (outlet: Outlet) => {
+    const newStatus: OutletStatus = outlet.status === 'active' ? 'inactive' : 'active';
+    const res = toggleOutletStatus(outlet.id, newStatus);
+    showToast(res.message);
+  };
+
+  // Delete store (requires 0 open orders and 0 pending payments)
   const handleDeleteStore = (outlet: Outlet) => {
-    if (outlets.length <= 1) {
-      alert('At least one store outlet must remain active.');
-      return;
-    }
-    if (confirm(`Are you sure you want to delete or offboard store "${outlet.name}" (${outlet.code})?`)) {
-      deleteOutlet(outlet.id);
-      showToast(`Store "${outlet.name}" removed from platform.`);
-    }
+    const res = deleteOutlet(outlet.id);
+    showToast(res.message);
+  };
+
+  const handleCloseAllOrdersAndPayments = (outlet: Outlet) => {
+    const res = closeAllStoreOrdersAndPayments(outlet.id);
+    showToast(res.message);
   };
 
   // Open Delivery Slots & Order Acceptance Manager Modal
@@ -910,8 +949,83 @@ export const OutletsManager: React.FC = () => {
 
               {/* CARD ACTIONS */}
               <div className="pt-3 border-t border-slate-100 space-y-2">
-                {/* Primary Row: Slot Manager & Activate/Deactivate Button */}
-                <div className="grid grid-cols-2 gap-1.5">
+                {(() => {
+                  const { openOrdersCount, pendingPaymentsCount } = getStoreOpenSummary(outlet.id);
+                  const hasOpenLiability = openOrdersCount > 0 || pendingPaymentsCount > 0;
+                  return (
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-slate-600">
+                          Open Orders: <strong className="font-mono text-slate-900">{openOrdersCount}</strong>
+                        </span>
+                        <span className="font-semibold text-slate-600">
+                          Pending Payments: <strong className="font-mono text-slate-900">{pendingPaymentsCount}</strong>
+                        </span>
+                      </div>
+
+                      {hasOpenLiability && isSuperAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleCloseAllOrdersAndPayments(outlet)}
+                          className="w-full py-1.5 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold transition cursor-pointer"
+                        >
+                          Close All Orders &amp; Payments ({openOrdersCount + pendingPaymentsCount})
+                        </button>
+                      )}
+
+                      {isSuperAdmin && (
+                        <div className="grid grid-cols-4 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSetStoreStatus(outlet, 'active')}
+                            disabled={outlet.status === 'active'}
+                            className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              outlet.status === 'active'
+                                ? 'bg-emerald-600 text-white border-emerald-600 opacity-60 cursor-default'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                            }`}
+                          >
+                            Active
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSetStoreStatus(outlet, 'inactive')}
+                            disabled={outlet.status === 'inactive'}
+                            className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              outlet.status === 'inactive'
+                                ? 'bg-amber-600 text-white border-amber-600 opacity-60 cursor-default'
+                                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            Inactive
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSetStoreStatus(outlet, 'suspended')}
+                            disabled={outlet.status === 'suspended'}
+                            className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              outlet.status === 'suspended'
+                                ? 'bg-rose-600 text-white border-rose-600 opacity-60 cursor-default'
+                                : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'
+                            }`}
+                          >
+                            Suspend
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteStore(outlet)}
+                            className="py-1 px-1.5 rounded-lg text-[10px] font-bold bg-slate-900 hover:bg-rose-700 text-white transition cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Primary Row: Slot Manager & Admin-Only Activate/Deactivate Button */}
+                <div className={`grid ${isSuperAdmin ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
                   <button
                     onClick={() => handleOpenSlotManager(outlet)}
                     className="flex items-center justify-center gap-1 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-lg border border-blue-200 transition-colors cursor-pointer"
@@ -920,17 +1034,19 @@ export const OutletsManager: React.FC = () => {
                     <span>Manage Slots</span>
                   </button>
 
-                  <button
-                    onClick={() => handleToggleStoreStatus(outlet)}
-                    className={`flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors cursor-pointer ${
-                      outlet.status === 'active'
-                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                    }`}
-                  >
-                    <Power className="w-3.5 h-3.5" />
-                    <span>{outlet.status === 'active' ? 'Deactivate' : 'Reactivate'}</span>
-                  </button>
+                  {isSuperAdmin && (
+                    <button
+                      onClick={() => handleToggleStoreStatus(outlet)}
+                      className={`flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors cursor-pointer ${
+                        outlet.status === 'active'
+                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                      }`}
+                    >
+                      <Power className="w-3.5 h-3.5" />
+                      <span>{outlet.status === 'active' ? 'Deactivate' : 'Reactivate'}</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Secondary Row: Select Context, Edit, Delete */}
@@ -993,6 +1109,12 @@ export const OutletsManager: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveOutlet} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 text-xs sm:text-sm">
+              {modalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold flex items-start gap-2">
+                  <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span className="flex-1">{modalError}</span>
+                </div>
+              )}
               {/* STEP 1: SELECT STORE TYPE VERTICAL (6 CARDS) */}
               <div>
                 <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">

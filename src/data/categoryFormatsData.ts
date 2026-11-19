@@ -1,5 +1,31 @@
 import { CategoryListingFormat, CategoryFormatField, ProductCategory } from '../types';
 
+export const MANDATORY_EAN_FORMAT_FIELD: CategoryFormatField = {
+  id: 'fld_ean_number',
+  key: 'ean_number',
+  label: 'EAN Number(s) (Mandatory Barcode)',
+  type: 'text',
+  required: true,
+  placeholder: 'e.g. 8901234567890 (Multiple EANs allowed)',
+  sampleValue: '8901234567890',
+  group: 'identity',
+};
+
+export function ensureEanFieldInFormat(format: CategoryListingFormat): CategoryListingFormat {
+  const fields = format.fields || [];
+  const hasEan = fields.some((f) => f.key === 'ean_number');
+  if (hasEan) {
+    return {
+      ...format,
+      fields: fields.map((f) => (f.key === 'ean_number' ? { ...f, required: true } : f)),
+    };
+  }
+  return {
+    ...format,
+    fields: [{ ...MANDATORY_EAN_FORMAT_FIELD, id: `${format.id}_ean_number` }, ...fields],
+  };
+}
+
 export const INITIAL_CATEGORY_LISTING_FORMATS: CategoryListingFormat[] = [
   {
     id: 'fmt_tvs_accessories',
@@ -9,13 +35,14 @@ export const INITIAL_CATEGORY_LISTING_FORMATS: CategoryListingFormat[] = [
     subCategoryName: '4K QLED & OLED TV',
     formatTitle: 'Television & Smart Display Listing Format',
     description:
-      'Mandatory sample format for Television product listings including Display Size, Display Type, Watt, Input Volt, Brand, Product Name, Module, Warranty Info, Part Number, Manufacturer & Packer details.',
+      'Mandatory sample format for Television product listings including EAN Number(s), Display Size, Display Type, Watt, Input Volt, Brand, Product Name, Module, Warranty Info, Part Number, Manufacturer & Packer details.',
     defaultHsnCode: '8528',
     defaultGstRate: 18,
     isActive: true,
     updatedAt: new Date().toISOString(),
     updatedBy: 'Super Admin',
     fields: [
+      { ...MANDATORY_EAN_FORMAT_FIELD, id: 'tv_ean_number' },
       {
         id: 'tv_brand',
         key: 'brand',
@@ -174,6 +201,7 @@ export const INITIAL_CATEGORY_LISTING_FORMATS: CategoryListingFormat[] = [
     updatedAt: new Date().toISOString(),
     updatedBy: 'Super Admin',
     fields: [
+      { ...MANDATORY_EAN_FORMAT_FIELD, id: 'sp_ean_number' },
       {
         id: 'sp_brand',
         key: 'brand',
@@ -317,6 +345,7 @@ export const INITIAL_CATEGORY_LISTING_FORMATS: CategoryListingFormat[] = [
     updatedAt: new Date().toISOString(),
     updatedBy: 'Super Admin',
     fields: [
+      { ...MANDATORY_EAN_FORMAT_FIELD, id: 'au_ean_number' },
       {
         id: 'au_brand',
         key: 'brand',
@@ -460,6 +489,7 @@ export const INITIAL_CATEGORY_LISTING_FORMATS: CategoryListingFormat[] = [
     updatedAt: new Date().toISOString(),
     updatedBy: 'Super Admin',
     fields: [
+      { ...MANDATORY_EAN_FORMAT_FIELD, id: 'ch_ean_number' },
       {
         id: 'ch_brand',
         key: 'brand',
@@ -609,22 +639,24 @@ export function resolveFormatForCategory(
     const exactMatch = allFormats.find(
       (f) => f.categoryId === categoryId && f.subCategoryId === subCategoryId
     );
-    if (exactMatch) return exactMatch;
+    if (exactMatch) return ensureEanFieldInFormat(exactMatch);
   }
 
   const existing = allFormats.find((f) => f.categoryId === categoryId);
   if (existing) {
-    if (subCategoryId && subCategoryName) {
-      return {
-        ...existing,
-        subCategoryId,
-        subCategoryName,
-      };
-    }
-    return existing;
+    const resolved =
+      subCategoryId && subCategoryName
+        ? {
+            ...existing,
+            subCategoryId,
+            subCategoryName,
+          }
+        : existing;
+    return ensureEanFieldInFormat(resolved);
   }
 
   const defaultFields: CategoryFormatField[] = [
+    { ...MANDATORY_EAN_FORMAT_FIELD, id: `${categoryId}_ean_number` },
     {
       id: `${categoryId}_brand`,
       key: 'brand',

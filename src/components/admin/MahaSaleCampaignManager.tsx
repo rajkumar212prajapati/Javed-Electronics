@@ -52,7 +52,11 @@ export const MahaSaleCampaignManager: React.FC = () => {
     setActiveModal,
   } = useStore();
 
-  const isSuperAdmin = currentRole === 'super_admin';
+  const isSuperAdmin =
+    currentRole === 'super_admin' ||
+    currentRole === 'marketing_manager' ||
+    currentRole === 'marketing_staff';
+  const [confirmDeleteSlotId, setConfirmDeleteSlotId] = useState<string | null>(null);
 
   // Live timer tick state (updates every second for accurate countdown display)
   const [nowMs, setNowMs] = useState<number>(Date.now());
@@ -643,19 +647,37 @@ export const MahaSaleCampaignManager: React.FC = () => {
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(`Delete Maha Sale slot "${slot.title}"?`)) {
-                              deleteMahaSaleSlot(slot.id);
-                              showNotification('success', 'Slot deleted');
-                            }
-                          }}
-                          className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
-                          title="Delete Slot"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {confirmDeleteSlotId === slot.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteMahaSaleSlot(slot.id);
+                                setConfirmDeleteSlotId(null);
+                                showNotification('success', 'Slot deleted');
+                              }}
+                              className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteSlotId(null)}
+                              className="px-2 py-1 bg-slate-100 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSlotId(slot.id)}
+                            className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            title="Delete Slot"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

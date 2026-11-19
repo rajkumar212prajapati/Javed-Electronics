@@ -20,8 +20,10 @@ import {
 
 export const BarcodeCatalogManager: React.FC = () => {
   const { barcodeRecords, registerBarcodeRecord, verifyBarcodeLookup, products, outlets, activeOutlet, currentUser, currentRole } = useStore();
-  const isSuperAdmin = currentRole === 'super_admin';
-  const myStoreId = currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
+  const isSuperAdmin = currentRole === 'super_admin' || currentUser.role === 'super_admin';
+  const myStoreId = isSuperAdmin
+    ? activeOutlet?.id || outlets[0]?.id || 'out_hazratganj'
+    : currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
   const myStoreOutlet = outlets.find((o) => o.id === myStoreId) || activeOutlet;
 
   const [scanInput, setScanInput] = useState('');
@@ -59,7 +61,7 @@ export const BarcodeCatalogManager: React.FC = () => {
       isOfficialGtin,
       brand: prod.brand,
       category: prod.categoryId,
-      outletAvailability: outlets.map((o) => o.id),
+      outletAvailability: [myStoreId],
       unit: 'Piece',
       packSize,
       verified: true,
@@ -77,7 +79,7 @@ export const BarcodeCatalogManager: React.FC = () => {
   };
 
   const filteredBarcodes = barcodeRecords.filter((b) => {
-    if (!isSuperAdmin && !b.outletAvailability.includes(myStoreId)) {
+    if (!b.outletAvailability.includes(myStoreId)) {
       return false;
     }
     const matchesSearch =

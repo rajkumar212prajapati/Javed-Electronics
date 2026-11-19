@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { RiderOrderRouteMap } from './RiderOrderRouteMap';
 import { RiderDeliveryCompletionModal } from './RiderDeliveryCompletionModal';
+import { RiderAssignedOrderFullScreen } from './RiderAssignedOrderFullScreen';
 import { cleanCustomerName } from '../../utils/cleaners';
 import { getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
 
@@ -75,6 +76,8 @@ export const DeliveryStaffPortal: React.FC = () => {
     toggleRiderSlotEnrollment,
     riderPayouts,
     createRiderPayout,
+    dispatchOrderToRiderAtCounter,
+    verifyRiderPacketLast4AndStartDelivery,
   } = useStore();
 
   const [selectedRiderId, setSelectedRiderId] = useState<string>(
@@ -97,6 +100,8 @@ export const DeliveryStaffPortal: React.FC = () => {
   }, [ridersList, selectedRiderId]);
 
   const [activeTab, setActiveTab] = useState<'pending' | 'earnings' | 'cash_deposit' | 'completed'>('pending');
+  const [isFullScreenMinimized, setIsFullScreenMinimized] = useState<boolean>(false);
+  const [selectedFullScreenOrderId, setSelectedFullScreenOrderId] = useState<string | null>(null);
   const [deliveringOrder, setDeliveringOrder] = useState<Order | null>(null);
   const [collectedAmount, setCollectedAmount] = useState<number>(0);
   const [receiverName, setReceiverName] = useState<string>('');
@@ -112,6 +117,12 @@ export const DeliveryStaffPortal: React.FC = () => {
     'customer_not_answering' | 'address_not_found' | 'wrong_address' | 'wrong_order_placed' | 'customer_not_accepting' | 'customer_rescheduled_cancel'
   >('customer_not_answering');
   const [rtoNotes, setRtoNotes] = useState<string>('');
+
+  // Rider Last-4 Digit Packet ID Verification Inputs per Order
+  const [packetLast4Inputs, setPacketLast4Inputs] = useState<Record<string, string>>({});
+  const [packetVerifyFeedback, setPacketVerifyFeedback] = useState<
+    Record<string, { type: 'success' | 'error'; message: string }>
+  >({});
 
   // Rider Store Transfer Request States
   const [isStoreTransferModalOpen, setIsStoreTransferModalOpen] = useState(false);
@@ -424,27 +435,23 @@ export const DeliveryStaffPortal: React.FC = () => {
         </div>
       )}
 
-      {/* Lightweight Premium Rider Header */}
-      <div className="bg-linear-to-br from-slate-50 via-white to-indigo-50/40 p-5 rounded-2xl shadow-xs border border-slate-200/90">
+      {/* Clean Rider Header */}
+      <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/90">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
           <div className="flex items-center gap-3">
             {activeRider.selfieUrl ? (
               <img
                 src={activeRider.selfieUrl}
                 alt={activeRider.name}
-                className="w-12 h-12 rounded-2xl object-cover border-2 border-indigo-500 shadow-xs"
+                className="w-12 h-12 rounded-2xl object-cover border border-slate-200 shadow-xs"
               />
             ) : (
-              <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-xs font-black text-lg">
+              <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-xs font-black text-lg">
                 <Bike className="w-6 h-6" />
               </div>
             )}
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200/60">
-                  MUMBAI NALASOPARA FLEET RIDER PORTAL
-                </span>
-                
                 {/* Rider Online / Offline ID Toggle */}
                 <button
                   type="button"
@@ -524,34 +531,34 @@ export const DeliveryStaffPortal: React.FC = () => {
 
         {/* 4 Summary KPI Cards */}
         <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-          <div className="bg-amber-50/70 border border-amber-200/80 p-3 rounded-xl">
-            <span className="text-amber-800 font-bold block text-[10px] uppercase tracking-wider">
+          <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl">
+            <span className="text-slate-600 font-bold block text-[10px] uppercase tracking-wider">
               COD Cash in Hand
             </span>
-            <span className="text-lg font-black font-mono text-amber-950 mt-0.5 block">
+            <span className="text-lg font-black font-mono text-slate-900 mt-0.5 block">
               {formatINR(activeRider.codCashInHand || 0)}
             </span>
           </div>
 
-          <div className="bg-indigo-50/70 border border-indigo-200/80 p-3 rounded-xl">
-            <span className="text-indigo-800 font-bold block text-[10px] uppercase tracking-wider">
+          <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl">
+            <span className="text-slate-600 font-bold block text-[10px] uppercase tracking-wider">
               Total Earnings
             </span>
-            <span className="text-lg font-black font-mono text-indigo-950 mt-0.5 block">
+            <span className="text-lg font-black font-mono text-slate-900 mt-0.5 block">
               {formatINR(activeRider.earnings?.total || 3850)}
             </span>
           </div>
 
-          <div className="bg-emerald-50/70 border border-emerald-200/80 p-3 rounded-xl">
-            <span className="text-emerald-800 font-bold block text-[10px] uppercase tracking-wider">
+          <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl">
+            <span className="text-slate-600 font-bold block text-[10px] uppercase tracking-wider">
               Cash Approved
             </span>
-            <span className="text-lg font-black font-mono text-emerald-950 mt-0.5 block">
+            <span className="text-lg font-black font-mono text-slate-900 mt-0.5 block">
               {formatINR(myApprovedTotal)}
             </span>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200/80 p-3 rounded-xl">
+          <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl">
             <span className="text-slate-600 font-bold block text-[10px] uppercase tracking-wider">
               Deliveries (Pend / Done)
             </span>
@@ -565,7 +572,10 @@ export const DeliveryStaffPortal: React.FC = () => {
       {/* 4 Category-Style Segmented Rider Tabs */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/80">
         <button
-          onClick={() => setActiveTab('pending')}
+          onClick={() => {
+            setActiveTab('pending');
+            setIsFullScreenMinimized(false);
+          }}
           className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
             activeTab === 'pending'
               ? 'bg-slate-900 text-white shadow-xs border-slate-900'
@@ -1440,24 +1450,34 @@ export const DeliveryStaffPortal: React.FC = () => {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const res = createRiderPayout({
-                      riderId: activeRider.id,
-                      periodLabel: 'Rider Instant Settlement Request',
-                      paymentMethod: 'IMPS',
-                      markPaidImmediately: false,
-                      notes: `Requested by ${activeRider.name} from Rider Portal`,
-                    });
-                    setToastMessage(res.message);
-                    setTimeout(() => setToastMessage(null), 4000);
-                  }}
-                  className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl font-black text-xs cursor-pointer shadow-xs"
-                >
-                  Request Bank Payout Settlement
-                </button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                {riderPayouts.some(
+                  (p) => p.riderId === activeRider.id && p.status === 'pending_approval'
+                ) ? (
+                  <div className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs">
+                    <Clock className="w-3.5 h-3.5 text-slate-900 animate-spin" />
+                    <span>Payout Request Under Review (₹{riderPayouts.find((p) => p.riderId === activeRider.id && p.status === 'pending_approval')?.breakdown.netPayableAmount})</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = createRiderPayout({
+                        riderId: activeRider.id,
+                        periodLabel: 'Rider Instant Settlement Request',
+                        paymentMethod: 'IMPS',
+                        markPaidImmediately: false,
+                        notes: `Requested by ${activeRider.name} from Rider Portal`,
+                      });
+                      setToastMessage(res.message);
+                      setTimeout(() => setToastMessage(null), 4000);
+                    }}
+                    className="px-4 py-2 bg-emerald-400 hover:bg-emerald-300 active:bg-emerald-500 text-slate-950 rounded-xl font-black text-xs cursor-pointer shadow-md transition-all flex items-center justify-center gap-1.5"
+                  >
+                    <Receipt className="w-3.5 h-3.5" />
+                    <span>Request Bank Payout Settlement</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1608,264 +1628,27 @@ export const DeliveryStaffPortal: React.FC = () => {
                 No pending deliveries right now. You are all caught up!
               </div>
             ) : (
-              pendingDeliveries.map((order) => {
-                const isCod = order.paymentMethod === 'cod';
-                const isOut = order.orderStatus === 'out_for_delivery';
-                const isRtoPending =
-                  order.rtoRequest?.status === 'pending_store_approval' ||
-                  order.rtoRequest?.status === 'pending' ||
-                  order.orderStatus === 'return_requested';
-                const isRtoRejected = order.rtoRequest?.status === 'rejected';
+              pendingDeliveries.map((order) => (
+                <div
+                  key={order.id}
+                  className="bg-white rounded-2xl border border-slate-200 px-4 py-3.5 shadow-xs flex items-center justify-between gap-3"
+                >
+                  <span className="font-mono font-bold text-sm text-slate-900">
+                    {order.id}
+                  </span>
 
-                const destinationAddress = `${order.shippingAddress?.addressLine || order.customer.address}, ${order.shippingAddress?.area || order.customer.area || ''}, ${order.shippingAddress?.city || 'Nalasopara East'} ${order.shippingAddress?.pincode || order.customer.pincode || '401209'}`;
-                const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destinationAddress)}`;
-
-                return (
-                  <div
-                    key={order.id}
-                    className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3.5 hover:border-slate-300 transition-all"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFullScreenOrderId(order.id);
+                      setIsFullScreenMinimized(false);
+                    }}
+                    className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition-colors shrink-0"
                   >
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                      <div>
-                        <span className="font-mono font-bold text-xs text-slate-900">{order.id}</span>
-                        <span className="text-[10px] text-slate-400 ml-2">
-                          {order.deliverySlot || 'Express'}
-                        </span>
-                      </div>
-                      
-                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                        {isRtoPending && (
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 animate-pulse">
-                            RTO PENDING STORE APPROVAL ⏳
-                          </span>
-                        )}
-                        {isRtoRejected && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                            RE-DELIVERY INSTRUCTED ⚠️
-                          </span>
-                        )}
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
-                            isRtoPending
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                              : isOut
-                              ? 'bg-purple-100 text-purple-800'
-                              : 'bg-blue-100 text-blue-800'
-                          }`}
-                        >
-                          {order.orderStatus.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Customer & Address Details */}
-                    <div className="space-y-2 text-xs">
-                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                        <div className="space-y-1">
-                          <span className="font-bold text-slate-900 text-sm block">
-                            {cleanCustomerName(order.customer.name)}
-                          </span>
-                          <div className="flex items-start gap-1.5 text-slate-600">
-                            <MapPin className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                            <span>
-                              {order.shippingAddress?.addressLine || order.customer.address}
-                              {order.customer.landmark && `, Near ${order.customer.landmark}`}
-                              <br />
-                              <strong className="text-slate-800">
-                                {order.shippingAddress?.city || order.customer.area || 'Nalasopara'}, PIN: {order.shippingAddress?.pincode || order.customer.pincode}
-                              </strong>
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Quick Contact & Navigation Action Buttons */}
-                        <div className="flex items-center gap-2 self-start shrink-0">
-                          <a
-                            href={`tel:${order.shippingAddress?.phone || order.customer.phone}`}
-                            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl font-bold text-xs shadow-xs transition-colors"
-                            title="Call Customer directly"
-                          >
-                            <Phone className="w-3.5 h-3.5" />
-                            <span>Call Customer</span>
-                          </a>
-
-                          <a
-                            href={googleMapsUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-2 rounded-xl font-bold text-xs shadow-2xs transition-colors"
-                            title="Open Google Maps directions to customer address"
-                          >
-                            <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                            <span>Map</span>
-                            <ExternalLink className="w-3 h-3 opacity-60" />
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Payment Details */}
-                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-1.5">
-                        <Banknote className={`w-4 h-4 ${isCod ? 'text-amber-600' : 'text-emerald-600'}`} />
-                        <span className="font-semibold text-slate-800">
-                          {isCod ? 'Cash on Delivery (COD)' : 'Prepaid / Verified Online'}
-                        </span>
-                      </div>
-                      <div className="font-mono font-bold text-slate-900">
-                        {isCod ? (
-                          <span className="text-amber-700 font-black">Collect: {formatINR(order.finalTotal)}</span>
-                        ) : (
-                          <span className="text-emerald-700">PAID (₹0 to collect)</span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* View Customer Location & Suggested Route Button */}
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedMapOrderId(expandedMapOrderId === order.id ? null : order.id)
-                        }
-                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-blue-50/80 hover:bg-blue-100/80 text-blue-800 border border-blue-200 text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Navigation className="w-4 h-4 text-blue-600" />
-                          <span>
-                            {expandedMapOrderId === order.id
-                              ? 'Hide In-App Route Simulation'
-                              : 'View In-App Route & Road Navigation'}
-                          </span>
-                          <span className="px-1.5 py-0.2 bg-blue-200 text-blue-900 rounded text-[10px] font-mono">
-                            {order.distanceKm ? `${order.distanceKm} km` : 'Map'}
-                          </span>
-                        </div>
-                        {expandedMapOrderId === order.id ? (
-                          <ChevronUp className="w-4 h-4 text-blue-600" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-blue-600" />
-                        )}
-                      </button>
-
-                      {/* Expanded Google Map & Route Directions */}
-                      {expandedMapOrderId === order.id && (
-                        <div className="mt-3 animate-in fade-in duration-200">
-                          <RiderOrderRouteMap
-                            order={order}
-                            onTripCompleted={() => {
-                              handleStartDelivery(order);
-                            }}
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Action Buttons: Start Delivery / Mark Delivered / Request Mark RTO */}
-                    <div className="pt-2">
-                      {isRtoPending ? (
-                        <div className="bg-rose-50 border border-rose-300 rounded-xl p-3.5 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-rose-950 flex items-center gap-1.5">
-                              <RotateCcw className="w-3.5 h-3.5 text-rose-600 animate-spin" />
-                              RTO REQUEST SUBMITTED (PENDING STORE APPROVAL)
-                            </span>
-                            <span className="text-[10px] font-black bg-rose-200 text-rose-900 px-2 py-0.5 rounded-full">
-                              Under Review
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-rose-900">
-                            <strong>Reason:</strong> {order.rtoRequest?.reasonText || order.rtoRequest?.reason}
-                          </p>
-                          {order.rtoRequest?.riderNotes && (
-                            <p className="text-[11px] text-slate-600 bg-white/70 p-2 rounded-lg border border-rose-100">
-                              <strong>Rider Note:</strong> &quot;{order.rtoRequest.riderNotes}&quot;
-                            </p>
-                          )}
-                          <p className="text-[10px] text-slate-500">
-                            Store Admin has received your request. Return package to <strong>{activeRider.outletName || 'Store Outlet'}</strong>.
-                          </p>
-                          <div className="flex items-center gap-2 pt-1 border-t border-rose-200 flex-wrap">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                e.preventDefault();
-                                setRtoModalOrder(order);
-                                setRtoReason((order.rtoRequest?.reason as any) || 'customer_not_answering');
-                                setRtoNotes(order.rtoRequest?.riderNotes || '');
-                              }}
-                              className="px-3 py-1.5 bg-white hover:bg-slate-50 text-rose-700 text-xs font-bold rounded-lg border border-rose-300 cursor-pointer shadow-2xs"
-                            >
-                              Edit Reason / Notes
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleOpenCompleteModal(order);
-                              }}
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer shadow-2xs ml-auto"
-                            >
-                              Customer Called? Mark Delivered
-                            </button>
-                          </div>
-                        </div>
-                      ) : !isOut ? (
-                        <button
-                          type="button"
-                          onClick={() => handleStartDelivery(order)}
-                          className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-                        >
-                          <Bike className="w-4 h-4" />
-                          <span>Start Delivery (Out for Delivery)</span>
-                        </button>
-                      ) : (
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenCompleteModal(order)}
-                            className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-                          >
-                            <CheckCircle2 className="w-4 h-4" />
-                            <span>Enter OTP &amp; Mark Delivered</span>
-                          </button>
-
-                          <a
-                            href={getWhatsAppClickToChatUrl(
-                              settings.whatsappNumber || '919839012345',
-                              `Hi Support Team, I am Rider ${activeRider.name} with Order ${order.id} (${order.customer.name}). Need support / manual delivery confirmation.`
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-300 flex items-center gap-1.5 transition-colors"
-                            title="Connect to Support Team"
-                          >
-                            <Phone className="w-3.5 h-3.5 text-blue-600" />
-                            <span>Support Team</span>
-                          </a>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              e.preventDefault();
-                              setRtoModalOrder(order);
-                              setRtoReason('customer_not_answering');
-                              setRtoNotes('');
-                            }}
-                            className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-xl border border-rose-200 cursor-pointer flex items-center gap-1.5 transition-colors shadow-2xs"
-                            title="Request Return to Origin (customer unreachable, wrong address, rejected)"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
-                            <span>Request Mark RTO Store</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
+                    View
+                  </button>
+                </div>
+              ))
             )
           ) : (
             completedDeliveries.map((order) => {
@@ -1986,40 +1769,7 @@ export const DeliveryStaffPortal: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Customer Feedback Card */}
-                  {feedback && (
-                    <div className="p-3 bg-amber-50/60 border border-amber-200/80 rounded-xl space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] uppercase font-bold text-amber-900 tracking-wider">
-                          Customer Doorstep Feedback
-                        </span>
-                        <div className="flex items-center gap-1 font-bold text-amber-700">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                          <span>{feedback.rating}/5 Stars</span>
-                        </div>
-                      </div>
-
-                      {feedback.tags && feedback.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {feedback.tags.map((t, idx) => (
-                            <span
-                              key={idx}
-                              className="text-[10px] font-bold bg-white text-slate-700 px-2 py-0.5 rounded-md border border-amber-200 shadow-2xs"
-                            >
-                              {t}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {feedback.comment && (
-                        <p className="text-[11px] text-amber-950 italic pt-1 border-t border-amber-200/60">
-                          "{feedback.comment}"
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
+                  </div>
               );
             })
           )}
@@ -2292,7 +2042,25 @@ export const DeliveryStaffPortal: React.FC = () => {
         </div>
       )}
 
-      {/* Rider Delivery Completion Flow (Collect COD -> Ask Customer for 4-Digit OTP -> Take POD -> Mark Delivered -> Customer Feedback) */}
+      {/* Full-Screen Sequential Rider Order Flow (One step at a time, non-skippable) */}
+      {activeTab === 'pending' && !isFullScreenMinimized && pendingDeliveries.length > 0 && (
+        <RiderAssignedOrderFullScreen
+          order={
+            pendingDeliveries.find((o) => o.id === selectedFullScreenOrderId) ||
+            pendingDeliveries[0]
+          }
+          rider={activeRider}
+          totalPendingCount={pendingDeliveries.length}
+          onMinimizeToPortal={() => setIsFullScreenMinimized(true)}
+          onOrderCompleted={(msg) => {
+            setToastMessage(msg);
+            setSelectedFullScreenOrderId(null);
+            setTimeout(() => setToastMessage(null), 4000);
+          }}
+        />
+      )}
+
+      {/* Fallback Completion Modal */}
       {deliveringOrder && (
         <RiderDeliveryCompletionModal
           order={deliveringOrder}
@@ -2309,9 +2077,8 @@ export const DeliveryStaffPortal: React.FC = () => {
               podImageUrl: params.podImageUrl,
               deliveryPinEntered: params.deliveryPinEntered,
               verifiedOtp: params.verifiedOtp ?? true,
-              customerFeedback: params.feedback,
             });
-            setToastMessage(`✓ Order ${deliveringOrder.id} marked delivered!`);
+            setToastMessage(`Order ${deliveringOrder.id} marked delivered.`);
             setTimeout(() => setToastMessage(null), 4000);
           }}
         />

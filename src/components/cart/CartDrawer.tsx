@@ -81,27 +81,19 @@ export const CartDrawer: React.FC = () => {
           </button>
         </div>
 
-        {/* Free Delivery Bar */}
+        {/* Delivery Option & Charge Info Bar */}
         {cart.length > 0 && (
           <div className="bg-blue-50/80 px-4 py-2.5 border-b border-blue-100">
-            <div className="flex items-center justify-between text-xs font-medium text-blue-900 mb-1">
+            <div className="flex items-center justify-between text-xs font-medium text-blue-900">
               <span className="flex items-center gap-1.5">
                 <Truck className="w-3.5 h-3.5 text-blue-600" />
-                {isFreeDeliveryEligible ? (
-                  <span className="text-emerald-700 font-bold">You unlocked FREE local delivery!</span>
-                ) : (
-                  <span>Add {formatINR(amountNeededForFreeDelivery)} more for FREE Delivery</span>
-                )}
+                <span>
+                  Home Delivery Charge: <strong>+{formatINR(cartDeliveryFee)}</strong>
+                </span>
               </span>
-              <span className="font-semibold">{Math.round(freeDeliveryProgress)}%</span>
-            </div>
-            <div className="w-full bg-blue-200 h-1.5 rounded-full overflow-hidden">
-              <div
-                className={`h-full transition-all duration-300 ${
-                  isFreeDeliveryEligible ? 'bg-emerald-500' : 'bg-blue-600'
-                }`}
-                style={{ width: `${freeDeliveryProgress}%` }}
-              />
+              <span className="text-[11px] font-bold text-emerald-700">
+                Store Pickup: FREE
+              </span>
             </div>
           </div>
         )}
@@ -307,13 +299,13 @@ export const CartDrawer: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex justify-between text-slate-600">
-                <span>Estimated Local Delivery:</span>
+              <div className="flex justify-between text-slate-700 font-medium">
+                <span>Home Delivery Charge:</span>
                 <span className="font-mono">
                   {cartDeliveryFee === 0 ? (
                     <span className="text-emerald-600 font-semibold">FREE</span>
                   ) : (
-                    formatINR(cartDeliveryFee)
+                    `+${formatINR(cartDeliveryFee)}`
                   )}
                 </span>
               </div>

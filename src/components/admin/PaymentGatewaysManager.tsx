@@ -29,8 +29,15 @@ import {
   ChevronRight,
   Info,
   Wallet,
+  ShieldAlert,
+  UserX,
+  UserCheck,
+  Users,
+  PlusCircle,
+  Ban,
 } from 'lucide-react';
 import { buildUpiPaymentUri, generateQrDataUrl } from '../../utils/qrcode';
+import { CustomerSegment, CUSTOMER_SEGMENT_CONFIGS } from '../../types';
 
 export const PaymentGatewaysManager: React.FC = () => {
   const {
@@ -41,8 +48,13 @@ export const PaymentGatewaysManager: React.FC = () => {
     paymentGatewayAuditLogs,
     currentUser,
     settings,
+    updateSettings,
     updateUpiSettings,
     updatePaymentChargeSettings,
+    customerSegments,
+    getCustomerSegment,
+    updateCustomerSegment,
+    accounts,
   } = useStore();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -95,6 +107,47 @@ export const PaymentGatewaysManager: React.FC = () => {
     settings.prepaidMaxDiscountAmount ?? 500
   );
 
+  React.useEffect(() => {
+    setUpiIdInput(upiGateway?.upiVpa || settings.upiId || 'javed.electronics@okhdfcbank');
+    setUpiNameInput(settings.upiName || 'Javed Electronics');
+    setCodChargeEnabled(settings.codExtraChargeEnabled !== false);
+    setCodChargeType(settings.codExtraChargeType || 'fixed');
+    setCodChargeValue(settings.codExtraChargeValue ?? 49);
+    setPrepaidDiscEnabled(settings.prepaidDiscountEnabled !== false);
+    setPrepaidDiscType(settings.prepaidDiscountType || 'percentage');
+    setPrepaidDiscValue(settings.prepaidDiscountValue ?? 2);
+    setPrepaidMaxCap(settings.prepaidMaxDiscountAmount ?? 500);
+  }, [
+    upiGateway?.upiVpa,
+    settings.upiId,
+    settings.upiName,
+    settings.codExtraChargeEnabled,
+    settings.codExtraChargeType,
+    settings.codExtraChargeValue,
+    settings.prepaidDiscountEnabled,
+    settings.prepaidDiscountType,
+    settings.prepaidDiscountValue,
+    settings.prepaidMaxDiscountAmount,
+  ]);
+
+  // COD Fraud Defense & Risk Settings (Internal Operations)
+  const [blockCodSegmentD, setBlockCodSegmentD] = useState<boolean>(
+    settings.blockCodForSegmentD !== false
+  );
+  const [codMaxOrderLimit, setCodMaxOrderLimit] = useState<number>(
+    settings.codMaxOrderValue ?? 30000
+  );
+  const [partialCodDepositPct, setPartialCodDepositPct] = useState<number>(
+    settings.partialCodDepositPercentage ?? 20
+  );
+
+  // Customer Segmentation Directory Search & Quick Add state
+  const [segmentSearchQuery, setSegmentSearchQuery] = useState('');
+  const [segmentFilterTier, setSegmentFilterTier] = useState<'all' | CustomerSegment>('all');
+  const [newCustomerPhone, setNewCustomerPhone] = useState('');
+  const [newCustomerSegment, setNewCustomerSegment] = useState<CustomerSegment>('D');
+  const [newCustomerReason, setNewCustomerReason] = useState('');
+
   const handleSaveQuickUpi = (e: React.FormEvent) => {
     e.preventDefault();
     const res = updateUpiSettings(upiIdInput, upiNameInput);
@@ -116,10 +169,86 @@ export const PaymentGatewaysManager: React.FC = () => {
       prepaidDiscountValue: Number(prepaidDiscValue) || 0,
       prepaidMaxDiscountAmount: Number(prepaidMaxCap) || 0,
     });
+    updateSettings({
+      blockCodForSegmentD: blockCodSegmentD,
+      codMaxOrderValue: Number(codMaxOrderLimit) || 30000,
+      partialCodDepositPercentage: Number(partialCodDepositPct) || 20,
+    });
+    // Also update COD gateway maxOrderValue
+    const codGw = paymentGateways.find((g) => g.provider === 'cod');
+    if (codGw) {
+      updatePaymentGateway(codGw.id, { maxOrderValue: Number(codMaxOrderLimit) || 30000 });
+    }
+    showToast('Payment gateway charge, prepaid discount & COD fraud rules saved successfully!', 'success');
+  };
+
+  const handleManualAddCustomerSegment = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPhone = newCustomerPhone.replace(/[^0-9]/g, '');
+    if (cleanPhone.length < 10) {
+      showToast('Please enter a valid 10-digit mobile number.', 'error');
+      return;
+    }
+    const res = updateCustomerSegment(
+      cleanPhone,
+      newCustomerSegment,
+      newCustomerReason.trim() || (newCustomerSegment === 'D' ? 'Flagged by Admin: 100% COD Blocked' : 'Manually updated by Admin')
+    );
     if (res.success) {
-      showToast(res.message, 'success');
+      showToast(`Customer ${cleanPhone} set to ${CUSTOMER_SEGMENT_CONFIGS[newCustomerSegment]?.name || newCustomerSegment}`, 'success');
+      setNewCustomerPhone('');
+      setNewCustomerReason('');
+    } else {
+      showToast(res.message, 'error');
     }
   };
+
+  // Aggregate segmented customers from both customerSegments map and registered accounts
+  const segmentedCustomersList = useMemo(() => {
+    const map = new Map<string, { phone: string; name?: string; segment: CustomerSegment; reason?: string; updatedAt?: string; updatedBy?: string }>();
+
+    // 1. Add all from customerSegments record
+    Object.entries(customerSegments).forEach(([phone, data]) => {
+      map.set(phone, {
+        phone,
+        segment: data.segment,
+        reason: data.reason,
+        updatedAt: data.updatedAt,
+        updatedBy: data.updatedBy,
+      });
+    });
+
+    // 2. Add from registered accounts
+    accounts.forEach((acc) => {
+      if (acc.phone) {
+        const cleanPhone = acc.phone.replace(/[^0-9]/g, '').slice(-10);
+        const existing = map.get(cleanPhone) || map.get(acc.phone);
+        const seg = existing?.segment || acc.customerSegment || 'A';
+        map.set(cleanPhone || acc.phone, {
+          phone: acc.phone,
+          name: acc.name,
+          segment: seg,
+          reason: existing?.reason || (seg === 'D' ? 'Fraud risk block' : 'Registered user account'),
+          updatedAt: existing?.updatedAt || acc.createdAt,
+          updatedBy: existing?.updatedBy || 'System',
+        });
+      }
+    });
+
+    const list = Array.from(map.values());
+
+    return list.filter((item) => {
+      if (segmentFilterTier !== 'all' && item.segment !== segmentFilterTier) return false;
+      if (segmentSearchQuery.trim()) {
+        const q = segmentSearchQuery.toLowerCase();
+        const matchesPhone = item.phone.toLowerCase().includes(q);
+        const matchesName = (item.name || '').toLowerCase().includes(q);
+        const matchesReason = (item.reason || '').toLowerCase().includes(q);
+        return matchesPhone || matchesName || matchesReason;
+      }
+      return true;
+    });
+  }, [customerSegments, accounts, segmentFilterTier, segmentSearchQuery]);
 
   const showToast = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
     setToastMessage({ text, type });
@@ -430,7 +559,7 @@ export const PaymentGatewaysManager: React.FC = () => {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* COD Extra Charge Box */}
           <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200 space-y-3">
             <div className="flex items-center justify-between">
@@ -549,8 +678,326 @@ export const PaymentGatewaysManager: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* COD Fraud Block & Restrictions Box */}
+          <div className="p-3.5 rounded-xl bg-rose-50/60 border border-rose-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-rose-700" />
+                <span className="text-xs font-bold text-slate-900">
+                  COD Fraud Defense (Segment D)
+                </span>
+              </div>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-rose-900">
+                <input
+                  type="checkbox"
+                  checked={blockCodSegmentD}
+                  onChange={(e) => setBlockCodSegmentD(e.target.checked)}
+                  className="rounded text-rose-600 focus:ring-rose-500 w-4 h-4 cursor-pointer"
+                />
+                <span>{blockCodSegmentD ? 'Blocked' : 'Allow COD'}</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                  Max COD Limit (₹)
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  step={1000}
+                  value={codMaxOrderLimit}
+                  onChange={(e) => setCodMaxOrderLimit(Number(e.target.value))}
+                  className="w-full px-2.5 py-1.5 border border-rose-300 rounded-lg bg-white text-xs font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                  Partial Advance (%)
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={80}
+                  value={partialCodDepositPct}
+                  onChange={(e) => setPartialCodDepositPct(Number(e.target.value))}
+                  className="w-full px-2.5 py-1.5 border border-rose-300 rounded-lg bg-white text-xs font-mono font-bold"
+                />
+              </div>
+            </div>
+            <p className="text-[10px] text-rose-700 leading-snug">
+              Segment D accounts cannot order pure COD. High orders above limit require {partialCodDepositPct}% deposit.
+            </p>
+          </div>
         </div>
       </form>
+
+      {/* Customer Risk & COD Fraud Control Directory (Internal Operations) */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+        {/* Header */}
+        <div className="p-4 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-rose-500/20 rounded-lg border border-rose-500/30">
+              <ShieldAlert className="w-5 h-5 text-rose-400" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="font-bold text-sm text-white">
+                  Customer Risk & COD Block Directory
+                </h3>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/30 text-rose-200 border border-rose-400/40">
+                  INTERNAL OPERATIONS ONLY
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                Customers never see their risk score. Tier D customers are restricted from 100% COD to prevent fake/refused deliveries.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <span className="px-2.5 py-1 bg-slate-800 rounded-lg border border-slate-700 text-rose-300">
+              Blocked COD: <strong>{segmentedCustomersList.filter((c) => c.segment === 'D').length}</strong>
+            </span>
+            <span className="px-2.5 py-1 bg-slate-800 rounded-lg border border-slate-700 text-emerald-300">
+              Trusted VIP: <strong>{segmentedCustomersList.filter((c) => c.segment === 'A').length}</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Quick Add / Flag Phone Number Form */}
+        <form
+          onSubmit={handleManualAddCustomerSegment}
+          className="p-3.5 bg-slate-50/80 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-xs items-end"
+        >
+          <div className="sm:col-span-4">
+            <label className="text-[11px] font-bold text-slate-700 block mb-1">
+              Customer Mobile Number
+            </label>
+            <div className="relative">
+              <input
+                type="tel"
+                placeholder="10-digit mobile number (e.g. 9876543210)"
+                value={newCustomerPhone}
+                onChange={(e) => setNewCustomerPhone(e.target.value)}
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-mono text-xs focus:ring-1 focus:ring-blue-600 focus:outline-none"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="sm:col-span-3">
+            <label className="text-[11px] font-bold text-slate-700 block mb-1">
+              Assign Risk Tier
+            </label>
+            <select
+              value={newCustomerSegment}
+              onChange={(e) => setNewCustomerSegment(e.target.value as CustomerSegment)}
+              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs font-semibold cursor-pointer"
+            >
+              <option value="D">Tier D — Fraud (100% COD Blocked)</option>
+              <option value="C">Tier C — Caution (Alert Hub Staff)</option>
+              <option value="B">Tier B — Standard Regular</option>
+              <option value="A">Tier A — Trusted VIP (Clean Record)</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-3">
+            <label className="text-[11px] font-bold text-slate-700 block mb-1">
+              Reason / Internal Note
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. Repeated doorstep cash refusal"
+              value={newCustomerReason}
+              onChange={(e) => setNewCustomerReason(e.target.value)}
+              className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs focus:ring-1 focus:ring-blue-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              className="w-full py-1.5 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Update Risk</span>
+            </button>
+          </div>
+        </form>
+
+        {/* Search & Filter Toolbar */}
+        <div className="p-3 bg-white border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          <div className="relative w-full sm:w-72">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            <input
+              type="text"
+              placeholder="Search phone, name or reason..."
+              value={segmentSearchQuery}
+              onChange={(e) => setSegmentSearchQuery(e.target.value)}
+              className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
+            {(['all', 'D', 'C', 'B', 'A'] as const).map((tier) => {
+              const count =
+                tier === 'all'
+                  ? segmentedCustomersList.length
+                  : segmentedCustomersList.filter((c) => c.segment === tier).length;
+              return (
+                <button
+                  key={tier}
+                  type="button"
+                  onClick={() => setSegmentFilterTier(tier)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap cursor-pointer transition ${
+                    segmentFilterTier === tier
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {tier === 'all'
+                    ? `All (${count})`
+                    : tier === 'D'
+                    ? `Tier D: COD Blocked (${count})`
+                    : tier === 'C'
+                    ? `Tier C: Caution (${count})`
+                    : tier === 'B'
+                    ? `Tier B: Standard (${count})`
+                    : `Tier A: VIP (${count})`}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Directory Table */}
+        <div className="overflow-x-auto max-h-80">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 sticky top-0 z-10">
+              <tr>
+                <th className="py-2.5 px-3">Customer Phone / Name</th>
+                <th className="py-2.5 px-3">Internal Risk Tier</th>
+                <th className="py-2.5 px-3">100% COD Status</th>
+                <th className="py-2.5 px-3">Internal Reason</th>
+                <th className="py-2.5 px-3">Last Updated</th>
+                <th className="py-2.5 px-3 text-right">Quick Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {segmentedCustomersList.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-slate-400">
+                    No customer accounts found matching search or filter.
+                  </td>
+                </tr>
+              ) : (
+                segmentedCustomersList.map((cust) => {
+                  const isBlocked = cust.segment === 'D';
+                  const segConfig = CUSTOMER_SEGMENT_CONFIGS[cust.segment] || CUSTOMER_SEGMENT_CONFIGS.A;
+
+                  return (
+                    <tr key={cust.phone} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-2.5 px-3 font-medium">
+                        <div className="font-mono font-bold text-slate-900">
+                          {cust.phone}
+                        </div>
+                        {cust.name && (
+                          <div className="text-[11px] text-slate-500">{cust.name}</div>
+                        )}
+                      </td>
+
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${segConfig.badgeClass}`}
+                        >
+                          {segConfig.badgeLabel}
+                        </span>
+                      </td>
+
+                      <td className="py-2.5 px-3">
+                        {isBlocked ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
+                            <Ban className="w-3 h-3 text-rose-600" />
+                            100% COD Blocked
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                            COD Allowed
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-2.5 px-3 text-slate-600 max-w-xs truncate text-[11px]" title={cust.reason}>
+                        {cust.reason || 'Standard verified account'}
+                      </td>
+
+                      <td className="py-2.5 px-3 text-[10px] text-slate-500 whitespace-nowrap">
+                        {cust.updatedAt ? new Date(cust.updatedAt).toLocaleDateString() : 'Active'}
+                      </td>
+
+                      <td className="py-2.5 px-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isBlocked ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updateCustomerSegment(cust.phone, 'A', 'Restored to Tier A by Admin');
+                                showToast(`Unblocked COD for ${cust.phone} (Restored to Tier A)`, 'success');
+                              }}
+                              className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded font-bold text-[10px] cursor-pointer inline-flex items-center gap-1"
+                              title="Unblock COD and set to Tier A (VIP)"
+                            >
+                              <UserCheck className="w-3 h-3 text-emerald-600" />
+                              Unblock COD
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updateCustomerSegment(cust.phone, 'D', 'Blocked from 100% COD by Admin');
+                                showToast(`Blocked 100% COD for ${cust.phone} (Tier D)`, 'error');
+                              }}
+                              className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 rounded font-bold text-[10px] cursor-pointer inline-flex items-center gap-1"
+                              title="Block 100% COD and set to Tier D"
+                            >
+                              <UserX className="w-3 h-3 text-rose-600" />
+                              Block COD
+                            </button>
+                          )}
+
+                          <select
+                            value={cust.segment}
+                            onChange={(e) => {
+                              const newSeg = e.target.value as CustomerSegment;
+                              updateCustomerSegment(
+                                cust.phone,
+                                newSeg,
+                                `Tier changed to ${newSeg} by Admin`
+                              );
+                              showToast(`Updated ${cust.phone} to Tier ${newSeg}`, 'success');
+                            }}
+                            className="text-[10px] py-1 px-1.5 border border-slate-300 rounded bg-white font-semibold cursor-pointer"
+                          >
+                            <option value="A">Tier A (Good)</option>
+                            <option value="B">Tier B (Standard)</option>
+                            <option value="C">Tier C (Caution)</option>
+                            <option value="D">Tier D (Block COD)</option>
+                          </select>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       {/* KPI Cards Row */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">

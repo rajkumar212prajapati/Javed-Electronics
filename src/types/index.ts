@@ -7,6 +7,7 @@ export * from './pos';
 export * from './sopSla';
 export * from './shiprocket';
 export * from './returnRefund';
+export * from './wms';
 
 export type Role = 
   | 'customer'
@@ -19,7 +20,133 @@ export type Role =
   | 'supplier'
   | 'finance_manager'
   | 'category_manager'
-  | 'inventory_manager';
+  | 'catalogue_manager'
+  | 'inventory_manager'
+  | 'mother_hub_admin'
+  | 'mother_hub_user'
+  | 'b2b_dealer_admin'
+  | 'b2b_dealer_user'
+  | 'marketing_manager'
+  | 'marketing_staff';
+
+export interface MarketingPortalPermissions {
+  mahaSaleSlotsAndDeals: boolean;
+  saleAndFestiveCampaigns: boolean;
+  promotionSaleAndJeAssured: boolean;
+  homepageBuilder: boolean;
+  seoAndMarketing: boolean;
+  brandingAndTheme: boolean;
+  cashbackAndCoupons: boolean;
+  bulkDiscounts: boolean;
+  chatbotAndExecutiveChat?: boolean;
+}
+
+export type CustomerExecutiveChatTopic = 'refund' | 'replacement' | 'product_inquiry' | 'general';
+
+export interface CustomerExecutiveChatMessage {
+  id: string;
+  sender: 'customer' | 'bot' | 'executive' | 'system';
+  senderName: string;
+  text: string;
+  timestamp: string;
+}
+
+export interface CustomerExecutiveChatSession {
+  id: string;
+  customerId?: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string;
+  topic: CustomerExecutiveChatTopic;
+  status: 'waiting_for_executive' | 'executive_connected' | 'resolved';
+  assignedExecutiveId?: string;
+  assignedExecutiveName?: string;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+  messages: CustomerExecutiveChatMessage[];
+}
+
+export type CustomerSegment = 'A' | 'B' | 'C' | 'D';
+
+export interface CustomerSegmentRule {
+  segment: CustomerSegment;
+  name: string;
+  badgeLabel: string;
+  badgeClass: string;
+  bgLightClass: string;
+  borderClass: string;
+  textColorClass: string;
+  summary: string;
+  codAllowed: boolean;
+  partialCodAllowed: boolean;
+  fullPrepaidAllowed: boolean;
+  requiresAdvanceDeposit: boolean;
+  description: string;
+}
+
+export const CUSTOMER_SEGMENT_CONFIGS: Record<CustomerSegment, CustomerSegmentRule> = {
+  A: {
+    segment: 'A',
+    name: 'Segment A — Good / Highly Trusted',
+    badgeLabel: 'Segment A (Good)',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+    bgLightClass: 'bg-emerald-50',
+    borderClass: 'border-emerald-200',
+    textColorClass: 'text-emerald-700',
+    summary: 'High trust, zero RTO, verified buyer',
+    codAllowed: true,
+    partialCodAllowed: true,
+    fullPrepaidAllowed: true,
+    requiresAdvanceDeposit: false,
+    description: 'Clean delivery history, 100% verified. All payment methods including 100% COD and Partial COD are fully unlocked.',
+  },
+  B: {
+    segment: 'B',
+    name: 'Segment B — Regular / Standard',
+    badgeLabel: 'Segment B (Standard)',
+    badgeClass: 'bg-blue-100 text-blue-800 border-blue-300',
+    bgLightClass: 'bg-blue-50',
+    borderClass: 'border-blue-200',
+    textColorClass: 'text-blue-700',
+    summary: 'Standard account with good delivery record',
+    codAllowed: true,
+    partialCodAllowed: true,
+    fullPrepaidAllowed: true,
+    requiresAdvanceDeposit: false,
+    description: 'Standard ordering account. 100% COD and Partial COD are allowed.',
+  },
+  C: {
+    segment: 'C',
+    name: 'Segment C — Caution / Moderate Risk',
+    badgeLabel: 'Segment C (Caution)',
+    badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
+    bgLightClass: 'bg-amber-50',
+    borderClass: 'border-amber-200',
+    textColorClass: 'text-amber-700',
+    summary: 'Cautionary standing, moderate RTO risk',
+    codAllowed: true,
+    partialCodAllowed: true,
+    fullPrepaidAllowed: true,
+    requiresAdvanceDeposit: false,
+    description: 'Moderate risk customer. Partial COD is recommended to guarantee delivery commitment.',
+  },
+  D: {
+    segment: 'D',
+    name: 'Segment D — Fraud / High Risk (COD Blocked)',
+    badgeLabel: 'Segment D (Fraud - COD Blocked)',
+    badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+    bgLightClass: 'bg-rose-50',
+    borderClass: 'border-rose-200',
+    textColorClass: 'text-rose-700',
+    summary: 'Full COD blocked due to fraud or frequent doorstep refusal',
+    codAllowed: false,
+    partialCodAllowed: true,
+    fullPrepaidAllowed: true,
+    requiresAdvanceDeposit: true,
+    description: '100% Cash on Delivery is strictly blocked due to fraud or prior door rejection. Customer is permitted to order ONLY via Partial COD (with advance deposit) or Full Prepaid.',
+  },
+};
 
 export interface UserProfile {
   id: string;
@@ -32,6 +159,7 @@ export interface UserProfile {
   savedAddresses: Address[];
   rewardBalance: number;
   jeCashBalance?: number; // JE Cash store balance
+  customerSegment?: CustomerSegment;
 }
 
 export interface JeCashTransaction {
@@ -93,6 +221,15 @@ export interface UserAccount {
   createdBy?: string;
   twoFactorEnabled?: boolean;
   twoFactorSecret?: string;
+  customerSegment?: CustomerSegment;
+  motherHubId?: string;
+  motherHubName?: string;
+  b2bDealerId?: string;
+  b2bDealerName?: string;
+  marketingPermissions?: MarketingPortalPermissions;
+  staffDesignation?: 'growth_operator' | 'customer_executive' | 'campaign_manager';
+  state?: string;
+  district?: string;
 }
 
 export interface DeliveryPincodeZone {
@@ -224,6 +361,7 @@ export interface Product {
   id: string;
   sku: string;
   barcode: string;
+  eanNumbers?: string[];
   name: string;
   brand: string;
   modelNumber?: string;
@@ -247,6 +385,10 @@ export interface Product {
   dealPrice?: number;
   dealEndsAt?: string;
   purchaseCost: number; // strictly internal
+  landedCost?: number; // Purchase Price + Inward Logistics/Freight/Packaging/Handling
+  minDiscountPct?: number; // Store/Master minimum discount % off MRP
+  maxDiscountPct?: number; // Store/Master maximum discount % off MRP for safe margin
+  minSafeMarginPct?: number; // Target minimum safe profit margin % over Landed Price
   gstRate: number; // e.g. 18, 12, 28
   hsnCode?: string; // HSN Code e.g. "8517", "8518", "8504"
   isTaxInclusive: boolean;
@@ -306,6 +448,7 @@ export interface Product {
     role: string;
     storeName?: string;
     submittedAt: string;
+    actionType?: 'created' | 'edited';
   };
   sellerListings?: SellerListing[];
 }
@@ -319,6 +462,11 @@ export interface SellerListing {
   sellingPrice: number;
   mrp: number;
   purchaseCost?: number;
+  landedCost?: number;
+  salePrice?: number;
+  minDiscountPct?: number;
+  maxDiscountPct?: number;
+  minSafeMarginPct?: number;
   stock: number;
   isAvailable: boolean;
   deliveryPromiseHours: number;
@@ -380,6 +528,15 @@ export type OrderStatus =
   | 'refund_pending'
   | 'refunded'
   | 'delivery_failed';
+
+export type RiderFlowStep =
+  | 'assigned'
+  | 'pickup_counter'
+  | 'mark_dispatched'
+  | 'arrived_customer'
+  | 'cod_collected'
+  | 'product_pod'
+  | 'final_action';
 
 export type PaymentMethod =
   | 'je_cash'
@@ -522,6 +679,8 @@ export interface Order {
     panNumber?: string;
     placeOfSupply?: string;
     stateCode?: string;
+    segment?: CustomerSegment;
+    segmentReason?: string;
   };
   items: OrderItem[];
   subtotal: number;
@@ -582,6 +741,56 @@ export interface Order {
     navigationUrl?: string;
   };
   deliveryCode?: string;
+  assignedPackerId?: string;
+  assignedPackerName?: string;
+  assignedPackerAt?: string;
+  assignedRiderAt?: string;
+  shippingMethod?: 'local' | 'express';
+  // Packing Container IDs & Order Pack Time (entered by Packer during order pack)
+  packetId?: string; // e.g. PKT-482910 (Rider enters last 4 digits: 2910; Customer sees after order dispatched)
+  containerType?: 'pouch' | 'carton' | 'both'; // Selected container type for putting SKU inside
+  bagId?: string; // e.g. BAG-7731 (asked when containerType is 'pouch' or 'both')
+  cartonBoxId?: string; // e.g. CTN-9042 (asked when containerType is 'carton' or 'both')
+  packedAt?: string; // Exact Order Pack Time ISO string
+
+  // Counter-Based Pickup Details (Store Pickup by Customer & Parcel Pickup by Rider)
+  pickupCounterId?: string;
+  pickupCounterNumber?: string; // e.g. "Counter #1"
+  pickupCounterName?: string; // e.g. "Customer Store Pickup Counter"
+  pickupStoreCompleteAddress?: string;
+  pickupStoreContactPerson?: string;
+  pickupStoreContactPhone?: string;
+
+  // 8-Digit Verification Codes for Counter Pickup
+  customerPickupCode8Digit?: string; // 8-digit code shown in Customer My Orders page for store counter pickup
+  riderPickupCode8Digit?: string; // 8-digit code shown in Rider Portal for counter parcel handover
+  counterDispatchedToRiderAt?: string; // Timestamp when store team entered rider's 8-digit code & marked Dispatched
+  counterDispatchedBy?: string;
+  riderVerifiedPacketLast4?: boolean; // True after rider enters last 4 digits of packetId to start delivery
+  riderVerifiedPacketAt?: string;
+  riderFlowStep?: RiderFlowStep;
+  riderDispatchedAt?: string;
+  riderArrivedAt?: string;
+  riderCodCollectedAmount?: number;
+  riderCodCollectedMethod?: 'cash' | 'doorstep_upi_qr';
+  riderCodCollectedAt?: string;
+  riderPodImageUrl?: string;
+  riderPodReceiverName?: string;
+  riderPodNote?: string;
+  awaitingCustomerFeedback?: boolean;
+  customerPickedAtCounter?: boolean; // True when store team verifies customer 8-digit code, confirms payment & marks Customer Picked Order
+  customerPickedAt?: string;
+  counterPaymentConfirmedMode?: string; // e.g. 'Cash', 'UPI / QR', 'Card', 'Prepaid Verified'
+  reassignmentHistory?: {
+    role: 'packer' | 'rider';
+    fromName: string;
+    toName: string;
+    timestamp: string;
+    reason: string;
+  }[];
+  paymentConfirmedAt?: string;
+  orderConfirmedAt?: string;
+  isOpenBoxDelivery?: boolean;
   deliveryProof?: {
     note?: string;
     collectedAmount?: number;
@@ -592,6 +801,21 @@ export interface Order {
     deliveryPinEntered?: string;
     verifiedOtp?: boolean;
     customerFeedback?: CustomerDeliveryFeedback;
+  };
+  otpBypassRequest?: {
+    status: 'pending_approval' | 'approved' | 'rejected';
+    requestedAt: string;
+    riderId: string;
+    riderName: string;
+    riderPhone?: string;
+    podImageUrl: string; // Compulsory POD photo
+    reason: string; // 'Customer denied for OTP'
+    note?: string;
+    collectedAmount?: number;
+    paymentMethodCollected?: 'cash' | 'doorstep_upi_qr';
+    reviewedAt?: string;
+    reviewedBy?: string;
+    reviewNote?: string;
   };
   failureReason?: string;
   cancellationReason?: string;
@@ -620,14 +844,32 @@ export interface Order {
   shippingAddress?: Address;
 }
 
+export type PickupCounterType = 'customer_pickup' | 'rider_pickup' | 'both';
+
+export interface PickupCounter {
+  id: string;
+  counterNumber: string; // e.g. 'Counter #1'
+  counterName: string; // e.g. 'Customer Store Pickup Desk'
+  counterType: PickupCounterType;
+  outletId: string;
+  outletName: string;
+  completeAddress: string;
+  contactPerson: string;
+  contactPhone: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
 export type DispatchFulfillmentType = 'rider' | 'express_partner';
 
 export type ExpressCarrierName =
   | 'Shiprocket'
   | 'Delhivery'
   | 'Blue Dart'
+  | 'BlueDart'
   | 'Shadowfax'
   | 'DTDC'
+  | 'SpeedPost'
   | 'Porter'
   | 'Other';
 
@@ -875,6 +1117,9 @@ export interface StoreSettings {
   codExtraChargeEnabled?: boolean;
   codExtraChargeType?: 'fixed' | 'percentage';
   codExtraChargeValue?: number;
+  blockCodForSegmentD?: boolean; // When true, Customer Segment D cannot place 100% COD orders
+  codMaxOrderValue?: number; // Orders above this limit require Partial Prepaid advance
+  partialCodDepositPercentage?: number; // e.g. 20% advance token
   prepaidDiscountEnabled?: boolean;
   prepaidDiscountType?: 'percentage' | 'fixed';
   prepaidDiscountValue?: number;
@@ -897,7 +1142,54 @@ export interface StoreSettings {
   assuredBadgeEnabled?: boolean;
   assuredTagline?: string;
   assuredBadgeColor?: string;
+
+  // WMS & Fulfillment Automation Engine Settings
+  autoPopupPaymentConfirmation?: boolean;
+  autoPopupOrderConfirmation?: boolean;
+  autoAssignCocoToPacker?: boolean;
+  packerAssignmentTimeoutMinutes?: number;
+  onlyAssignOnDutyPackers?: boolean;
+  autoAssignLocalToRider?: boolean;
+  riderAssignmentTimeoutMinutes?: number;
+  onlyAssignOnDutyRiders?: boolean;
+  expressShipmentPopupEnabled?: boolean;
+  defaultExpressCarrier?: ExpressCarrierName;
+  // WMS & Order Picking Settings
+  pickingCountdownSecondsPerSku?: number; // Default 15 seconds per SKU countdown for picking, configurable by admin
+  strictStatusProgression?: boolean;
+
+  // High Order Volume Surge Protection (Storefront Throttling)
+  surgeThrottlingEnabled?: boolean;
+  surgePendingPackThreshold?: number;
+  surgeCooldownMinutes?: number;
+  surgeCustomMessage?: string;
+  surgeManualPause?: boolean;
+  surgePauseUntil?: string;
 }
+
+export const ORDER_STATUS_PROGRESSION_RANK: Record<OrderStatus, number> = {
+  pending: 10,
+  awaiting_whatsapp_confirmation: 15,
+  payment_verifying: 20,
+  payment_pending: 25,
+  paid: 30,
+  confirmed: 30,
+  in_progress: 40,
+  processing: 40,
+  packed: 50,
+  ready_for_pickup: 55,
+  assigned_to_delivery: 60,
+  out_for_delivery: 70,
+  delivered: 80,
+  cancellation_requested: 85,
+  partially_cancelled: 88,
+  cancelled: 90,
+  return_requested: 92,
+  returned: 95,
+  refund_pending: 96,
+  refunded: 98,
+  delivery_failed: 99,
+};
 
 export type PromoBasisType =
   | 'category'
@@ -1018,5 +1310,32 @@ export interface ChatbotAiSettings {
   knowledgeBase: ChatbotKnowledgeItem[];
 }
 
+export interface StoreDiscountGuardrailConfig {
+  outletId: string; // 'ALL' for master catalogue default, or specific outletId
+  minDiscountPct: number; // Minimum discount % off MRP
+  maxDiscountPct: number; // Maximum discount % off MRP for safe profit & margin
+  minSafeMarginPct: number; // Minimum safe profit margin % over Landed Price
+  defaultLandedOverheadPct: number; // Default % added to Purchase Price to compute Landed Price
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface StoreCatalogueCostOverride {
+  productId: string;
+  outletId: string; // 'ALL' for master or specific outletId
+  purchasePrice: number;
+  landedPrice: number;
+  logisticsOverheadCost?: number;
+  sellingPrice: number;
+  activeSalePrice?: number;
+  isSaleActiveOverride?: boolean;
+  minDiscountPct: number;
+  maxDiscountPct: number;
+  minSafeMarginPct: number;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
 export * from './mahaSale';
 export * from './categoryFormat';
+export * from './supplyChain';

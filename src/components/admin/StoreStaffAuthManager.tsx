@@ -45,12 +45,17 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { AdminAuthenticatorQrModal } from './AdminAuthenticatorQrModal';
+import { PackerOnboardingManager } from '../wms/PackerOnboardingManager';
 
 export const StoreStaffAuthManager: React.FC = () => {
   const {
     accounts,
     outlets,
+    activeOutlet,
+    activeOutletId,
+    activeWmsWarehouseId,
     currentUser,
+    wmsPackerRequests,
     createStoreStaffAccount,
     updateStoreStaffAccount,
     deleteStoreStaffAccount,
@@ -59,14 +64,21 @@ export const StoreStaffAuthManager: React.FC = () => {
     currentRole,
   } = useStore();
 
-  const isSuperAdmin = currentRole === 'super_admin';
+  const isSuperAdmin = currentRole === 'super_admin' || currentUser.role === 'super_admin';
+  const myStoreId = isSuperAdmin
+    ? activeOutlet?.id || activeOutletId || outlets[0]?.id || 'out_hazratganj'
+    : currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
+
+  // Modal for Packer User Requests & WMS Access
+  const [showPackerManagerModal, setShowPackerManagerModal] = useState(false);
 
   // QR Modal for Google Authenticator 2FA Registration
   const [qrModalAccount, setQrModalAccount] = useState<UserAccount | null>(null);
 
   // Form states to create store login
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [selectedOutletId, setSelectedOutletId] = useState<string>(outlets[0]?.id || '');
+  const [createModalError, setCreateModalError] = useState<string | null>(null);
+  const [selectedOutletId, setSelectedOutletId] = useState<string>(myStoreId);
   const [staffName, setStaffName] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
   const [staffPhone, setStaffPhone] = useState('+91 ');
@@ -77,7 +89,12 @@ export const StoreStaffAuthManager: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [roleFilter, setRoleFilter] = useState<string>('all');
-  const [outletFilter, setOutletFilter] = useState<string>('all');
+  const [outletFilter, setOutletFilter] = useState<string>(myStoreId);
+
+  React.useEffect(() => {
+    setSelectedOutletId(myStoreId);
+    setOutletFilter(myStoreId);
+  }, [myStoreId]);
 
   // UI helpers
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -171,13 +188,18 @@ export const StoreStaffAuthManager: React.FC = () => {
   // Handle Form Submit to Create Store Login
   const handleCreateStoreLogin = (e: React.FormEvent) => {
     e.preventDefault();
+    setCreateModalError(null);
     if (!isSuperAdmin) {
-      setFeedbackMsg({ type: 'error', text: 'Only Super Admin is authorized to create store and staff credentials.' });
+      const msg = 'Only Super Admin is authorized to create store and staff credentials.';
+      setCreateModalError(msg);
+      setFeedbackMsg({ type: 'error', text: msg });
       return;
     }
 
     if (!staffName.trim() || !staffEmail.trim() || !staffPassword.trim()) {
-      setFeedbackMsg({ type: 'error', text: 'Please fill in staff name, email, and password.' });
+      const msg = 'Please fill in staff name, email, and password.';
+      setCreateModalError(msg);
+      setFeedbackMsg({ type: 'error', text: msg });
       return;
     }
 
@@ -192,16 +214,17 @@ export const StoreStaffAuthManager: React.FC = () => {
 
     if (res.success) {
       setFeedbackMsg({ type: 'success', text: res.message });
+      setCreateModalError(null);
       setShowCreateModal(false);
       setStaffName('');
       setStaffEmail('');
       setStaffPhone('+91 ');
       setStaffPassword('store123');
+      setTimeout(() => setFeedbackMsg(null), 4000);
     } else {
+      setCreateModalError(res.message);
       setFeedbackMsg({ type: 'error', text: res.message });
     }
-
-    setTimeout(() => setFeedbackMsg(null), 4000);
   };
 
   // Copy credentials helper
@@ -260,7 +283,7 @@ Login URL: ${window.location.origin}`;
     if (!sanctionModalAccount) return;
 
     if (!sanctionReason.trim()) {
-      alert('Please specify a valid operational or legal reason for this account action.');
+      setFeedbackMsg({ type: 'error', text: 'Please specify a valid operational or legal reason for this account action.' });
       return;
     }
 
@@ -298,11 +321,9 @@ Login URL: ${window.location.origin}`;
 
   // 1-Click Lift Sanction / Restore to Active
   const handleQuickLiftSanction = (acc: UserAccount) => {
-    if (confirm(`Lift sanction and immediately restore ${acc.name} (${acc.email}) to Active standing?`)) {
-      const res = liftAccountSanction(acc.id, 'Sanction lifted directly by Super Admin.');
-      setFeedbackMsg({ type: 'success', text: res.message });
-      setTimeout(() => setFeedbackMsg(null), 4000);
-    }
+    const res = liftAccountSanction(acc.id, 'Sanction lifted directly by Super Admin.');
+    setFeedbackMsg({ type: 'success', text: res.message });
+    setTimeout(() => setFeedbackMsg(null), 4000);
   };
 
   // Format Status Badge
@@ -347,8 +368,23 @@ Login URL: ${window.location.origin}`;
     }
   };
 
+  // Strictly isolate staff accounts to the selected store (myStoreId)
+  const scopedStoreAccounts = accounts.filter((acc) => {
+    if (acc.role === 'customer' || acc.role === 'super_admin') return false;
+    const accStoreId = acc.outletId || 'out_hazratganj';
+    return accStoreId === myStoreId;
+  });
+
+  const scopedPendingPackerRequestsCount = wmsPackerRequests.filter(
+    (r) =>
+      r.status === 'pending' &&
+      (r.storeId === myStoreId ||
+        r.warehouseId === activeWmsWarehouseId ||
+        (!r.storeId && !r.warehouseId && myStoreId === 'out_hazratganj'))
+  ).length;
+
   // Filtered accounts
-  const filteredAccounts = accounts.filter((acc) => {
+  const filteredAccounts = scopedStoreAccounts.filter((acc) => {
     const currentStatus: AccountStatus = acc.accountStatus || (acc.isActive ? 'active' : 'suspended');
     const matchesSearch =
       acc.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -359,7 +395,8 @@ Login URL: ${window.location.origin}`;
 
     const matchesStatus = statusFilter === 'all' || currentStatus === statusFilter;
     const matchesRole = roleFilter === 'all' || acc.role === roleFilter;
-    const matchesOutlet = outletFilter === 'all' || acc.outletId === outletFilter;
+    const accStoreId = acc.outletId || 'out_hazratganj';
+    const matchesOutlet = outletFilter === 'all' || accStoreId === outletFilter;
 
     return matchesSearch && matchesStatus && matchesRole && matchesOutlet;
   });
@@ -374,25 +411,43 @@ Login URL: ${window.location.origin}`;
               Account Governance &amp; Security Controls
             </span>
             <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-              Total Accounts: {accounts.length}
+              Store Staff Accounts: {scopedStoreAccounts.length}
             </span>
           </div>
           <h2 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
             <KeyRound className="w-5 h-5 text-blue-600 shrink-0" />
-            <span>User &amp; Staff Account Governance</span>
+            <span>User &amp; Staff Account Governance ({activeOutlet?.name || 'Selected Store'})</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5 max-w-2xl">
-            Admin can suspend, terminate, place on hold, or require re-verification with reasons and specific timeframes for any user, rider, store manager, or vendor account.
+            Isolated staff and operational credentials for {activeOutlet?.name || 'the selected store'}.
           </p>
         </div>
 
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0 min-h-[40px]"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Store / Staff Login</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            onClick={() => setShowPackerManagerModal(true)}
+            className="flex items-center justify-center gap-2 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer min-h-[40px]"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Packer Requests &amp; WMS Access</span>
+            {scopedPendingPackerRequestsCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-400 text-slate-900">
+                {scopedPendingPackerRequestsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => {
+              setCreateModalError(null);
+              setShowCreateModal(true);
+            }}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer min-h-[40px]"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Store / Staff Login</span>
+          </button>
+        </div>
       </div>
 
       {/* METRIC PILLS & STATUS TABS */}
@@ -525,7 +580,14 @@ Login URL: ${window.location.origin}`;
           >
             <option value="all">All Roles ({accounts.length})</option>
             <option value="super_admin">Super Admin</option>
+            <option value="marketing_manager">StudioOS Main User</option>
+            <option value="marketing_staff">StudioOS Staff / Customer Executive</option>
+            <option value="category_manager">Catalogue Manager</option>
             <option value="store_manager">Store Manager</option>
+            <option value="mother_hub_admin">HubOS Admin</option>
+            <option value="mother_hub_user">HubOS User / Operator</option>
+            <option value="b2b_dealer_admin">B2B Dealer Admin</option>
+            <option value="b2b_dealer_user">B2B Dealer User</option>
             <option value="outlet_owner">Outlet Owner</option>
             <option value="delivery_staff">Delivery Courier / Rider</option>
             <option value="customer">Registered Customer</option>
@@ -580,6 +642,12 @@ Login URL: ${window.location.origin}`;
                         className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
                           acc.role === 'super_admin'
                             ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                            : acc.role === 'marketing_manager'
+                            ? 'bg-pink-100 text-pink-800 border border-pink-200'
+                            : acc.role === 'marketing_staff'
+                            ? 'bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200'
+                            : acc.role === 'category_manager' || acc.role === 'catalogue_manager'
+                            ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
                             : acc.role === 'store_manager'
                             ? 'bg-blue-100 text-blue-800 border border-blue-200'
                             : acc.role === 'delivery_staff'
@@ -589,7 +657,19 @@ Login URL: ${window.location.origin}`;
                             : 'bg-purple-100 text-purple-800 border border-purple-200'
                         }`}
                       >
-                        {acc.role.replace('_', ' ')}
+                        {acc.role === 'category_manager' || acc.role === 'catalogue_manager'
+                          ? 'Catalogue Manager'
+                          : acc.role === 'marketing_manager'
+                          ? 'StudioOS Main User'
+                          : acc.role === 'marketing_staff'
+                          ? acc.staffDesignation === 'customer_executive'
+                            ? 'Customer Executive'
+                            : 'StudioOS Staff'
+                          : acc.role === 'mother_hub_admin'
+                          ? 'HubOS Admin'
+                          : acc.role === 'mother_hub_user'
+                          ? 'HubOS Operator'
+                          : acc.role.replace(/_/g, ' ')}
                       </span>
                       {getAccountStatusBadge(acc)}
                     </div>
@@ -1243,6 +1323,12 @@ Login URL: ${window.location.origin}`;
             </div>
 
             <form onSubmit={handleCreateStoreLogin} className="overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs sm:text-sm">
+              {createModalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span className="flex-1">{createModalError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Staff / Manager Name *</label>
                 <input
@@ -1286,11 +1372,17 @@ Login URL: ${window.location.origin}`;
                     onChange={(e) => setStaffRole(e.target.value as Role)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm bg-white"
                   >
+                    <option value="marketing_manager">StudioOS Main User (All Growth, Chatbot &amp; Executive Mgmt)</option>
+                    <option value="marketing_staff">StudioOS Staff / Customer Executive</option>
+                    <option value="category_manager">Catalogue Manager (Create/Edit/Approve Products Only)</option>
                     <option value="store_manager">Store Manager</option>
+                    <option value="mother_hub_admin">HubOS Admin</option>
+                    <option value="mother_hub_user">HubOS User / Operator</option>
+                    <option value="b2b_dealer_admin">B2B Dealer Admin</option>
+                    <option value="b2b_dealer_user">B2B Dealer User</option>
                     <option value="outlet_owner">Outlet Franchise Owner</option>
                     <option value="franchise_manager">Franchise Operations Manager</option>
                     <option value="delivery_staff">Delivery Courier / Rider</option>
-                    <option value="category_manager">Category Manager</option>
                     <option value="inventory_manager">Inventory Manager</option>
                     <option value="finance_manager">Finance Manager</option>
                     <option value="vendor">Vendor / Supplier</option>
@@ -1299,21 +1391,27 @@ Login URL: ${window.location.origin}`;
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Assigned Store Outlet</label>
-                <select
-                  value={selectedOutletId}
-                  onChange={(e) => setSelectedOutletId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm bg-white"
-                >
-                  <option value="">Global / All Stores</option>
-                  {outlets.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name} ({o.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {staffRole === 'marketing_manager' || staffRole === 'marketing_staff' ? (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-900">
+                  Portal Scope: Dedicated StudioOS (MahaSale, Campaigns, Homepage CMS, SEO, Branding, Bulk Discounts, Coupons &amp; Executive Live Chat)
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Assigned Store Outlet</label>
+                  <select
+                    value={selectedOutletId}
+                    onChange={(e) => setSelectedOutletId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm bg-white"
+                  >
+                    <option value="">Global / All Stores</option>
+                    {outlets.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name} ({o.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center justify-between mb-1">
@@ -1367,6 +1465,11 @@ Login URL: ${window.location.origin}`;
             updateStoreStaffAccount(accId, updates);
           }}
         />
+      )}
+
+      {/* Packer Onboarding & Granular WMS Permissions Modal */}
+      {showPackerManagerModal && (
+        <PackerOnboardingManager onClose={() => setShowPackerManagerModal(false)} />
       )}
     </div>
   );

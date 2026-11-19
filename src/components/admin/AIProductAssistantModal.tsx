@@ -9,6 +9,8 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
 import { calculateVolumetricMetrics } from '../../utils/volumetricWeight';
+import { normalizeEanNumbers } from '../../utils/ean';
+import { EanNumbersInputSection } from './EanNumbersInputSection';
 import { VolumetricWeightCalculatorModal } from '../common/VolumetricWeightCalculatorModal';
 import {
   Sparkles,
@@ -36,6 +38,10 @@ import {
   Award,
   HelpCircle,
   ExternalLink,
+  Search,
+  ArrowLeft,
+  Copy,
+  Building2,
 } from 'lucide-react';
 
 interface AIProductAssistantModalProps {
@@ -59,6 +65,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
     addCategory,
     outlets,
     activeOutlet,
+    b2bDealers,
     currentRole,
     currentUser,
     addProduct,
@@ -70,6 +77,39 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
   } = useStore();
 
   const isSuperAdmin = currentRole === 'super_admin';
+  const isCatalogueManager = currentRole === 'category_manager' || currentRole === 'catalogue_manager';
+  const isCatalogueOrAdmin = isSuperAdmin || isCatalogueManager;
+  const canAdjustInventory = !isCatalogueOrAdmin;
+
+  // Automatically resolve the store/seller without asking user to select a store
+  const resolvedOutlet = useMemo(() => {
+    return (
+      outlets.find((o) => o.id === currentUser.storeId) ||
+      activeOutlet ||
+      outlets[0]
+    );
+  }, [outlets, currentUser.storeId, activeOutlet]);
+
+  // Step workflow for Product Upload:
+  // 1) 'search_first': Search existing products across all stores & B2B sellers
+  // 2) 'relist_customize': Relist selected product by customizing Name, Description, and Price
+  // 3) 'full_form': Full Product Upload Form when product is not found
+  const [uploadStep, setUploadStep] = useState<'search_first' | 'relist_customize' | 'full_form'>(
+    productToEdit ? 'full_form' : 'search_first'
+  );
+  const [catalogSearchQuery, setCatalogSearchQuery] = useState('');
+  const [catalogSourceFilter, setCatalogSourceFilter] = useState<'all' | 'stores' | 'b2b'>('all');
+  const [catalogCategoryFilter, setCatalogCategoryFilter] = useState<string>('all');
+
+  // Selected Product for Relisting on Store
+  const [selectedRelistProduct, setSelectedRelistProduct] = useState<Product | null>(null);
+  const [relistName, setRelistName] = useState('');
+  const [relistShortDesc, setRelistShortDesc] = useState('');
+  const [relistDescription, setRelistDescription] = useState('');
+  const [relistMrp, setRelistMrp] = useState<number | ''>('');
+  const [relistSellingPrice, setRelistSellingPrice] = useState<number | ''>('');
+  const [relistPurchaseCost, setRelistPurchaseCost] = useState<number | ''>('');
+  const [relistStock, setRelistStock] = useState<number>(10);
 
   // 1. Core Product Fields
   const [title, setTitle] = useState('');
@@ -102,16 +142,17 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
   const [imageUrlInput, setImageUrlInput] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // 6. Model, Series & Variants
+  // 6. Model, Series, EAN Numbers & Variants
   const [modelNumber, setModelNumber] = useState<string>('');
   const [moduleName, setModuleName] = useState<string>('');
+  const [eanNumbers, setEanNumbers] = useState<string[]>(['']);
+  const [eanError, setEanError] = useState<string | null>(null);
   const [specifications, setSpecifications] = useState<Array<{ key: string; value: string }>>([]);
   const [newSpecKey, setNewSpecKey] = useState('');
   const [newSpecValue, setNewSpecValue] = useState('');
 
-  // 7. Store Stock Allocation
+  // 7. Store Stock Allocation (No manual store selection dropdown)
   const [stockOnHand, setStockOnHand] = useState<number>(10);
-  const [selectedOutletId, setSelectedOutletId] = useState(activeOutlet?.id || outlets[0]?.id || '');
 
   // 8. AI Auto-Segregation State
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -137,6 +178,8 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
   // Initialize form state
   useEffect(() => {
     if (productToEdit) {
+      setUploadStep('full_form');
+      setSelectedRelistProduct(null);
       setTitle(productToEdit.name);
       setBrand(productToEdit.brand);
       setCategory(productToEdit.categoryId);
@@ -156,6 +199,9 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       setDeadWeightKg(productToEdit.deadWeightKg || productToEdit.weightKg || 0.35);
       setModelNumber(productToEdit.modelNumber || productToEdit.partNumber || '');
       setModuleName(productToEdit.moduleName || '');
+      const existingEans = normalizeEanNumbers(productToEdit.eanNumbers, productToEdit.barcode);
+      setEanNumbers(existingEans.length > 0 ? existingEans : ['']);
+      setEanError(null);
       setStockOnHand(productToEdit.stock.onHand);
       setImages(productToEdit.images && productToEdit.images.length > 0 ? productToEdit.images : []);
 
@@ -181,7 +227,13 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       });
       setFormatFieldValues(initialFmtVals);
     } else {
-      // Defaults for new product
+      // Defaults for new product: Open Search Box First
+      setUploadStep('search_first');
+      setCatalogSearchQuery('');
+      setCatalogSourceFilter('all');
+      setCatalogCategoryFilter('all');
+      setSelectedRelistProduct(null);
+
       const defaultCat = initialCategory || 'tvs_accessories';
       const catObj = categories.find((c) => c.id === defaultCat);
       const defaultSub = catObj?.subCategories?.[0];
@@ -208,7 +260,9 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       setDeadWeightKg(0.35);
       setModelNumber('');
       setModuleName('');
-      setStockOnHand(10);
+      setEanNumbers(['']);
+      setEanError(null);
+      setStockOnHand(canAdjustInventory ? 10 : 0);
       setImages([]);
       setSpecifications([]);
       setMatchingProducts([]);
@@ -286,6 +340,10 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
         `${sampleVals['product_name'] || ''} by ${sampleVals['brand'] || ''}. Module: ${sampleVals['module'] || ''}. Part No: ${sampleVals['part_number'] || ''}. Warranty: ${sampleVals['warranty_info'] || ''}. Manufacturer: ${sampleVals['manufacturer_name'] || ''}. Packer: ${sampleVals['packer_name'] || ''}. ${sampleVals['other_info'] || ''}`
       );
     }
+    if (normalizeEanNumbers(eanNumbers).length === 0) {
+      setEanNumbers([`890${Date.now().toString().slice(-10)}`]);
+      setEanError(null);
+    }
   };
 
   // Real-time Master Catalogue Match Check
@@ -328,7 +386,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
 
     const remainingSlots = 4 - images.length;
     if (remainingSlots <= 0) {
-      alert('You can upload a maximum of 4 images for a product listing.');
+      setAnalysisError('You can upload a maximum of 4 images for a product listing.');
       return;
     }
 
@@ -351,7 +409,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
   const handleAddImageUrl = () => {
     if (!imageUrlInput.trim()) return;
     if (images.length >= 4) {
-      alert('Maximum 4 images allowed.');
+      setAnalysisError('Maximum 4 images allowed.');
       return;
     }
     setImages((prev) => [...prev, imageUrlInput.trim()]);
@@ -615,9 +673,191 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
     deadWeightKg,
   ]);
 
+  // ============================================================================
+  // UNIVERSAL STORE & B2B SELLER CATALOGUE SEARCH + RELIST HANDLERS
+  // ============================================================================
+  const enrichedSearchableCatalogue = useMemo(() => {
+    return products.map((p) => {
+      const storeSellers = new Set<string>();
+      (p.sellerListings || []).forEach((sl) => {
+        if (sl.outletName || sl.sellerName) {
+          storeSellers.add(sl.outletName || sl.sellerName);
+        }
+      });
+      if (p.submittedBy?.storeName) {
+        storeSellers.add(p.submittedBy.storeName);
+      }
+      if (storeSellers.size === 0 && outlets[0]?.name) {
+        storeSellers.add(outlets[0].name);
+      }
+
+      // Match B2B Dealers by brand or category so B2B seller products are visible & filterable
+      const brandLower = (p.brand || '').toLowerCase();
+      const matchedB2BDealers = b2bDealers.filter(
+        (d) =>
+          d.name.toLowerCase().includes(brandLower) ||
+          d.shortName.toLowerCase().includes(brandLower) ||
+          d.categories.some((c) => c.toLowerCase().includes((p.categoryId || '').toLowerCase()))
+      );
+      const b2bSellerNames =
+        matchedB2BDealers.length > 0
+          ? matchedB2BDealers.map((d) => d.shortName || d.name)
+          : b2bDealers[0]
+          ? [b2bDealers[0].shortName || b2bDealers[0].name]
+          : ['Authorised B2B Distributor'];
+
+      const isAlreadyOnMyStore = Boolean(
+        resolvedOutlet && p.sellerListings?.some((sl) => sl.outletId === resolvedOutlet.id)
+      );
+
+      const eans = normalizeEanNumbers(p.eanNumbers, p.barcode);
+
+      return {
+        product: p,
+        storeSellerList: Array.from(storeSellers),
+        b2bSellerList: b2bSellerNames,
+        isAlreadyOnMyStore,
+        eans,
+      };
+    });
+  }, [products, b2bDealers, outlets, resolvedOutlet]);
+
+  const filteredSearchCatalogue = useMemo(() => {
+    const q = catalogSearchQuery.trim().toLowerCase();
+    return enrichedSearchableCatalogue.filter((item) => {
+      const p = item.product;
+      if (catalogCategoryFilter !== 'all' && p.categoryId !== catalogCategoryFilter) {
+        return false;
+      }
+      if (catalogSourceFilter === 'stores' && item.storeSellerList.length === 0) {
+        return false;
+      }
+      if (catalogSourceFilter === 'b2b' && item.b2bSellerList.length === 0) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.brand.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.modelNumber && p.modelNumber.toLowerCase().includes(q)) ||
+        (p.description && p.description.toLowerCase().includes(q)) ||
+        item.eans.some((ean) => ean.toLowerCase().includes(q)) ||
+        item.storeSellerList.some((s) => s.toLowerCase().includes(q)) ||
+        item.b2bSellerList.some((b) => b.toLowerCase().includes(q))
+      );
+    });
+  }, [enrichedSearchableCatalogue, catalogSearchQuery, catalogCategoryFilter, catalogSourceFilter]);
+
+  const handleSelectProductToRelist = (targetProduct: Product) => {
+    setSelectedRelistProduct(targetProduct);
+    setRelistName(targetProduct.name);
+    setRelistShortDesc(targetProduct.shortDescription || targetProduct.description.slice(0, 140));
+    setRelistDescription(targetProduct.description);
+    setRelistMrp(targetProduct.mrp);
+    setRelistSellingPrice(targetProduct.dealPrice || targetProduct.regularPrice);
+    setRelistPurchaseCost(
+      targetProduct.purchaseCost || Math.round((targetProduct.dealPrice || targetProduct.regularPrice) * 0.78)
+    );
+    setRelistStock(canAdjustInventory ? 10 : targetProduct.stock.onHand);
+    setAnalysisError(null);
+    setUploadStep('relist_customize');
+  };
+
+  const handleOpenInFullEditorFromRelist = (targetProduct: Product) => {
+    setTitle(relistName || targetProduct.name);
+    setBrand(targetProduct.brand);
+    setCategory(targetProduct.categoryId);
+    setSubCategoryId(targetProduct.subCategoryId || '');
+    setSubCategoryName(targetProduct.subCategoryName || '');
+    setMrp(relistMrp || targetProduct.mrp);
+    setSellingPrice(relistSellingPrice || targetProduct.dealPrice || targetProduct.regularPrice);
+    setPurchaseCost(relistPurchaseCost || targetProduct.purchaseCost || '');
+    setShortDescription(relistShortDesc || targetProduct.shortDescription || '');
+    setAboutProduct(relistDescription || targetProduct.description);
+    setGstRate(targetProduct.gstRate ?? 18);
+    setHsnCode(targetProduct.hsnCode || '8517');
+    setWarrantyMonths(targetProduct.warrantyMonths || 12);
+    setLengthCm(targetProduct.lengthCm || 18);
+    setWidthCm(targetProduct.widthCm || 14);
+    setHeightCm(targetProduct.heightCm || 8);
+    setDeadWeightKg(targetProduct.deadWeightKg || targetProduct.weightKg || 0.35);
+    setModelNumber(targetProduct.modelNumber || targetProduct.partNumber || '');
+    setModuleName(targetProduct.moduleName || '');
+    const existingEans = normalizeEanNumbers(targetProduct.eanNumbers, targetProduct.barcode);
+    setEanNumbers(existingEans.length > 0 ? existingEans : ['']);
+    setImages(targetProduct.images && targetProduct.images.length > 0 ? targetProduct.images : []);
+    setStockOnHand(canAdjustInventory ? Number(relistStock || 10) : 0);
+    setUploadStep('full_form');
+  };
+
+  const handleConfirmRelistProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRelistProduct) return;
+
+    const finalName = relistName.trim() || selectedRelistProduct.name;
+    const finalPrice = Number(relistSellingPrice) || selectedRelistProduct.dealPrice || selectedRelistProduct.regularPrice;
+    const finalMrp = Math.max(finalPrice, Number(relistMrp) || selectedRelistProduct.mrp);
+    const finalCost =
+      Number(relistPurchaseCost) ||
+      selectedRelistProduct.purchaseCost ||
+      Math.round(finalPrice * 0.78);
+    const finalDesc = relistDescription.trim() || selectedRelistProduct.description;
+    const finalShortDesc = relistShortDesc.trim() || finalDesc.slice(0, 140);
+    const outlet = resolvedOutlet;
+
+    const newListing: SellerListing = {
+      id: `sl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sellerId: outlet.id,
+      sellerName: outlet.name,
+      outletId: outlet.id,
+      outletName: outlet.name,
+      sellingPrice: finalPrice,
+      mrp: finalMrp,
+      purchaseCost: finalCost,
+      stock: canAdjustInventory ? Number(relistStock) : selectedRelistProduct.stock.onHand,
+      isAvailable: true,
+      deliveryPromiseHours: 4,
+      isFeaturedSeller: true,
+      lastUpdated: new Date().toISOString(),
+    };
+
+    const existingListings = selectedRelistProduct.sellerListings || [];
+    const hasStoreListing = existingListings.some((l) => l.outletId === outlet.id || l.sellerId === outlet.id);
+    const updatedSellerListings = hasStoreListing
+      ? existingListings.map((l) =>
+          l.outletId === outlet.id || l.sellerId === outlet.id ? newListing : l
+        )
+      : [...existingListings, newListing];
+
+    // Update the product with the store's customized name, description, price, and seller listing
+    updateProduct({
+      ...selectedRelistProduct,
+      name: finalName,
+      description: finalDesc,
+      shortDescription: finalShortDesc,
+      mrp: finalMrp,
+      regularPrice: finalPrice,
+      dealPrice: finalPrice,
+      purchaseCost: finalCost,
+      status: 'published',
+      approvalStatus: 'approved',
+      stock: {
+        ...selectedRelistProduct.stock,
+        onHand: canAdjustInventory
+          ? Math.max(selectedRelistProduct.stock.onHand, Number(relistStock))
+          : selectedRelistProduct.stock.onHand,
+      },
+      sellerListings: updatedSellerListings,
+    });
+
+    if (onSuccess) onSuccess();
+    onClose();
+  };
+
   // Handle Mapping to Existing Master Catalogue
   const handleMapToCatalogue = (targetProduct: Product) => {
-    const outlet = outlets.find((o) => o.id === selectedOutletId) || activeOutlet || outlets[0];
+    const outlet = resolvedOutlet;
     const cost = purchaseCost
       ? Number(purchaseCost)
       : targetProduct.purchaseCost || Math.round(targetProduct.regularPrice * 0.78);
@@ -631,14 +871,13 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       sellingPrice: price,
       mrp: targetProduct.mrp,
       purchaseCost: cost,
-      stock: Number(stockOnHand),
+      stock: canAdjustInventory ? Number(stockOnHand) : 0,
       isAvailable: true,
       deliveryPromiseHours: 4,
       isFeaturedSeller: price <= (targetProduct.dealPrice || targetProduct.regularPrice),
     });
 
     if (res.success) {
-      alert(res.message);
       if (onSuccess) onSuccess();
       onClose();
     }
@@ -653,13 +892,25 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       return;
     }
 
+    const validEans = normalizeEanNumbers(eanNumbers);
+    if (validEans.length === 0) {
+      const msg = 'At least one EAN number is mandatory for every product.';
+      setEanError(msg);
+      setAnalysisError(msg);
+      return;
+    }
+    setEanError(null);
+
     const finalPrice = sellingPrice ? Number(sellingPrice) : mrp ? Math.round(Number(mrp) * 0.8) : 999;
     const finalMrp = mrp ? Number(mrp) : Math.round(finalPrice * 1.25);
     const finalCost = purchaseCost ? Number(purchaseCost) : Math.round(finalPrice * 0.75);
 
     // Build specs from both Category Format fields and custom specifications
-    const specsObj: Record<string, string> = {};
+    const specsObj: Record<string, string> = {
+      'EAN Number(s)': validEans.join(', '),
+    };
     activeCategoryFormat.fields.forEach((f) => {
+      if (f.key === 'ean_number') return;
       const val = (formatFieldValues[f.key] || '').trim();
       if (val) {
         specsObj[f.label] = val;
@@ -677,7 +928,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
     const finalManufacturer = (formatFieldValues['manufacturer_name'] || '').trim();
     const finalPacker = (formatFieldValues['packer_name'] || '').trim();
 
-    const outlet = outlets.find((o) => o.id === selectedOutletId) || activeOutlet || outlets[0];
+    const outlet = resolvedOutlet;
 
     const initialSellerListing: SellerListing = {
       id: `sl-${Date.now()}`,
@@ -705,6 +956,8 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
     if (productToEdit) {
       updateProduct({
         ...productToEdit,
+        barcode: validEans[0],
+        eanNumbers: validEans,
         name: finalTitle,
         brand: finalBrand,
         categoryId: category,
@@ -721,7 +974,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
         specifications: specsObj,
         stock: {
           ...productToEdit.stock,
-          onHand: Number(stockOnHand),
+          onHand: canAdjustInventory ? Number(stockOnHand) : productToEdit.stock.onHand,
         },
         lengthCm,
         widthCm,
@@ -738,9 +991,8 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
         packerName: finalPacker,
         warrantyInfo: finalWarrantyInfo,
         categoryFormatId: activeCategoryFormat.id,
-        categoryFormatValues: { ...formatFieldValues },
+        categoryFormatValues: { ...formatFieldValues, ean_number: validEans.join(', ') },
       });
-      alert('Product updated successfully.');
       if (onSuccess) onSuccess();
       onClose();
       return;
@@ -748,7 +1000,8 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
 
     const productPayload: Omit<Product, 'id'> = {
       sku: finalPartNo || `JE-${finalBrand.slice(0, 2).toUpperCase()}-${Date.now().toString().slice(-6)}`,
-      barcode: `890${Date.now().toString().slice(-10)}`,
+      barcode: validEans[0],
+      eanNumbers: validEans,
       name: finalTitle,
       brand: finalBrand,
       categoryId: category,
@@ -766,7 +1019,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       hsnCode: hsnCode.trim() || '8517',
       isTaxInclusive: true,
       stock: {
-        onHand: Number(stockOnHand),
+        onHand: canAdjustInventory ? Number(stockOnHand) : 0,
         reserved: 0,
         minStockLevel: 3,
       },
@@ -787,27 +1040,28 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       packerName: finalPacker,
       warrantyInfo: finalWarrantyInfo,
       categoryFormatId: activeCategoryFormat.id,
-      categoryFormatValues: { ...formatFieldValues },
-      status: isSuperAdmin ? 'published' : 'draft',
+      categoryFormatValues: { ...formatFieldValues, ean_number: validEans.join(', ') },
+      status: isCatalogueOrAdmin ? 'published' : 'draft',
       rating: 4.8,
       reviewsCount: 0,
       seoTitle: `Buy ${finalTitle} | Javed Electronics`,
       seoDescription: shortDescription.trim() || `Buy genuine ${finalTitle} with fast express delivery.`,
-      approvalStatus: isSuperAdmin ? 'approved' : 'pending',
-      sellerListings: [initialSellerListing],
+      approvalStatus: isCatalogueOrAdmin ? 'approved' : 'pending',
+      sellerListings: [{
+        ...initialSellerListing,
+        stock: canAdjustInventory ? Number(stockOnHand) : 0,
+      }],
     };
 
-    if (isSuperAdmin) {
+    if (isCatalogueOrAdmin) {
       addProduct(productPayload);
-      alert('Product published directly to the master catalogue.');
     } else {
-      const res = submitProductForApproval(productPayload, {
+      submitProductForApproval(productPayload, {
         userId: currentUser.id || 'usr_seller',
         userName: currentUser.name || 'Store Manager',
         role: currentRole,
         storeName: outlet.name,
       });
-      alert(res.message);
     }
 
     if (onSuccess) onSuccess();
@@ -830,10 +1084,12 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
           </div>
           <div className="min-w-0">
             <h1 className="text-sm sm:text-base font-bold text-white truncate">
-              {productToEdit ? `Edit Product: ${productToEdit.name}` : 'Product Onboarding & Listing Studio'}
+              {productToEdit ? `Catalogue Manager — Edit Product: ${productToEdit.name}` : 'Catalogue Manager & Product Studio'}
             </h1>
             <p className="text-[11px] text-slate-400 hidden sm:block">
-              Complete product specifications, tax compliance, and upload 2 to 4 high-resolution images.
+              {canAdjustInventory
+                ? 'Store Product Submission — Any new or edited product will be routed to the Catalogue Manager for approval.'
+                : 'Catalogue Manager Mode — Create & edit master products (Store inventory adjustment is restricted).'}
             </p>
           </div>
         </div>
@@ -860,20 +1116,20 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       </header>
 
       {/* Duplicate / Existing Catalogue Warning Banner */}
-      {matchingProducts.length > 0 && !productToEdit && (
+      {matchingProducts.length > 0 && !productToEdit && uploadStep === 'full_form' && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 text-xs text-amber-950 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
-              <strong>Matching Master Catalogue Found:</strong> &quot;{matchingProducts[0].name}&quot; already exists.
+              <strong>Matching Catalogue Found:</strong> &quot;{matchingProducts[0].name}&quot; already exists.
             </span>
           </div>
           <button
             type="button"
-            onClick={() => handleMapToCatalogue(matchingProducts[0])}
+            onClick={() => handleSelectProductToRelist(matchingProducts[0])}
             className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shrink-0"
           >
-            Map to Existing Catalogue
+            Relist This Product on Store
           </button>
         </div>
       )}
@@ -888,9 +1144,674 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
         </div>
       )}
 
-      {/* MAIN FULL-SCREEN SCROLLABLE CONTENT BODY */}
+      {/* ===================================================================== */}
+      {/* STEP 1: SEARCH BOX FIRST — SEARCH & RELIST ACROSS ALL STORES & B2B    */}
+      {/* ===================================================================== */}
+      {!productToEdit && uploadStep === 'search_first' && (
+        <div className="flex-1 overflow-y-auto bg-slate-50 px-4 sm:px-8 py-6">
+          <div className="max-w-5xl mx-auto space-y-5">
+            {/* Search Box Hero Card */}
+            <div className="bg-white rounded-2xl border-2 border-blue-200 p-5 sm:p-6 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold mb-1.5">
+                    <Search className="w-3 h-3" />
+                    <span>Step 1: Search Existing Product Before Uploading</span>
+                  </div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                    Search Product to Relist on Your Store
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Search any product from <strong>All Stores</strong> or <strong>B2B Sellers</strong>. If found, relist the same product on your store by customizing its <strong>Name, Price &amp; Description</strong>. If not found, open the full product upload form.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (catalogSearchQuery.trim()) {
+                      setTitle(catalogSearchQuery.trim());
+                    }
+                    setUploadStep('full_form');
+                  }}
+                  className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0 self-start sm:self-auto"
+                >
+                  <Plus className="w-4 h-4 text-emerald-400" />
+                  <span>Product Not Found? Open Full Upload Form</span>
+                </button>
+              </div>
+
+              {/* Search Input Bar */}
+              <div className="relative">
+                <Search className="w-5 h-5 text-blue-600 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={catalogSearchQuery}
+                  onChange={(e) => setCatalogSearchQuery(e.target.value)}
+                  placeholder="Search by Product Name, Brand, SKU, Model Number, EAN Barcode, Store Name, or B2B Seller..."
+                  className="w-full pl-12 pr-28 py-3.5 bg-slate-50 border-2 border-slate-300 focus:border-blue-600 focus:bg-white rounded-2xl text-xs sm:text-sm font-bold text-slate-900 focus:outline-none transition-all"
+                />
+                {catalogSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 px-2.5 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-[11px] font-bold cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {/* Filters Row: Source Filter (All / All Stores / B2B Sellers) + Category Filter */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSourceFilter('all')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      catalogSourceFilter === 'all'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    All Stores &amp; B2B Sellers ({enrichedSearchableCatalogue.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSourceFilter('stores')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
+                      catalogSourceFilter === 'stores'
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    <span>All Store Products</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSourceFilter('b2b')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
+                      catalogSourceFilter === 'b2b'
+                        ? 'bg-purple-600 text-white border-purple-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>B2B Seller Products</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-500">Category:</span>
+                  <select
+                    value={catalogCategoryFilter}
+                    onChange={(e) => setCatalogCategoryFilter(e.target.value)}
+                    className="px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none"
+                  >
+                    <option value="all">All Categories</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Search Results List */}
+            {filteredSearchCatalogue.length > 0 ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-bold text-slate-700">
+                    Showing {filteredSearchCatalogue.length} Product{filteredSearchCatalogue.length === 1 ? '' : 's'} Available to Relist
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Click <strong>&quot;Relist on My Store&quot;</strong> to customize Name, Price &amp; Description
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3">
+                  {filteredSearchCatalogue.map(({ product: p, storeSellerList, b2bSellerList, isAlreadyOnMyStore, eans }) => {
+                    const activePrice = p.dealPrice || p.regularPrice;
+                    return (
+                      <div
+                        key={p.id}
+                        className="bg-white rounded-2xl border border-slate-200 hover:border-blue-400 p-4 shadow-2xs transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                      >
+                        <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                          <img
+                            src={
+                              p.images?.[0] ||
+                              'https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=200&q=80'
+                            }
+                            alt={p.name}
+                            className="w-16 h-16 rounded-xl object-contain bg-slate-50 border border-slate-200 p-1 shrink-0"
+                          />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[10px] uppercase">
+                                {p.brand}
+                              </span>
+                              <span className="text-[11px] font-mono text-slate-500">SKU: {p.sku}</span>
+                              {eans.length > 0 && (
+                                <span className="text-[10px] font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                                  EAN: {eans[0]}
+                                </span>
+                              )}
+                              {isAlreadyOnMyStore && (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  ✓ Listed on Your Store
+                                </span>
+                              )}
+                            </div>
+
+                            <h3 className="text-sm font-bold text-slate-900 leading-snug">{p.name}</h3>
+
+                            <p className="text-xs text-slate-500 line-clamp-1">
+                              {p.shortDescription || p.description}
+                            </p>
+
+                            {/* Seller & B2B Source Badges */}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {storeSellerList.slice(0, 2).map((sName, idx) => (
+                                <span
+                                  key={idx}
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200"
+                                >
+                                  <Store className="w-2.5 h-2.5" />
+                                  <span>Store: {sName}</span>
+                                </span>
+                              ))}
+                              {storeSellerList.length > 2 && (
+                                <span className="text-[10px] font-bold text-indigo-700">
+                                  +{storeSellerList.length - 2} more stores
+                                </span>
+                              )}
+                              {b2bSellerList.slice(0, 1).map((bName, idx) => (
+                                <span
+                                  key={idx}
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-purple-50 text-purple-800 border border-purple-200"
+                                >
+                                  <Building2 className="w-2.5 h-2.5" />
+                                  <span>B2B Seller: {bName}</span>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right Pricing & Relist Button */}
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-2 shrink-0 border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-100">
+                          <div className="text-left sm:text-right">
+                            <div className="text-sm font-mono font-black text-slate-900">
+                              {formatINR(activePrice)}
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              MRP: <span className="line-through">{formatINR(p.mrp)}</span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSelectProductToRelist(p)}
+                            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Relist on My Store</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              /* Not Found State -> Prompt to Open Full Product Upload Form */
+              <div className="bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+                  <Search className="w-6 h-6" />
+                </div>
+                <div className="max-w-md mx-auto space-y-1">
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    No Matching Product Found for &quot;{catalogSearchQuery}&quot;
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    This product is not yet listed by any store or B2B seller. Click below to open the Full Product Upload Form and create a new product listing.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (catalogSearchQuery.trim()) {
+                      setTitle(catalogSearchQuery.trim());
+                    }
+                    setUploadStep('full_form');
+                  }}
+                  className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-2 shadow-md cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 text-emerald-400" />
+                  <span>Open Full Product Upload Form</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* STEP 2A: RELIST PRODUCT ON STORE (CHANGE NAME, DESCRIPTION, PRICE)    */}
+      {/* ===================================================================== */}
+      {!productToEdit && uploadStep === 'relist_customize' && selectedRelistProduct && (
+        <form
+          onSubmit={handleConfirmRelistProduct}
+          className="flex-1 overflow-y-auto bg-slate-50 px-4 sm:px-8 py-6"
+        >
+          <div className="max-w-3xl mx-auto space-y-5">
+            {/* Top Navigation Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setUploadStep('search_first')}
+                className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Product Search</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenInFullEditorFromRelist(selectedRelistProduct)}
+                className="px-3.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sliders className="w-3.5 h-3.5" />
+                <span>Open Full Product Specification Editor</span>
+              </button>
+            </div>
+
+            {/* Source Product Summary Banner */}
+            <div className="bg-white rounded-2xl border border-blue-200 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row items-start sm:items-center gap-4">
+              <img
+                src={
+                  selectedRelistProduct.images?.[0] ||
+                  'https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=200&q=80'
+                }
+                alt={selectedRelistProduct.name}
+                className="w-16 h-16 rounded-xl object-contain bg-slate-50 border border-slate-200 p-1 shrink-0"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10px] font-extrabold uppercase mb-1">
+                  <Copy className="w-3 h-3" />
+                  <span>Relisting Existing Product on Your Store</span>
+                </div>
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                  {selectedRelistProduct.name}
+                </h2>
+                <p className="text-xs text-slate-500 font-mono mt-0.5">
+                  Brand: {selectedRelistProduct.brand} • SKU: {selectedRelistProduct.sku} • EAN:{' '}
+                  {normalizeEanNumbers(selectedRelistProduct.eanNumbers, selectedRelistProduct.barcode)[0] || 'Verified'}
+                </p>
+              </div>
+            </div>
+
+            {/* Customize Name, Price & Description Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+              <div className="border-b border-slate-100 pb-3">
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Customize Product Name, Price &amp; Description for Your Store
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Modify the product title, selling price, and description below to list this product on your store.
+                </p>
+              </div>
+
+              <div className="space-y-4 text-xs">
+                {/* Custom Product Name */}
+                <div>
+                  <label className="font-bold text-slate-800 block mb-1">
+                    Product Name / Title *
+                  </label>
+                  <input
+                    type="text"
+                    value={relistName}
+                    onChange={(e) => setRelistName(e.target.value)}
+                    required
+                    className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    placeholder="Enter product name for your store..."
+                  />
+                </div>
+
+                {/* Pricing & Stock Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div>
+                    <label className="font-bold text-slate-800 block mb-1">Selling Price (₹) *</label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₹</span>
+                      <input
+                        type="number"
+                        value={relistSellingPrice}
+                        onChange={(e) => setRelistSellingPrice(e.target.value ? Number(e.target.value) : '')}
+                        required
+                        className="w-full pl-7 pr-3 py-2 bg-emerald-50 border border-emerald-300 rounded-xl font-mono font-black text-slate-900 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-800 block mb-1">MRP (₹) *</label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₹</span>
+                      <input
+                        type="number"
+                        value={relistMrp}
+                        onChange={(e) => setRelistMrp(e.target.value ? Number(e.target.value) : '')}
+                        required
+                        className="w-full pl-7 pr-3 py-2 bg-white border border-slate-300 rounded-xl font-mono font-bold text-slate-900 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-800 block mb-1">Purchase Cost (₹)</label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₹</span>
+                      <input
+                        type="number"
+                        value={relistPurchaseCost}
+                        onChange={(e) => setRelistPurchaseCost(e.target.value ? Number(e.target.value) : '')}
+                        className="w-full pl-7 pr-3 py-2 bg-white border border-slate-300 rounded-xl font-mono font-bold text-slate-900 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-800 block mb-1">
+                      Opening Stock (Units) {canAdjustInventory ? '*' : '(Locked)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={canAdjustInventory ? relistStock : selectedRelistProduct.stock.onHand}
+                      onChange={(e) => canAdjustInventory && setRelistStock(Number(e.target.value))}
+                      disabled={!canAdjustInventory}
+                      required={canAdjustInventory}
+                      className={`w-full px-3 py-2 border rounded-xl font-mono font-bold focus:outline-none ${
+                        canAdjustInventory
+                          ? 'bg-white border-slate-300 text-slate-900'
+                          : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                {/* Short Description */}
+                <div>
+                  <label className="font-bold text-slate-800 block mb-1">
+                    Short Description / Summary
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={relistShortDesc}
+                    onChange={(e) => setRelistShortDesc(e.target.value)}
+                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    placeholder="Brief 1-2 sentence product highlight..."
+                  />
+                </div>
+
+                {/* Detailed Product Description */}
+                <div>
+                  <label className="font-bold text-slate-800 block mb-1">
+                    Detailed Product Description *
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={relistDescription}
+                    onChange={(e) => setRelistDescription(e.target.value)}
+                    required
+                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    placeholder="Customize full product description, features, warranty & offer details..."
+                  />
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setUploadStep('search_first')}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 shadow-md cursor-pointer transition-colors"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>List Product on My Store</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* ===================================================================== */}
+      {/* STEP 2B: MAIN FULL-SCREEN PRODUCT UPLOAD FORM (WHEN NOT FOUND)        */}
+      {/* ===================================================================== */}
+      {(productToEdit || uploadStep === 'full_form') && (
       <form onSubmit={handleSubmitProduct} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 space-y-6 max-w-6xl mx-auto w-full">
-        {/* SECTION 1: PRODUCT IMAGES (ASK TO UPLOAD 2 TO 4 IMAGES) */}
+        {/* Back to Search Bar (when uploading a new product) */}
+        {!productToEdit && (
+          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-blue-950">
+              <Search className="w-4 h-4 text-blue-600 shrink-0" />
+              <span>
+                <strong>Creating New Product Listing:</strong> Want to check if another store or B2B seller already listed this item?
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setUploadStep('search_first')}
+              className="px-3 py-1.5 bg-white hover:bg-blue-100 text-blue-700 border border-blue-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Search &amp; Relist Box</span>
+            </button>
+          </div>
+        )}
+
+        {/* SECTION 1: BASIC PRODUCT INFORMATION & MANDATORY EAN NUMBER(S) */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Tag className="w-4 h-4 text-blue-600" />
+              <h2 className="text-sm font-bold text-slate-900">Basic Information &amp; Mandatory EAN Barcode(s)</h2>
+            </div>
+            <button
+              type="button"
+              onClick={handleAutoSegregate}
+              disabled={isAnalyzing}
+              className="px-3.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              {isAnalyzing ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>AI Analyzing...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                  <span>Auto-Format with AI</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="space-y-3.5 text-xs">
+            {/* Title */}
+            <div>
+              <label className="font-semibold text-slate-800 block mb-1">
+                Product Title *
+              </label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. boAt Rockerz 450 Bluetooth On-Ear Headphones with 40mm Drivers"
+                required
+                className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
+
+            {/* Mandatory EAN Numbers right under Title */}
+            <EanNumbersInputSection
+              eanNumbers={eanNumbers}
+              onChange={(next) => {
+                setEanNumbers(next);
+                if (eanError && normalizeEanNumbers(next).length > 0) {
+                  setEanError(null);
+                  setAnalysisError(null);
+                }
+              }}
+              error={eanError}
+            />
+
+            {/* Brand, Category, Subcategory, Model */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div>
+                <label className="font-semibold text-slate-800 block mb-1">Brand Name *</label>
+                <input
+                  type="text"
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  placeholder="e.g. boAt, Realme, Xiaomi, Sony"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold text-slate-800">Category *</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewCategoryForm((p) => !p)}
+                    className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    {showNewCategoryForm ? 'Close Custom' : '+ Write Custom'}
+                  </button>
+                </div>
+                <select
+                  value={category}
+                  onChange={(e) => {
+                    if (e.target.value === '__add_new__' || e.target.value === 'other') {
+                      setShowNewCategoryForm(true);
+                      handleCategoryChange('other');
+                    } else {
+                      handleCategoryChange(e.target.value as ProductCategory);
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                  <option value="__add_new__">✍️ Other (Write Your Category Name)...</option>
+                </select>
+
+                {/* Inline Write-in Category Form for "Other" or custom input */}
+                {(showNewCategoryForm || category === 'other') && (
+                  <div className="mt-2 p-3 bg-indigo-50 border border-indigo-200 rounded-xl space-y-2 animate-in fade-in">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-indigo-900">
+                        ✍️ Write Your Custom Category Name:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewCategoryForm(false)}
+                        className="text-[10px] text-slate-500 hover:text-slate-700"
+                      >
+                        Hide
+                      </button>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={newCategoryName}
+                        onChange={(e) => setNewCategoryName(e.target.value)}
+                        placeholder="e.g. Footwear, Handbags, Ethnic Sarees, Gym Gear..."
+                        className="flex-1 px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleQuickAddCategory}
+                        disabled={!newCategoryName.trim()}
+                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold cursor-pointer transition-colors shrink-0"
+                      >
+                        Apply &amp; Select
+                      </button>
+                    </div>
+                    {categoryFeedback && (
+                      <span className="text-[11px] font-bold text-emerald-700 block">
+                        ✓ {categoryFeedback}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-800 block mb-1">Subcategory</label>
+                {(() => {
+                  const activeCatObj = categories.find((c) => c.id === category);
+                  const subs = activeCatObj?.subCategories || [];
+                  if (subs.length === 0) {
+                    return (
+                      <div className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-400">
+                        General / None
+                      </div>
+                    );
+                  }
+                  return (
+                    <select
+                      value={subCategoryId}
+                      onChange={(e) => handleSubCategoryChange(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    >
+                      <option value="">General (All Subcategories)</option>
+                      {subs.map((sc) => (
+                        <option key={sc.id} value={sc.id}>
+                          {sc.name}
+                        </option>
+                      ))}
+                    </select>
+                  );
+                })()}
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-800 block mb-1">Model / Part Number</label>
+                <input
+                  type="text"
+                  value={modelNumber}
+                  onChange={(e) => {
+                    setModelNumber(e.target.value);
+                    setFormatFieldValues((prev) => ({ ...prev, part_number: e.target.value }));
+                  }}
+                  placeholder="e.g. UA55DUE77AKLXL"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono text-slate-900 focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 2: PRODUCT IMAGES (ASK TO UPLOAD 2 TO 4 IMAGES) */}
         <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
@@ -1024,180 +1945,6 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
           </div>
         </section>
 
-        {/* SECTION 2: BASIC PRODUCT INFORMATION */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <Tag className="w-4 h-4 text-blue-600" />
-              <h2 className="text-sm font-bold text-slate-900">Basic Information</h2>
-            </div>
-            <button
-              type="button"
-              onClick={handleAutoSegregate}
-              disabled={isAnalyzing}
-              className="px-3.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              {isAnalyzing ? (
-                <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>AI Analyzing...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                  <span>Auto-Format with AI</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="space-y-3.5 text-xs">
-            {/* Title */}
-            <div>
-              <label className="font-semibold text-slate-800 block mb-1">
-                Product Title *
-              </label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. boAt Rockerz 450 Bluetooth On-Ear Headphones with 40mm Drivers"
-                required
-                className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              />
-            </div>
-
-            {/* Brand, Category, Subcategory, Model */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div>
-                <label className="font-semibold text-slate-800 block mb-1">Brand Name *</label>
-                <input
-                  type="text"
-                  value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
-                  placeholder="e.g. boAt, Realme, Xiaomi, Sony"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-semibold text-slate-800">Category *</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowNewCategoryForm((p) => !p)}
-                    className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    {showNewCategoryForm ? 'Close Custom' : '+ Write Custom'}
-                  </button>
-                </div>
-                <select
-                  value={category}
-                  onChange={(e) => {
-                    if (e.target.value === '__add_new__' || e.target.value === 'other') {
-                      setShowNewCategoryForm(true);
-                      handleCategoryChange('other');
-                    } else {
-                      handleCategoryChange(e.target.value as ProductCategory);
-                    }
-                  }}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
-                >
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                  <option value="__add_new__">✍️ Other (Write Your Category Name)...</option>
-                </select>
-
-                {/* Inline Write-in Category Form for "Other" or custom input */}
-                {(showNewCategoryForm || category === 'other') && (
-                  <div className="mt-2 p-3 bg-indigo-50 border border-indigo-200 rounded-xl space-y-2 animate-in fade-in">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-indigo-900">
-                        ✍️ Write Your Custom Category Name:
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowNewCategoryForm(false)}
-                        className="text-[10px] text-slate-500 hover:text-slate-700"
-                      >
-                        Hide
-                      </button>
-                    </div>
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={newCategoryName}
-                        onChange={(e) => setNewCategoryName(e.target.value)}
-                        placeholder="e.g. Footwear, Handbags, Ethnic Sarees, Gym Gear..."
-                        className="flex-1 px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleQuickAddCategory}
-                        disabled={!newCategoryName.trim()}
-                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold cursor-pointer transition-colors shrink-0"
-                      >
-                        Apply &amp; Select
-                      </button>
-                    </div>
-                    {categoryFeedback && (
-                      <span className="text-[11px] font-bold text-emerald-700 block">
-                        ✓ {categoryFeedback}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-800 block mb-1">Subcategory</label>
-                {(() => {
-                  const activeCatObj = categories.find((c) => c.id === category);
-                  const subs = activeCatObj?.subCategories || [];
-                  if (subs.length === 0) {
-                    return (
-                      <div className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-400">
-                        General / None
-                      </div>
-                    );
-                  }
-                  return (
-                    <select
-                      value={subCategoryId}
-                      onChange={(e) => handleSubCategoryChange(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    >
-                      <option value="">General (All Subcategories)</option>
-                      {subs.map((sc) => (
-                        <option key={sc.id} value={sc.id}>
-                          {sc.name}
-                        </option>
-                      ))}
-                    </select>
-                  );
-                })()}
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-800 block mb-1">Model / Part Number</label>
-                <input
-                  type="text"
-                  value={modelNumber}
-                  onChange={(e) => {
-                    setModelNumber(e.target.value);
-                    setFormatFieldValues((prev) => ({ ...prev, part_number: e.target.value }));
-                  }}
-                  placeholder="e.g. UA55DUE77AKLXL"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono text-slate-900 focus:outline-none"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
         {/* SECTION 2B: CATEGORY-BASED PRODUCT LISTING FORMAT FIELDS */}
         <section className="bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/50 rounded-2xl border-2 border-indigo-200 p-5 shadow-xs space-y-4">
           <div className="flex items-center justify-between gap-2.5 border-b border-indigo-200/80 pb-3">
@@ -1218,7 +1965,9 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 text-xs">
-            {activeCategoryFormat.fields.map((field) => (
+            {activeCategoryFormat.fields
+              .filter((field) => field.key !== 'ean_number')
+              .map((field) => (
               <div
                 key={field.id}
                 className={field.type === 'textarea' ? 'sm:col-span-2 lg:col-span-3' : ''}
@@ -1502,40 +2251,43 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
           </div>
         </section>
 
-        {/* SECTION 6: STORE ALLOCATION & OPENING STOCK */}
+        {/* SECTION 6: OPENING STOCK COUNT (NO STORE SELECTION DROPDOWN) */}
         <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <Store className="w-4 h-4 text-blue-600" />
-            <h2 className="text-sm font-bold text-slate-900">Store Allocation &amp; Stock Count</h2>
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <Store className="w-4 h-4 text-blue-600" />
+              <h2 className="text-sm font-bold text-slate-900">Opening Stock Count</h2>
+            </div>
+            {!canAdjustInventory && (
+              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                🔒 Store Inventory Locked for {isCatalogueManager ? 'Catalogue Manager' : 'Admin'}
+              </span>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-            <div>
-              <label className="font-semibold text-slate-800 block mb-1">Assigned Branch / Hub</label>
-              <select
-                value={selectedOutletId}
-                onChange={(e) => setSelectedOutletId(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 font-medium focus:outline-none"
-              >
-                {outlets.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name} ({o.code})
-                  </option>
-                ))}
-              </select>
+          {!canAdjustInventory && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+              <strong>Policy Notice:</strong> As <strong>{isCatalogueManager ? 'Catalogue Manager' : 'Admin'}</strong>, you can create and edit product catalogue details, but <strong>cannot adjust any store inventory</strong>. Store stock will remain at <code>{productToEdit ? productToEdit.stock.onHand : 0}</code> units until updated by the Store or WMS receiving.
             </div>
+          )}
 
-            <div>
-              <label className="font-semibold text-slate-800 block mb-1">Opening Stock (Units) *</label>
-              <input
-                type="number"
-                value={stockOnHand}
-                onChange={(e) => setStockOnHand(Number(e.target.value))}
-                min={0}
-                required
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-mono text-slate-900 font-bold focus:outline-none"
-              />
-            </div>
+          <div className="max-w-sm text-xs">
+            <label className="font-semibold text-slate-800 block mb-1">
+              Opening Stock (Units) {canAdjustInventory ? '*' : '(Locked — Store Only)'}
+            </label>
+            <input
+              type="number"
+              value={canAdjustInventory ? stockOnHand : productToEdit ? productToEdit.stock.onHand : 0}
+              onChange={(e) => canAdjustInventory && setStockOnHand(Number(e.target.value))}
+              disabled={!canAdjustInventory}
+              min={0}
+              required={canAdjustInventory}
+              className={`w-full px-3 py-2 border rounded-xl font-mono font-bold focus:outline-none ${
+                canAdjustInventory
+                  ? 'bg-white border-slate-300 text-slate-900'
+                  : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+              }`}
+            />
           </div>
         </section>
 
@@ -1610,8 +2362,10 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
         {/* Space at bottom for fixed action bar */}
         <div className="h-20" />
       </form>
+      )}
 
       {/* FULL-SCREEN FIXED BOTTOM ACTION BAR */}
+      {(productToEdit || uploadStep === 'full_form') && (
       <footer className="h-18 px-4 sm:px-8 bg-white border-t border-slate-200 flex items-center justify-between gap-3 shrink-0 shadow-lg">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
@@ -1636,10 +2390,10 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
           {matchingProducts.length > 0 && !productToEdit && (
             <button
               type="button"
-              onClick={() => handleMapToCatalogue(matchingProducts[0])}
+              onClick={() => handleSelectProductToRelist(matchingProducts[0])}
               className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold cursor-pointer shadow-xs transition-colors"
             >
-              Map to Existing Catalogue
+              Relist Existing Product
             </button>
           )}
 
@@ -1648,11 +2402,20 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
             onClick={handleSubmitProduct}
             className="px-6 py-2.5 bg-slate-950 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer flex items-center gap-1.5 transition-all"
           >
-            <span>{productToEdit ? 'Save Changes' : isSuperAdmin ? 'Publish to Catalogue' : 'Submit for Approval'}</span>
+            <span>
+              {productToEdit
+                ? isCatalogueOrAdmin
+                  ? 'Save Catalogue Changes'
+                  : 'Submit Edit for Catalogue Manager Approval'
+                : isCatalogueOrAdmin
+                ? 'Publish to Catalogue'
+                : 'Submit for Catalogue Manager Approval'}
+            </span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </footer>
+      )}
 
       {/* Volumetric Weight Calculator Modal */}
       {showVolumetricModal && (

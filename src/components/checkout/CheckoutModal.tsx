@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
-import { DeliveryType, PaymentMethod, PaymentGatewayProviderType } from '../../types';
+import { DeliveryType, PaymentMethod, PaymentGatewayProviderType, CustomerSegment, CUSTOMER_SEGMENT_CONFIGS } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { generateWhatsAppOrderMessage, getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
 import { buildUpiPaymentUri, generateQrDataUrl } from '../../utils/qrcode';
@@ -15,6 +15,7 @@ import {
   Banknote,
   Check,
   AlertCircle,
+  AlertTriangle,
   MessageCircle,
   Building2,
   Zap,
@@ -29,10 +30,12 @@ import {
   Trash2,
   ExternalLink,
   ShieldCheck,
+  Info,
 } from 'lucide-react';
 import { CustomerLocationPickerMap } from './CustomerLocationPickerMap';
 import { Coordinates, POPULAR_DELIVERY_LANDMARKS } from '../../utils/geoUtils';
 import { cleanCustomerName } from '../../utils/cleaners';
+import { StorefrontSurgeBanner } from '../common/StorefrontSurgeBanner';
 
 export const CheckoutModal: React.FC = () => {
   const {
@@ -51,15 +54,42 @@ export const CheckoutModal: React.FC = () => {
     setSelectedOrderForModal,
     checkPincodeServiceable,
     paymentGateways,
+    isSurgeThrottleActive,
+    surgeRemainingSeconds,
+    getCustomerSegment,
+    updateCustomerSegment,
+    pickupCounters,
   } = useStore();
 
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('delivery');
   const [deliverySlot, setDeliverySlot] = useState<string>('Today 4:00 PM - 7:00 PM');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('je_cash');
+  const customerCounters = useMemo(
+    () =>
+      pickupCounters.filter(
+        (c) => c.isActive && (c.counterType === 'customer_pickup' || c.counterType === 'both')
+      ),
+    [pickupCounters]
+  );
+  const [selectedPickupCounterId, setSelectedPickupCounterId] = useState<string>(
+    customerCounters[0]?.id || pickupCounters[0]?.id || 'CTR-01'
+  );
+  const activeSelectedCounter =
+    pickupCounters.find((c) => c.id === selectedPickupCounterId) ||
+    customerCounters[0] ||
+    pickupCounters[0];
 
   // Customer info fields
   const [name, setName] = useState(() => cleanCustomerName(currentUser.name));
   const [phone, setPhone] = useState(currentUser.phone || '');
+
+  // Customer Segmentation (A = Good, D = Fraud Block COD)
+  const currentSegment: CustomerSegment = useMemo(() => {
+    return getCustomerSegment(phone || currentUser.phone || currentUser.id);
+  }, [phone, currentUser, getCustomerSegment]);
+  const segmentRule = CUSTOMER_SEGMENT_CONFIGS[currentSegment] || CUSTOMER_SEGMENT_CONFIGS.A;
+  const isSegmentDCodBlocked = currentSegment === 'D';
+
   const [email, setEmail] = useState(currentUser.email || '');
   const [addressLine, setAddressLine] = useState(currentUser.savedAddresses[0]?.addressLine || '');
   const [area, setArea] = useState(currentUser.savedAddresses[0]?.area || 'Nalasopara East');
@@ -99,7 +129,8 @@ export const CheckoutModal: React.FC = () => {
   const [phonePeMobile, setPhonePeMobile] = useState('');
   const [paytmMobile, setPaytmMobile] = useState('');
 
-  // Partial Prepaid + COD Split State (when order value > COD limit)
+  // Partial Prepaid + COD Split State (when order value > COD limit or customer opts into Partial COD)
+  const [optInPartialCod, setOptInPartialCod] = useState<boolean>(false);
   const [partialCodSplitMode, setPartialCodSplitMode] = useState<'token_20' | 'excess_above_limit'>('token_20');
   const [partialPrepaidMethod, setPartialPrepaidMethod] = useState<'upi_qr' | 'razorpay' | 'phonepe' | 'je_cash'>('upi_qr');
   const [partialUpiQrDataUrl, setPartialUpiQrDataUrl] = useState<string>('');
@@ -118,7 +149,14 @@ export const CheckoutModal: React.FC = () => {
   const availableGateways = useMemo(() => {
     return paymentGateways
       .filter((gw) => gw.isActive && gw.applicableDeliveryTypes.includes(deliveryType))
-      .sort((a, b) => a.displayPriority - b.displayPriority);
+      .sort((a, b) => {
+        // For store pickup, always put Pay at Store Counter at the very top
+        if (deliveryType === 'store_pickup') {
+          if (a.provider === 'store_pickup_pay') return -1;
+          if (b.provider === 'store_pickup_pay') return 1;
+        }
+        return a.displayPriority - b.displayPriority;
+      });
   }, [paymentGateways, deliveryType]);
 
   // Selected gateway config object
@@ -130,17 +168,24 @@ export const CheckoutModal: React.FC = () => {
     );
   }, [availableGateways, paymentMethod]);
 
-  // Auto-sync paymentMethod if currently selected gateway is deactivated by Admin
+  // Auto-sync paymentMethod if currently selected gateway is deactivated by Admin or delivery type changes
   useEffect(() => {
     if (availableGateways.length > 0) {
       const isStillAvailable = availableGateways.some(
         (gw) => gw.provider === paymentMethod || gw.id === paymentMethod
       );
       if (!isStillAvailable) {
+        if (deliveryType === 'store_pickup') {
+          const storeGw = availableGateways.find((gw) => gw.provider === 'store_pickup_pay');
+          if (storeGw) {
+            setPaymentMethod('store_pickup_pay');
+            return;
+          }
+        }
         setPaymentMethod(availableGateways[0].provider as PaymentMethod);
       }
     }
-  }, [availableGateways, paymentMethod]);
+  }, [availableGateways, paymentMethod, deliveryType]);
 
   // Base payable amount before payment-method-specific discount or COD charge
   const basePayable =
@@ -244,16 +289,26 @@ export const CheckoutModal: React.FC = () => {
   );
   const codMaxLimit = codGatewayConfig?.maxOrderValue || 30000;
   const isOrderAboveCodLimit = payableAmount > codMaxLimit;
-  const isPartialPrepaidCodActive = paymentMethod === 'cod' && isOrderAboveCodLimit;
+  const isPartialPrepaidCodActive = paymentMethod === 'cod' && (isOrderAboveCodLimit || optInPartialCod || isSegmentDCodBlocked);
+  const isPureCodSelected = paymentMethod === 'cod' && !isPartialPrepaidCodActive && !isSegmentDCodBlocked;
+  const isPayOnCounterSelected =
+    paymentMethod === 'store_pickup_pay' ||
+    (deliveryType === 'store_pickup' && (activeGateway?.provider === 'store_pickup_pay' || paymentMethod === 'store_pickup_pay'));
+  const isJeCashSelected = paymentMethod === 'je_cash';
+
+  // Payment screenshot is ONLY mandatory for online transfers (UPI QR) or Partial COD advance deposits.
+  // Store counter pickup, pure COD, and JE Cash wallet NEVER require a screenshot.
+  const requiresMandatoryScreenshot =
+    !isPureCodSelected && !isPayOnCounterSelected && !isJeCashSelected;
 
   const { partialPrepaidAmount, codBalanceOnDelivery } = useMemo(() => {
-    if (!isOrderAboveCodLimit) {
+    if (!isOrderAboveCodLimit && !optInPartialCod && !isSegmentDCodBlocked) {
       return { partialPrepaidAmount: 0, codBalanceOnDelivery: payableAmount };
     }
     const excessAboveLimit = Math.max(1, payableAmount - codMaxLimit);
     const token20Pct = Math.max(1, Math.round(payableAmount * 0.2));
 
-    if (partialCodSplitMode === 'excess_above_limit') {
+    if (isOrderAboveCodLimit && partialCodSplitMode === 'excess_above_limit' && !isSegmentDCodBlocked) {
       return {
         partialPrepaidAmount: excessAboveLimit,
         codBalanceOnDelivery: payableAmount - excessAboveLimit,
@@ -263,7 +318,7 @@ export const CheckoutModal: React.FC = () => {
       partialPrepaidAmount: token20Pct,
       codBalanceOnDelivery: payableAmount - token20Pct,
     };
-  }, [isOrderAboveCodLimit, payableAmount, codMaxLimit, partialCodSplitMode]);
+  }, [isOrderAboveCodLimit, optInPartialCod, payableAmount, codMaxLimit, partialCodSplitMode]);
 
   // Generate UPI QR code for upi_qr gateway
   useEffect(() => {
@@ -407,7 +462,17 @@ export const CheckoutModal: React.FC = () => {
         }
       }
 
-      const isPartialCodOrder = chosenPaymentMethod === 'cod' && isOrderAboveCodLimit;
+      const isPartialCodOrder = chosenPaymentMethod === 'cod' && (isOrderAboveCodLimit || optInPartialCod || isSegmentDCodBlocked);
+      const isPureCodOrder = chosenPaymentMethod === 'cod' && !isPartialCodOrder && !isSegmentDCodBlocked;
+
+      if (isSegmentDCodBlocked && chosenPaymentMethod === 'cod' && !isPartialCodOrder) {
+        setErrorMessage(
+          '100% Cash on Delivery is currently unavailable for this order. Please select Partial COD (20% advance booking) or Full Prepaid.'
+        );
+        setIsSubmitting(false);
+        return;
+      }
+
       if (isPartialCodOrder && partialPrepaidMethod === 'je_cash') {
         const userBal = currentUser.rewardBalance || currentUser.jeCashBalance || 0;
         if (userBal < partialPrepaidAmount) {
@@ -419,8 +484,16 @@ export const CheckoutModal: React.FC = () => {
         }
       }
 
-      if (chosenPaymentMethod === 'upi_qr' && !paymentScreenshot) {
-        setErrorMessage('Please upload your UPI payment confirmation screenshot before placing the order.');
+      const isPayOnCounterOrder = chosenPaymentMethod === 'store_pickup_pay';
+      const isJeCashOrder = chosenPaymentMethod === 'je_cash';
+      const orderNeedsScreenshot = !isPureCodOrder && !isPayOnCounterOrder && !isJeCashOrder;
+
+      if (orderNeedsScreenshot && !paymentScreenshot) {
+        setErrorMessage(
+          isPartialCodOrder
+            ? 'Payment screenshot is mandatory for Partial Prepaid + Partial COD orders. Please upload your payment screenshot below.'
+            : 'Payment screenshot is mandatory for Online Prepaid orders. Please upload your payment screenshot below.'
+        );
         setIsSubmitting(false);
         return;
       }
@@ -467,6 +540,7 @@ export const CheckoutModal: React.FC = () => {
               utrNumber: upiUtrInput.trim() || undefined,
             }
           : undefined,
+        pickupCounterId: deliveryType === 'store_pickup' ? activeSelectedCounter?.id : undefined,
       });
 
       setPaymentScreenshot(null);
@@ -591,45 +665,120 @@ export const CheckoutModal: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => setDeliveryType('delivery')}
-                  className={`p-3 rounded-xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
+                  onClick={() => {
+                    setDeliveryType('delivery');
+                    if (paymentMethod === 'store_pickup_pay') setPaymentMethod('upi_qr');
+                  }}
+                  className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
                     deliveryType === 'delivery'
                       ? 'border-blue-600 bg-white ring-1 ring-blue-600'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
                 >
-                  <Truck
-                    className={`w-4 h-4 shrink-0 ${
-                      deliveryType === 'delivery' ? 'text-blue-600' : 'text-slate-400'
-                    }`}
-                  />
-                  <span className="text-xs font-bold text-slate-900">Home Delivery</span>
+                  <div className="flex items-center gap-2.5">
+                    <Truck
+                      className={`w-4 h-4 shrink-0 ${
+                        deliveryType === 'delivery' ? 'text-blue-600' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="text-xs font-bold text-slate-900">Home Delivery</span>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
+                    +{formatINR(cartDeliveryFee > 0 ? cartDeliveryFee : settings.deliveryFee || 40)}
+                  </span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setDeliveryType('store_pickup')}
-                  className={`p-3 rounded-xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
+                  onClick={() => {
+                    setDeliveryType('store_pickup');
+                    setPaymentMethod('store_pickup_pay');
+                  }}
+                  className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
                     deliveryType === 'store_pickup'
                       ? 'border-blue-600 bg-white ring-1 ring-blue-600'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
                 >
-                  <Store
-                    className={`w-4 h-4 shrink-0 ${
-                      deliveryType === 'store_pickup' ? 'text-blue-600' : 'text-slate-400'
-                    }`}
-                  />
-                  <span className="text-xs font-bold text-slate-900">Store Pickup</span>
+                  <div className="flex items-center gap-2.5">
+                    <Store
+                      className={`w-4 h-4 shrink-0 ${
+                        deliveryType === 'store_pickup' ? 'text-blue-600' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="text-xs font-bold text-slate-900">Store Pickup</span>
+                  </div>
+                  <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                    FREE
+                  </span>
                 </button>
               </div>
+
+              {deliveryType === 'store_pickup' && activeSelectedCounter && (
+                <div className="p-3.5 rounded-xl bg-emerald-50/90 border border-emerald-200 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-emerald-950 uppercase tracking-wider text-[10px]">
+                      🏪 Store Counter Pickup Details
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px] font-extrabold">
+                      {activeSelectedCounter.counterNumber}
+                    </span>
+                  </div>
+
+                  {customerCounters.length > 1 && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-emerald-900 mb-1">
+                        Select Store Pickup Counter
+                      </label>
+                      <select
+                        value={activeSelectedCounter.id}
+                        onChange={(e) => setSelectedPickupCounterId(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-xs font-bold text-slate-900"
+                      >
+                        {customerCounters.map((ctr) => (
+                          <option key={ctr.id} value={ctr.id}>
+                            {ctr.counterNumber} — {ctr.counterName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="space-y-1 text-[11px] text-slate-700 bg-white p-2.5 rounded-lg border border-emerald-200">
+                    <p>
+                      <strong>Counter Number:</strong>{' '}
+                      <span className="font-mono font-black text-emerald-800">
+                        {activeSelectedCounter.counterNumber} ({activeSelectedCounter.counterName})
+                      </span>
+                    </p>
+                    <p>
+                      <strong>Complete Store Address:</strong>{' '}
+                      {activeSelectedCounter.completeAddress}
+                    </p>
+                    <p>
+                      <strong>Store Contact Info:</strong> {activeSelectedCounter.contactPerson} •{' '}
+                      <span className="font-mono font-bold">
+                        {activeSelectedCounter.contactPhone}
+                      </span>
+                    </p>
+                    <p>
+                      <strong>Estimated Order Pack Time:</strong>{' '}
+                      <span className="font-bold text-indigo-700">
+                        15–20 Mins (Live Pack Timestamp + 8-Digit Pickup Code generated in My Orders)
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              )}
             </section>
 
             {/* Customer Details & Address */}
             <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-              <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                {deliveryType === 'delivery' ? 'Delivery Address' : 'Contact Details'}
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  {deliveryType === 'delivery' ? 'Delivery Address' : 'Contact Details'}
+                </h2>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -910,9 +1059,16 @@ export const CheckoutModal: React.FC = () => {
                                 </span>
                               )}
 
-                              {gwCodExtra > 0 && (
+                              {gwCodExtra > 0 && !isSegmentDCodBlocked && (
                                 <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md whitespace-nowrap">
                                   +{formatINR(gwCodExtra)} COD Fee
+                                </span>
+                              )}
+
+                              {isCodGateway && isSegmentDCodBlocked && (
+                                <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md whitespace-nowrap flex items-center gap-1">
+                                  <Info className="w-2.5 h-2.5 text-amber-600" />
+                                  Partial Advance Available
                                 </span>
                               )}
                             </div>
@@ -1036,71 +1192,12 @@ export const CheckoutModal: React.FC = () => {
                                           </a>
                                         )}
 
-                                        {/* Upload Screenshot Proof */}
-                                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                                          <div className="flex items-center justify-between">
-                                            <span className="font-bold text-slate-800 flex items-center gap-1">
-                                              <Camera className="w-3 h-3 text-slate-600" />
-                                              <span>Upload Payment Screenshot</span>
-                                              <span className="text-rose-600 font-bold">*</span>
-                                            </span>
-                                            {paymentScreenshot && (
-                                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded-full flex items-center gap-0.5">
-                                                <CheckCircle2 className="w-3 h-3" />
-                                                Attached
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          {paymentScreenshot ? (
-                                            <div className="p-2 bg-white rounded-lg border border-emerald-300 flex items-center justify-between gap-2 shadow-2xs">
-                                              <div className="flex items-center gap-2 min-w-0">
-                                                <img
-                                                  src={paymentScreenshot}
-                                                  alt="Proof Preview"
-                                                  className="w-10 h-10 object-cover rounded border border-slate-200 shrink-0"
-                                                />
-                                                <div className="min-w-0">
-                                                  <p className="font-semibold text-slate-900 truncate text-[11px]">
-                                                    {screenshotFileName || 'screenshot.jpg'}
-                                                  </p>
-                                                  <p className="text-[10px] text-emerald-700 font-medium">
-                                                    ✓ Proof ready for verification
-                                                  </p>
-                                                </div>
-                                              </div>
-                                              <button
-                                                type="button"
-                                                onClick={handleRemoveScreenshot}
-                                                className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
-                                                title="Remove screenshot"
-                                              >
-                                                <Trash2 className="w-3.5 h-3.5" />
-                                              </button>
-                                            </div>
-                                          ) : (
-                                            <label className="flex items-center justify-center gap-2 p-2.5 border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-lg bg-white cursor-pointer transition-colors group text-center">
-                                              <input
-                                                type="file"
-                                                accept="image/*"
-                                                onChange={handleScreenshotUpload}
-                                                className="hidden"
-                                              />
-                                              <Upload className="w-4 h-4 text-slate-400 group-hover:text-blue-600" />
-                                              <span className="font-semibold text-slate-700 group-hover:text-blue-600 text-xs">
-                                                {isUploadingScreenshot ? 'Reading...' : 'Tap to Upload Screenshot'}
-                                              </span>
-                                            </label>
-                                          )}
-
-                                          {/* Optional UTR input */}
-                                          <input
-                                            type="text"
-                                            placeholder="UTR / UPI Ref Number (Optional)"
-                                            value={upiUtrInput}
-                                            onChange={(e) => setUpiUtrInput(e.target.value)}
-                                            className="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 mt-1"
-                                          />
+                                        {/* Scan & Pay Note */}
+                                        <div className="pt-2 border-t border-slate-200 text-xs text-blue-900 bg-blue-50/80 p-2.5 rounded-lg flex items-center gap-2">
+                                          <Camera className="w-4 h-4 text-blue-600 shrink-0" />
+                                          <span className="text-[11px] leading-snug">
+                                            Scan &amp; pay via any UPI app, then attach your payment screenshot in the verification box below.
+                                          </span>
                                         </div>
                                       </div>
                                     </div>
@@ -1113,6 +1210,19 @@ export const CheckoutModal: React.FC = () => {
                                       </span>
                                     </div>
                                   </div>
+                                </div>
+                              )}
+
+                              {/* Pay at Store Counter (Store Pickup) */}
+                              {gw.provider === 'store_pickup_pay' && (
+                                <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-xl space-y-2 text-xs">
+                                  <div className="flex items-center gap-2 font-bold text-emerald-950">
+                                    <Store className="w-4 h-4 text-emerald-700 shrink-0" />
+                                    <span>Pay Directly at Physical Store Billing Desk</span>
+                                  </div>
+                                  <p className="text-[11px] text-emerald-800 leading-relaxed">
+                                    Pay <strong>{formatINR(payableAmount)}</strong> in-person at Hazratganj, Gomti Nagar, Alambagh, or Chowk store via Cash, UPI QR, or Card swipe when collecting your items. <strong>Zero advance payment or screenshot needed.</strong>
+                                  </p>
                                 </div>
                               )}
 
@@ -1159,12 +1269,90 @@ export const CheckoutModal: React.FC = () => {
                                     </div>
                                   )}
 
-                                  {isOrderAboveCodLimit && (
-                                    <div className="space-y-3">
-                                      <p className="text-xs text-slate-600">
-                                        Order exceeds COD limit ({formatINR(codMaxLimit)}). Pay partial prepaid now and the upper amount on delivery:
+                                  {/* COD Notice for accounts where 100% COD is restricted */}
+                                  {isSegmentDCodBlocked && (
+                                    <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl space-y-1 text-xs">
+                                      <div className="flex items-center gap-1.5 font-bold text-amber-950">
+                                        <Info className="w-4 h-4 text-amber-700 shrink-0" />
+                                        <span>Doorstep Cash on Delivery Notice</span>
+                                      </div>
+                                      <p className="text-[11px] text-amber-800 leading-relaxed">
+                                        100% Cash on Delivery is currently unavailable for this order. You can easily complete this booking via <strong>Partial COD (20% Advance Booking Deposit)</strong> or <strong>Online Prepaid</strong>.
                                       </p>
+                                    </div>
+                                  )}
 
+                                  {/* COD Mode Selector: 100% Pure COD vs Partial Prepaid + Partial COD */}
+                                  {!isOrderAboveCodLimit && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                      <button
+                                        type="button"
+                                        disabled={isSegmentDCodBlocked}
+                                        onClick={(e) => {
+                                          e.preventDefault();
+                                          if (!isSegmentDCodBlocked) {
+                                            setOptInPartialCod(false);
+                                          }
+                                        }}
+                                        className={`p-2.5 rounded-lg border text-left transition ${
+                                          isSegmentDCodBlocked
+                                            ? "opacity-50 cursor-not-allowed bg-slate-100 border-slate-200"
+                                            : !optInPartialCod
+                                            ? "border-emerald-600 bg-emerald-50/60 ring-1 ring-emerald-600 cursor-pointer"
+                                            : "border-slate-200 bg-slate-50 hover:bg-white cursor-pointer"
+                                        }`}
+                                      >
+                                        <div className="text-xs font-bold text-slate-900 flex items-center justify-between">
+                                          <span>100% Cash on Delivery</span>
+                                          {isSegmentDCodBlocked ? (
+                                            <span className="text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded font-bold border border-slate-300">
+                                              Unavailable
+                                            </span>
+                                          ) : !optInPartialCod ? (
+                                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                          ) : null}
+                                        </div>
+                                        <div className="text-[11px] text-slate-600 mt-0.5">
+                                          {isSegmentDCodBlocked
+                                            ? "Unavailable for this order. Please select Partial COD or Prepaid."
+                                            : `Rider collects ${formatINR(payableAmount)} at doorstep (No advance payment verification needed)`}
+                                        </div>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.preventDefault();
+                                          setOptInPartialCod(true);
+                                        }}
+                                        className={`p-2.5 rounded-lg border text-left cursor-pointer transition ${
+                                          optInPartialCod || isSegmentDCodBlocked
+                                            ? "border-blue-600 bg-blue-50/60 ring-1 ring-blue-600"
+                                            : "border-slate-200 bg-slate-50 hover:bg-white"
+                                        }`}
+                                      >
+                                        <div className="text-xs font-bold text-slate-900 flex items-center justify-between">
+                                          <span>Partial Prepaid + Partial COD</span>
+                                          {(optInPartialCod || isSegmentDCodBlocked) && (
+                                            <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+                                          )}
+                                        </div>
+                                        <div className="text-[11px] text-slate-600 mt-0.5">
+                                          Pay 20% ({formatINR(Math.max(1, Math.round(payableAmount * 0.2)))}) now + balance on delivery (Requires screenshot verification)
+                                        </div>
+                                      </button>
+                                    </div>
+                                  )}
+
+                                  {isPartialPrepaidCodActive && (
+                                    <div className="space-y-3">
+                                      {isOrderAboveCodLimit && (
+                                        <p className="text-xs text-slate-600">
+                                          Order exceeds COD limit ({formatINR(codMaxLimit)}). Pay partial prepaid now and the balance on delivery:
+                                        </p>
+                                      )}
+
+                                  {isOrderAboveCodLimit && (
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <button
                                       type="button"
@@ -1206,6 +1394,7 @@ export const CheckoutModal: React.FC = () => {
                                       </div>
                                     </button>
                                   </div>
+                                  )}
 
                                   <div className="space-y-2">
                                     <span className="text-[11px] font-medium text-slate-600 block">
@@ -1248,7 +1437,7 @@ export const CheckoutModal: React.FC = () => {
                                             Pay Now: {formatINR(partialPrepaidAmount)}
                                           </div>
                                           <div>
-                                            Pay on Delivery: {formatINR(codBalanceOnDelivery)}
+                                            Rider Collects on Delivery: {formatINR(codBalanceOnDelivery)}
                                           </div>
                                         </div>
                                       </div>
@@ -1332,12 +1521,18 @@ export const CheckoutModal: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex justify-between text-slate-600">
-                  <span>Delivery</span>
+                <div className="flex justify-between text-slate-700 font-medium">
+                  <span>
+                    {deliveryType === 'store_pickup'
+                      ? 'Store Counter Pickup'
+                      : 'Home Delivery Charge'}
+                  </span>
                   <span className="font-mono">
-                    {deliveryType === 'store_pickup' || cartDeliveryFee === 0
-                      ? 'FREE'
-                      : formatINR(cartDeliveryFee)}
+                    {deliveryType === 'store_pickup' ? (
+                      <span className="text-emerald-700 font-bold">FREE</span>
+                    ) : (
+                      `+${formatINR(cartDeliveryFee > 0 ? cartDeliveryFee : settings.deliveryFee || 40)}`
+                    )}
                   </span>
                 </div>
 
@@ -1383,25 +1578,114 @@ export const CheckoutModal: React.FC = () => {
                   </div>
                 )}
 
-                {paymentMethod === 'upi_qr' && paymentScreenshot && (
-                  <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <img
-                        src={paymentScreenshot}
-                        alt="Payment Proof"
-                        className="w-8 h-8 object-cover rounded border border-emerald-300 shrink-0"
-                      />
-                      <span className="font-semibold text-emerald-900 truncate">
-                        ✓ Payment screenshot attached
+                {/* Mandatory Payment Screenshot Upload Card for Full Prepaid & Partial Prepaid Orders (STRICTLY ONE SINGLE PLACE) */}
+                {requiresMandatoryScreenshot ? (
+                  <div className="p-3.5 bg-gradient-to-b from-amber-50/90 to-amber-50/40 border border-amber-300 rounded-xl space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-extrabold text-amber-950">
+                        <Camera className="w-4 h-4 text-amber-700 shrink-0" />
+                        <span>Payment Verification Screenshot</span>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                          paymentScreenshot
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                        }`}
+                      >
+                        {paymentScreenshot ? '✓ Attached' : 'Single Proof Required'}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleRemoveScreenshot}
-                      className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 shrink-0 cursor-pointer"
-                    >
-                      Change
-                    </button>
+
+                    <p className="text-[11px] text-amber-900 leading-snug">
+                      {isPartialPrepaidCodActive
+                        ? `Upload bank/UPI screenshot for Partial Prepaid deposit of ${formatINR(partialPrepaidAmount)}. Balance ${formatINR(codBalanceOnDelivery)} payable on delivery.`
+                        : `Upload bank/UPI screenshot for Full Prepaid payment of ${formatINR(payableAmount)}.`}
+                    </p>
+
+                    {paymentScreenshot ? (
+                      <div className="p-2.5 bg-white border border-emerald-400 rounded-xl flex items-center justify-between gap-2 shadow-2xs">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={paymentScreenshot}
+                            alt="Payment Proof"
+                            className="w-11 h-11 object-cover rounded-lg border border-emerald-300 shrink-0 shadow-2xs"
+                          />
+                          <div className="min-w-0">
+                            <span className="font-bold text-emerald-950 block truncate text-xs">
+                              {screenshotFileName || 'payment-proof.jpg'}
+                            </span>
+                            <span className="text-[10px] text-emerald-700 block">
+                              ✓ Verified proof ready for Admin/Store dispatch
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleRemoveScreenshot}
+                          className="text-[11px] font-bold text-rose-600 hover:text-rose-700 shrink-0 cursor-pointer px-2.5 py-1 rounded-md hover:bg-rose-50 border border-rose-200"
+                        >
+                          Change
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => screenshotInputRef.current?.click()}
+                        className="w-full py-3 px-3 border-2 border-dashed border-amber-400 hover:border-blue-600 bg-white rounded-xl flex items-center justify-center gap-2 font-bold text-slate-800 hover:text-blue-600 transition cursor-pointer shadow-2xs group"
+                      >
+                        <Upload className="w-4 h-4 text-amber-600 group-hover:text-blue-600" />
+                        <span>
+                          {isUploadingScreenshot
+                            ? 'Attaching Screenshot...'
+                            : 'Tap here to Select Payment Screenshot'}
+                        </span>
+                      </button>
+                    )}
+
+                    <input
+                      type="text"
+                      placeholder="UTR / UPI Ref Number (Optional)"
+                      value={upiUtrInput}
+                      onChange={(e) => setUpiUtrInput(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono placeholder:font-sans focus:outline-none focus:ring-1 focus:ring-blue-600"
+                    />
+                  </div>
+                ) : isPayOnCounterSelected ? (
+                  <div className="p-3 bg-blue-50/90 border border-blue-200 rounded-xl flex items-start gap-2.5 text-xs">
+                    <Store className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-extrabold text-blue-950 block">
+                        Pay at Store Counter — In-Person Settlement
+                      </span>
+                      <span className="text-[11px] text-blue-800 leading-snug block mt-0.5">
+                        Pay <strong>{formatINR(payableAmount)}</strong> directly at the physical store billing counter via Cash, UPI, or Card upon picking up your order. No advance payment screenshot required.
+                      </span>
+                    </div>
+                  </div>
+                ) : isJeCashSelected ? (
+                  <div className="p-3 bg-indigo-50/90 border border-indigo-200 rounded-xl flex items-start gap-2.5 text-xs">
+                    <Wallet className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-extrabold text-indigo-950 block">
+                        Paid via JE Cash Store Wallet
+                      </span>
+                      <span className="text-[11px] text-indigo-800 leading-snug block mt-0.5">
+                        Amount of <strong>{formatINR(payableAmount)}</strong> debited directly from your store balance. No payment screenshot required.
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-xs">
+                    <Banknote className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-extrabold text-emerald-950 block">
+                        100% Cash on Delivery — Rider Collects at Doorstep
+                      </span>
+                      <span className="text-[11px] text-emerald-800 leading-snug block mt-0.5">
+                        Pay <strong>{formatINR(payableAmount)}</strong> directly to the delivery rider upon receiving your order. No advance payment confirmation or screenshot required.
+                      </span>
+                    </div>
                   </div>
                 )}
 
@@ -1413,55 +1697,71 @@ export const CheckoutModal: React.FC = () => {
                     className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer shrink-0"
                   />
                   <span className="text-xs text-slate-700">
-                    After processing payment, inform Hub for faster dispatch
+                    After placing order, inform Hub for faster dispatch
                   </span>
                 </label>
+
+                {isSurgeThrottleActive && (
+                  <div className="my-2">
+                    <StorefrontSurgeBanner compact />
+                  </div>
+                )}
 
                 {(() => {
                   const isJeCash = paymentMethod === 'je_cash';
                   const userBal = currentUser.rewardBalance || currentUser.jeCashBalance || 0;
                   const hasSufficientJeCash = userBal >= payableAmount;
-                  const needsScreenshot = paymentMethod === 'upi_qr' && !paymentScreenshot;
+                  const needsScreenshot = requiresMandatoryScreenshot && !paymentScreenshot;
 
                   return (
                     <button
                       type="button"
-                      disabled={isSubmitting || (isJeCash && !hasSufficientJeCash)}
+                      disabled={isSubmitting || isSurgeThrottleActive || (isJeCash && !hasSufficientJeCash)}
                       onClick={() => {
+                        if (isSurgeThrottleActive) return;
                         if (needsScreenshot) {
-                          screenshotInputRef.current?.click();
+                          setErrorMessage(
+                            isPartialPrepaidCodActive
+                              ? `Please tap the box above to upload your Partial Prepaid screenshot (${formatINR(partialPrepaidAmount)}) before placing the order.`
+                              : `Please tap the box above to upload your payment screenshot before placing the order.`
+                          );
+                          screenshotInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                           return;
                         }
                         handleOrderSubmission(informHubAfterPayment);
                       }}
                       className={`w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl font-bold text-xs sm:text-sm shadow-sm transition-all cursor-pointer ${
-                        isJeCash && !hasSufficientJeCash
+                        isSurgeThrottleActive
+                          ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed opacity-90'
+                          : isJeCash && !hasSufficientJeCash
                           ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                          : paymentMethod === 'upi_qr' && paymentScreenshot
+                          : paymentScreenshot
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                           : 'bg-blue-600 hover:bg-blue-700 text-white'
                       }`}
                     >
-                      {needsScreenshot ? (
-                        <Upload className="w-4 h-4 shrink-0" />
+                      {isSurgeThrottleActive ? (
+                        <span>
+                          Ordering Paused ({Math.floor(surgeRemainingSeconds / 60)}m {surgeRemainingSeconds % 60}s)
+                        </span>
                       ) : (
-                        <Check className="w-4 h-4 shrink-0" />
+                        <>
+                          <Check className="w-4 h-4 shrink-0" />
+                          <span>
+                            {isSubmitting
+                              ? 'Processing...'
+                              : isJeCash && !hasSufficientJeCash
+                              ? 'Insufficient JE Cash'
+                              : isPayOnCounterSelected
+                              ? `Place Store Pickup Order (Pay ${formatINR(payableAmount)} at Counter)`
+                              : isPureCodSelected
+                              ? `Place Cash on Delivery Order (${formatINR(payableAmount)})`
+                              : isPartialPrepaidCodActive
+                              ? `Confirm Partial Prepaid (${formatINR(partialPrepaidAmount)}) + COD (${formatINR(codBalanceOnDelivery)})`
+                              : `Confirm & Place Order (${formatINR(payableAmount)})`}
+                          </span>
+                        </>
                       )}
-                      <span>
-                        {isSubmitting
-                          ? 'Processing...'
-                          : isJeCash
-                          ? hasSufficientJeCash
-                            ? `Pay ${formatINR(payableAmount)} with JE Cash`
-                            : 'Insufficient JE Cash'
-                          : paymentMethod === 'upi_qr'
-                          ? paymentScreenshot
-                            ? `Confirm Payment & Place Order (${formatINR(payableAmount)})`
-                            : `Upload Screenshot & Confirm (${formatINR(payableAmount)})`
-                          : isPartialPrepaidCodActive
-                          ? `Pay ${formatINR(partialPrepaidAmount)} Now + ${formatINR(codBalanceOnDelivery)} on Delivery`
-                          : `Place Order (${formatINR(payableAmount)})`}
-                      </span>
                     </button>
                   );
                 })()}

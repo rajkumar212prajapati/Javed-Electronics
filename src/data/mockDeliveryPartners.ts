@@ -9,6 +9,8 @@ export interface InHouseRider {
   vehicleNo: string;
   outletId: string;
   outletName: string;
+  state?: string;
+  district?: string;
   status: 'available' | 'on_delivery' | 'off_duty';
   isOnline: boolean;
   activeDeliveriesCount: number;

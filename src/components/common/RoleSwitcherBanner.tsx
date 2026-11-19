@@ -1,10 +1,10 @@
 import React from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Role } from '../../types';
-import { ShieldCheck, Store, Bike, User, ArrowRightLeft, Scan } from 'lucide-react';
+import { ShieldCheck, Store, Bike, User, ArrowRightLeft, Scan, Boxes, Flame } from 'lucide-react';
 
 export const RoleSwitcherBanner: React.FC = () => {
-  const { currentRole, setCurrentRole, isAuthenticated, currentUser, setActiveModal } = useStore();
+  const { currentRole, setCurrentRole, isAuthenticated, currentUser, setActiveModal, activeOutlet } = useStore();
 
   // Strictly show multi-role preview switcher only for Super Admin accounts.
   // Store Managers and Riders only see their own dedicated portals.
@@ -43,6 +43,38 @@ export const RoleSwitcherBanner: React.FC = () => {
       icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
       desc: 'Financials, Margins, Valuation, Settings',
       badgeColor: 'bg-indigo-600 text-white shadow-xs ring-1 ring-white/30',
+    },
+    {
+      role: 'marketing_manager',
+      label: 'StudioOS',
+      shortLabel: 'StudioOS',
+      icon: <Flame className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'StudioOS: MahaSale, Campaigns, SEO, Branding, Bulk Discounts, Coupons & Customer Executive Chat',
+      badgeColor: 'bg-rose-600 text-white shadow-xs',
+    },
+    {
+      role: 'category_manager',
+      label: 'Catalogue Manager',
+      shortLabel: 'Catalogue',
+      icon: <Boxes className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'Create & Edit Products, Approve/Reject Store Submissions (No Inventory Adjust)',
+      badgeColor: 'bg-purple-600 text-white shadow-xs',
+    },
+    {
+      role: 'mother_hub_admin',
+      label: 'HubOS Admin',
+      shortLabel: 'HubOS',
+      icon: <Boxes className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'Central HubOS Logistics, FBA Inbound & Auto GRN, Pallet Racks & Dispatch',
+      badgeColor: 'bg-amber-600 text-white shadow-xs',
+    },
+    {
+      role: 'b2b_dealer_admin',
+      label: 'B2B Dealer Admin',
+      shortLabel: 'B2B Dealer',
+      icon: <Boxes className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'Direct Brand Procurement, Purchase Orders & Settlements',
+      badgeColor: 'bg-violet-600 text-white shadow-xs',
     },
     {
       role: 'delivery_staff',
@@ -91,14 +123,27 @@ export const RoleSwitcherBanner: React.FC = () => {
 
           {/* Quick POS Terminal Launch */}
           {(currentRole === 'super_admin' || currentRole === 'store_manager') && (
-            <button
-              onClick={() => setActiveModal('pos_terminal')}
-              className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all cursor-pointer min-h-[32px] ml-1 shadow-xs"
-              title="Open Store POS Counter Terminal"
-            >
-              <Scan className="w-3.5 h-3.5" />
-              <span>POS Terminal</span>
-            </button>
+            <>
+              <button
+                onClick={() => setActiveModal('pos_terminal')}
+                className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all cursor-pointer min-h-[32px] ml-1 shadow-xs"
+                title="Open Store POS Counter Terminal"
+              >
+                <Scan className="w-3.5 h-3.5" />
+                <span>POS Terminal</span>
+              </button>
+
+              {(currentRole === 'super_admin' || activeOutlet?.ownershipModel === 'COCO') && (
+                <button
+                  onClick={() => setActiveModal('wms_station')}
+                  className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-bold bg-teal-600 hover:bg-teal-500 text-white transition-all cursor-pointer min-h-[32px] ml-1 shadow-xs"
+                  title="Open FullfilmentOS"
+                >
+                  <Boxes className="w-3.5 h-3.5" />
+                  <span>FullfilmentOS</span>
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

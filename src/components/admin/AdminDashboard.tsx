@@ -1,7 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
-import { Order, OrderStatus, Product, ProductCategory, StockMovement } from '../../types';
+import { cleanCustomerName } from '../../utils/cleaners';
+import { normalizeEanNumbers, getProductEans } from '../../utils/ean';
+import { Order, OrderStatus, Product, ProductCategory, StockMovement, CustomerSegment, CUSTOMER_SEGMENT_CONFIGS } from '../../types';
 import {
   BarChart3,
   Package,
@@ -51,13 +53,23 @@ import {
   Gift,
   Flame,
   Bot,
+  ShieldAlert,
+  Ban,
+  ChevronDown,
+  Users,
+  Headphones,
+  Calculator,
 } from 'lucide-react';
+import { CostManageEngine } from './CostManageEngine';
+import { MarketingStaffManager } from './MarketingStaffManager';
+import { StudioLiveChatManager } from './StudioLiveChatManager';
 import { SeoMarketingHub } from './SeoMarketingHub';
 import { ReferralAndCouponManager } from './ReferralAndCouponManager';
 import { PromotionalPagesManager } from './PromotionalPagesManager';
 import { ChatbotAiTrainingManager } from './ChatbotAiTrainingManager';
 import { AdminAuthenticatorQrModal } from './AdminAuthenticatorQrModal';
 import { AIProductAssistantModal } from './AIProductAssistantModal';
+import { EanNumbersInputSection } from './EanNumbersInputSection';
 import { ProductApprovalsQueueModal } from './ProductApprovalsQueueModal';
 import { MultiSellerPriceModal } from './MultiSellerPriceModal';
 import { UserAccount } from '../../types';
@@ -68,6 +80,7 @@ import { CategoryMasterManager } from './CategoryMasterManager';
 import { PayoutsLedgerManager } from './PayoutsLedgerManager';
 import { BarcodeCatalogManager } from './BarcodeCatalogManager';
 import { StockTransfersManager } from './StockTransfersManager';
+import { MotherHubSupplyChainManager } from './MotherHubSupplyChainManager';
 import { FranchiseAgreementsManager } from './FranchiseAgreementsManager';
 import { AdminBrandingManager } from './AdminBrandingManager';
 import { StoreStaffAuthManager } from './StoreStaffAuthManager';
@@ -88,6 +101,14 @@ import { VolumetricWeightCalculatorModal } from '../common/VolumetricWeightCalcu
 import { DeliveryRadiusMap } from '../common/DeliveryRadiusMap';
 import { ReturnRefundManager } from './ReturnRefundManager';
 import { MahaSaleCampaignManager } from './MahaSaleCampaignManager';
+import { OrderDetailFullScreenModal } from './OrderDetailFullScreenModal';
+import { ProductEditFullScreenModal } from './ProductEditFullScreenModal';
+import { JeAssuredRequestFullScreenModal } from './JeAssuredRequestFullScreenModal';
+import { AdminOrderAutomationModal } from './AdminOrderAutomationModal';
+import { ExpressShipmentAwbModal } from './ExpressShipmentAwbModal';
+import { WmsStation } from '../wms/WmsStation';
+import { Eye, Boxes } from 'lucide-react';
+import { ORDER_STATUS_PROGRESSION_RANK, ExpressCarrierName, PickupCounter, PickupCounterType } from '../../types';
 
 export const AdminDashboard: React.FC = () => {
   const {
@@ -103,7 +124,10 @@ export const AdminDashboard: React.FC = () => {
     currentRole,
     accounts,
     outlets,
+    motherHubs,
     activeOutlet,
+    activeOutletId,
+    setActiveOutletId,
     businessCategories,
     stockTransfers,
     barcodeRecords,
@@ -115,6 +139,8 @@ export const AdminDashboard: React.FC = () => {
     adjustStock,
     addProduct,
     updateProduct,
+    approveProduct,
+    rejectProduct,
     addCampaign,
     toggleCampaignStatus,
     addCoupon,
@@ -129,15 +155,46 @@ export const AdminDashboard: React.FC = () => {
     approveUpiPayment,
     rejectUpiPayment,
     updateUpiSettings,
-    updatePaymentChargeSettings,
     completeDelivery,
+    // WMS & Order Automation Engine
+    pendingOrderConfirmation,
+    setPendingOrderConfirmation,
+    confirmOrderPayment,
+    confirmOrderAcceptance,
+    pendingExpressShipmentOrder,
+    setPendingExpressShipmentOrder,
+    createExpressShipmentAndAWB,
+    onDutyPackers,
+    onDutyRiders,
+    pendingPackCount,
+    isSurgeThrottleActive,
+    surgeRemainingSeconds,
+    triggerManualSurgePause,
+    resumeSurgeOrders,
+    getCustomerSegment,
+    updateCustomerSegment,
+    pickupCounters,
+    createPickupCounter,
+    updatePickupCounter,
+    deletePickupCounter,
+    verifyCounterPickupCode8Digit,
+    completeCustomerCounterPickup,
+    dispatchOrderToRiderAtCounter,
+    pendingDispatchOrder,
+    setPendingDispatchOrder,
+    approveDeliveryWithoutOtp,
+    rejectDeliveryWithoutOtp,
+    wmsBins,
+    wmsWarehouses,
+    deleteOutlet,
+    toggleOutletStatus,
+    closeAllStoreOrdersAndPayments,
   } = useStore();
 
-  // COD Extra Charge & Prepaid Discount Quick Edit State
-  const [quickCodCharge, setQuickCodCharge] = useState<number>(settings.codExtraChargeValue ?? 49);
-  const [quickPrepaidDiscount, setQuickPrepaidDiscount] = useState<number>(
-    settings.prepaidDiscountValue ?? 2
-  );
+  const [storeGovernanceFeedback, setStoreGovernanceFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   // Payment Screenshot Verification Modal state in Store/Admin
   const [reviewingPaymentOrder, setReviewingPaymentOrder] = useState<Order | null>(null);
@@ -156,9 +213,31 @@ export const AdminDashboard: React.FC = () => {
     message: string;
   } | null>(null);
 
-  const pendingRiderDeposits = useMemo(() => {
-    return riderRemittances.filter((r) => r.status === 'pending_approval');
-  }, [riderRemittances]);
+  // Store & Admin Counter Pickup 8-Digit Verification & Counter Management State
+  const [counterCode8Input, setCounterCode8Input] = useState('');
+  const [verifiedCounterLookup, setVerifiedCounterLookup] = useState<{
+    found: boolean;
+    mode?: 'customer_pickup' | 'rider_pickup';
+    order?: Order;
+    message: string;
+  } | null>(null);
+  const [counterPaymentMode, setCounterPaymentMode] = useState<string>('Cash at Counter');
+  const [counterPaymentConfirmedCheck, setCounterPaymentConfirmedCheck] = useState<boolean>(true);
+  const [counterFeedback, setCounterFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [editingCounter, setEditingCounter] = useState<PickupCounter | null>(null);
+  const [newCounterNumber, setNewCounterNumber] = useState<string>('Counter #4');
+  const [newCounterName, setNewCounterName] = useState<string>('Fast-Track Pickup Counter');
+  const [newCounterType, setNewCounterType] = useState<PickupCounterType>('both');
+  const [newCounterAddress, setNewCounterAddress] = useState<string>(
+    'Shop 09, Ground Floor, Sai Dham Building, Near Achole Talav, Nalasopara East, Palghar - 401209'
+  );
+  const [newCounterContactPerson, setNewCounterContactPerson] = useState<string>(
+    'Imran Siddiqui (Store Counter Head)'
+  );
+  const [newCounterContactPhone, setNewCounterContactPhone] = useState<string>('+91 98390 11223');
 
   const handleApproveRiderDepositByCode = (e: React.FormEvent, codeOverride?: string) => {
     e.preventDefault();
@@ -187,6 +266,50 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const isSuperAdmin = currentRole === 'super_admin';
+  const isCatalogueManager = currentRole === 'category_manager' || currentRole === 'catalogue_manager';
+  const isMotherHubRole = currentRole === 'mother_hub_admin' || currentRole === 'mother_hub_user';
+  const isB2bDealerRole = currentRole === 'b2b_dealer_admin' || currentRole === 'b2b_dealer_user';
+  const isMarketingManager = currentRole === 'marketing_manager';
+  const isMarketingStaff = currentRole === 'marketing_staff';
+  const isMarketingPortal = isMarketingManager || isMarketingStaff;
+  const activeMarketingAccount = useMemo(
+    () => accounts.find((a) => a.id === currentUser.id || a.email === currentUser.email),
+    [accounts, currentUser.id, currentUser.email]
+  );
+  const marketingPerms = useMemo(() => {
+    if (isMarketingManager || currentUser.role === 'super_admin') {
+      return {
+        mahaSaleSlotsAndDeals: true,
+        saleAndFestiveCampaigns: true,
+        promotionSaleAndJeAssured: true,
+        homepageBuilder: true,
+        seoAndMarketing: true,
+        brandingAndTheme: true,
+        cashbackAndCoupons: true,
+        bulkDiscounts: true,
+        chatbotAndExecutiveChat: true,
+      };
+    }
+    return {
+      mahaSaleSlotsAndDeals: Boolean(activeMarketingAccount?.marketingPermissions?.mahaSaleSlotsAndDeals),
+      saleAndFestiveCampaigns: Boolean(activeMarketingAccount?.marketingPermissions?.saleAndFestiveCampaigns),
+      promotionSaleAndJeAssured: Boolean(activeMarketingAccount?.marketingPermissions?.promotionSaleAndJeAssured),
+      homepageBuilder: Boolean(activeMarketingAccount?.marketingPermissions?.homepageBuilder),
+      seoAndMarketing: Boolean(activeMarketingAccount?.marketingPermissions?.seoAndMarketing),
+      brandingAndTheme: Boolean(activeMarketingAccount?.marketingPermissions?.brandingAndTheme),
+      cashbackAndCoupons: Boolean(activeMarketingAccount?.marketingPermissions?.cashbackAndCoupons),
+      bulkDiscounts: Boolean(activeMarketingAccount?.marketingPermissions?.bulkDiscounts),
+      chatbotAndExecutiveChat: Boolean(
+        activeMarketingAccount?.marketingPermissions?.chatbotAndExecutiveChat
+      ),
+    };
+  }, [isMarketingManager, currentUser.role, activeMarketingAccount]);
+  const isCatalogueOrAdmin = isSuperAdmin || isCatalogueManager;
+  const canAdjustInventory = !isCatalogueOrAdmin;
+  const myMotherHub = useMemo(() => {
+    const acc = accounts.find((a) => a.id === currentUser.id || a.email === currentUser.email);
+    return motherHubs.find((h) => h.id === acc?.motherHubId) || motherHubs[0];
+  }, [accounts, motherHubs, currentUser.id, currentUser.email]);
 
   // Google Authenticator QR Registration Modal State
   const [showAuthenticatorQrModal, setShowAuthenticatorQrModal] = useState(false);
@@ -216,11 +339,21 @@ export const AdminDashboard: React.FC = () => {
     return products.filter((p) => p.approvalStatus === 'pending').length;
   }, [products]);
 
-  // Store-level outlet resolution for Store Manager (strictly bound to their own store)
-  const myStoreId = isSuperAdmin
-    ? activeOutlet?.id || 'out_hazratganj'
-    : currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
+  // Store-level outlet resolution & Governance: ONLY Super Admin in Admin Portal can manage store lifecycle & switch stores
+  const isAdminPortalOnly = isSuperAdmin && currentUser.role === 'super_admin';
+  const canAdminSwitchStore = isAdminPortalOnly;
+  const myStoreId =
+    currentUser.role === 'super_admin'
+      ? activeOutlet?.id || outlets[0]?.id || 'out_hazratganj'
+      : currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
   const myStoreOutlet = outlets.find((o) => o.id === myStoreId) || activeOutlet || outlets[0];
+  const isCocoStore = myStoreOutlet?.ownershipModel === 'COCO';
+
+  const pendingRiderDeposits = useMemo(() => {
+    return riderRemittances.filter(
+      (r) => r.status === 'pending_approval' && r.outletId === myStoreId
+    );
+  }, [riderRemittances, myStoreId]);
 
   // Navigation tab
   const [activeTab, setActiveTab] = useState<
@@ -251,6 +384,7 @@ export const AdminDashboard: React.FC = () => {
     | 'coupons_referrals'
     | 'promotional_pages'
     | 'chatbot_ai'
+    | 'studio_live_chat'
     | 'delivery'
     | 'payment_gateways'
     | 'campaigns'
@@ -259,16 +393,71 @@ export const AdminDashboard: React.FC = () => {
     | 'store_logins'
     | 'branding'
     | 'settings'
+    | 'wms_coco'
+    | 'counter_management'
+    | 'supply_chain'
+    | 'marketing_staff'
+    | 'cost_manage_engine'
   >('overview');
 
   // Unified Admin & Store Search Bar + Tab Menu Group Filter
   const [dashboardSearch, setDashboardSearch] = useState('');
   const [menuGroupFilter, setMenuGroupFilter] = useState<
-    'all' | 'operations' | 'catalog' | 'logistics' | 'finance' | 'settings'
+    'all' | 'operations' | 'catalog' | 'logistics' | 'finance' | 'settings' | 'growth' | 'storefront_studio' | 'cashback_team'
   >('operations');
 
-  // Ensure Store Manager is never stranded on a Super Admin tab
+  // Ensure Store Manager, Mother Hub, B2B Dealer, or Catalogue Manager is routed to their permitted tabs
   useEffect(() => {
+    if (isCatalogueManager) {
+      const catalogueAllowedTabs = [
+        'products',
+        'cost_manage_engine',
+        'ai_assistant',
+        'approvals_queue',
+        'categories_master',
+        'categories_mgmt',
+        'volumetric_calc',
+      ];
+      if (!catalogueAllowedTabs.includes(activeTab)) {
+        setMenuGroupFilter('catalog');
+        setActiveTab('products');
+      }
+      return;
+    }
+
+    if (isMotherHubRole || isB2bDealerRole) {
+      if (activeTab !== 'supply_chain') {
+        setActiveTab('supply_chain');
+      }
+      if (menuGroupFilter !== 'logistics') {
+        setMenuGroupFilter('logistics');
+      }
+      return;
+    }
+
+    if (isMarketingPortal) {
+      const allowedMarketingTabs: string[] = [];
+      if (marketingPerms.mahaSaleSlotsAndDeals) allowedMarketingTabs.push('maha_sale_campaigns');
+      if (marketingPerms.saleAndFestiveCampaigns) allowedMarketingTabs.push('campaigns');
+      if (marketingPerms.promotionSaleAndJeAssured) allowedMarketingTabs.push('promotional_pages');
+      if (marketingPerms.homepageBuilder) allowedMarketingTabs.push('homepage_builder');
+      if (marketingPerms.seoAndMarketing) allowedMarketingTabs.push('seo_marketing');
+      if (marketingPerms.brandingAndTheme) allowedMarketingTabs.push('branding');
+      if (marketingPerms.cashbackAndCoupons) allowedMarketingTabs.push('coupons_referrals');
+      if (marketingPerms.bulkDiscounts) allowedMarketingTabs.push('bulk_discounts');
+      if (marketingPerms.chatbotAndExecutiveChat) {
+        allowedMarketingTabs.push('studio_live_chat', 'chatbot_ai');
+      }
+      if (isMarketingManager || currentUser.role === 'super_admin') {
+        allowedMarketingTabs.push('marketing_staff');
+      }
+      allowedMarketingTabs.push('cost_manage_engine');
+      if (allowedMarketingTabs.length > 0 && !allowedMarketingTabs.includes(activeTab)) {
+        setActiveTab(allowedMarketingTabs[0] as any);
+      }
+      return;
+    }
+
     if (!isSuperAdmin) {
       const storeAllowedTabs = [
         'overview',
@@ -276,6 +465,8 @@ export const AdminDashboard: React.FC = () => {
         'orders',
         'returns_refunds',
         'products',
+        'cost_manage_engine',
+        'categories_master',
         'maha_sale_campaigns',
         'promotional_pages',
         'ai_assistant',
@@ -283,8 +474,10 @@ export const AdminDashboard: React.FC = () => {
         'volumetric_calc',
         'inventory',
         'stock_transfers',
-        'barcodes',
+        'supply_chain',
         'delivery',
+        'wms_coco',
+        'counter_management',
         'seo_marketing',
         'my_store',
         'authenticator_qr',
@@ -293,16 +486,28 @@ export const AdminDashboard: React.FC = () => {
         setActiveTab('overview');
       }
     }
-  }, [isSuperAdmin, activeTab]);
+  }, [isSuperAdmin, isCatalogueManager, isMotherHubRole, isB2bDealerRole, isMarketingPortal, isMarketingManager, currentUser.role, marketingPerms, activeTab, menuGroupFilter]);
 
   // Orders tab filters
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [customerSegmentFilter, setCustomerSegmentFilter] = useState<'all' | CustomerSegment>('all');
   const [cancellingOrder, setCancellingOrder] = useState<Order | null>(null);
 
   // Dispatch & COD Collection modal states
   const [dispatchingOrder, setDispatchingOrder] = useState<Order | null>(null);
+
+  // When order is packed in WMS, Admin and Store immediately & automatically get dispatch popup
+  useEffect(() => {
+    if (pendingDispatchOrder) {
+      setDispatchingOrder(pendingDispatchOrder);
+      setPendingDispatchOrder(null);
+    }
+  }, [pendingDispatchOrder, setPendingDispatchOrder]);
   const [collectingCodOrder, setCollectingCodOrder] = useState<Order | null>(null);
+  const [viewingOrderDetail, setViewingOrderDetail] = useState<Order | null>(null);
+  const [editingProductFullScreen, setEditingProductFullScreen] = useState<Product | null>(null);
+  const [jeAssuredModalProduct, setJeAssuredModalProduct] = useState<Product | null>(null);
 
   // Stock adjustment modal state
   const [adjustingProduct, setAdjustingProduct] = useState<Product | null>(null);
@@ -323,6 +528,8 @@ export const AdminDashboard: React.FC = () => {
   const [newProdStock, setNewProdStock] = useState(10);
   const [newProdImage, setNewProdImage] = useState('');
   const [newProdDesc, setNewProdDesc] = useState('');
+  const [newProdEans, setNewProdEans] = useState<string[]>(['']);
+  const [newProdEanError, setNewProdEanError] = useState<string | null>(null);
   const [showQuickAddCat, setShowQuickAddCat] = useState(false);
   const [quickNewCatName, setQuickNewCatName] = useState('');
 
@@ -345,19 +552,75 @@ export const AdminDashboard: React.FC = () => {
   const [assuredBadgeColorEdit, setAssuredBadgeColorEdit] = useState(settings.assuredBadgeColor || 'linear-gradient(90deg, #c2185b 0%, #e53935 100%)');
   const [settingsSavedMsg, setSettingsSavedMsg] = useState(false);
 
-  // Store-scoped Orders, Inventory Products, Stock Movements, Stock Transfers & Barcodes
+  // WMS & Order Automation Engine Settings
+  const [autoPopupPaymentConfirmationEdit, setAutoPopupPaymentConfirmationEdit] = useState(
+    settings.autoPopupPaymentConfirmation !== false
+  );
+  const [autoPopupOrderConfirmationEdit, setAutoPopupOrderConfirmationEdit] = useState(
+    settings.autoPopupOrderConfirmation !== false
+  );
+  const [autoAssignCocoToPackerEdit, setAutoAssignCocoToPackerEdit] = useState(
+    settings.autoAssignCocoToPacker !== false
+  );
+  const [packerAssignmentTimeoutMinutesEdit, setPackerAssignmentTimeoutMinutesEdit] = useState(
+    settings.packerAssignmentTimeoutMinutes || 3
+  );
+  const [pickingCountdownSecondsEdit, setPickingCountdownSecondsEdit] = useState(
+    settings.pickingCountdownSecondsPerSku || 15
+  );
+  const [onlyAssignOnDutyPackersEdit, setOnlyAssignOnDutyPackersEdit] = useState(
+    settings.onlyAssignOnDutyPackers !== false
+  );
+  const [autoAssignLocalToRiderEdit, setAutoAssignLocalToRiderEdit] = useState(
+    settings.autoAssignLocalToRider !== false
+  );
+  const [riderAssignmentTimeoutMinutesEdit, setRiderAssignmentTimeoutMinutesEdit] = useState(
+    settings.riderAssignmentTimeoutMinutes || 3
+  );
+  const [onlyAssignOnDutyRidersEdit, setOnlyAssignOnDutyRidersEdit] = useState(
+    settings.onlyAssignOnDutyRiders !== false
+  );
+  const [expressShipmentPopupEnabledEdit, setExpressShipmentPopupEnabledEdit] = useState(
+    settings.expressShipmentPopupEnabled !== false
+  );
+  const [defaultExpressCarrierEdit, setDefaultExpressCarrierEdit] = useState<ExpressCarrierName>(
+    settings.defaultExpressCarrier || 'BlueDart'
+  );
+  const [strictStatusProgressionEdit, setStrictStatusProgressionEdit] = useState(
+    settings.strictStatusProgression !== false
+  );
+  const [surgeThrottlingEnabledEdit, setSurgeThrottlingEnabledEdit] = useState(
+    settings.surgeThrottlingEnabled !== false
+  );
+  const [surgePendingPackThresholdEdit, setSurgePendingPackThresholdEdit] = useState(
+    settings.surgePendingPackThreshold || 5
+  );
+  const [surgeCooldownMinutesEdit, setSurgeCooldownMinutesEdit] = useState(
+    settings.surgeCooldownMinutes || 15
+  );
+  const [surgeCustomMessageEdit, setSurgeCustomMessageEdit] = useState(
+    settings.surgeCustomMessage ||
+      'We are currently facing high order volume right now. Please check back in some time.'
+  );
+
+  // Customer Segmentation & COD Fraud Defense Settings
+  const [blockCodForSegmentDEdit, setBlockCodForSegmentDEdit] = useState(
+    settings.blockCodForSegmentD !== false
+  );
+  const [codMaxOrderValueEdit, setCodMaxOrderValueEdit] = useState(
+    settings.codMaxOrderValue ?? 30000
+  );
+  const [partialCodDepositPercentageEdit, setPartialCodDepositPercentageEdit] = useState(
+    settings.partialCodDepositPercentage ?? 20
+  );
+
+  // Strictly isolate Orders, Inventory, Stock Movements, Transfers, Counters, Barcodes & Staff to the selected store (myStoreId)
   const scopedOrders = useMemo(() => {
-    if (isSuperAdmin) return orders;
     return orders.filter((o) => {
-      // 1. Direct outletId match
-      if (o.outletId) return o.outletId === myStoreId;
-      // 2. Dispatch details outletId match
-      if (o.dispatchDetails?.outletId) return o.dispatchDetails.outletId === myStoreId;
-      // 3. Serviceable pincode match if order has no explicit outlet
-      if (myStoreOutlet?.serviceablePincodes?.includes(o.customer?.pincode)) return true;
-      return false;
+      const orderStoreId = o.outletId || o.dispatchDetails?.outletId || 'out_hazratganj';
+      return orderStoreId === myStoreId;
     });
-  }, [orders, isSuperAdmin, myStoreId, myStoreOutlet]);
+  }, [orders, myStoreId]);
 
   const pendingRtoOrders = useMemo(() => {
     return scopedOrders.filter(
@@ -375,44 +638,135 @@ export const AdminDashboard: React.FC = () => {
   }, [scopedOrders]);
 
   const scopedStockMovements = useMemo(() => {
-    if (isSuperAdmin) return stockMovements;
-    return stockMovements.filter((sm) => {
-      if (sm.outletId) return sm.outletId === myStoreId;
-      if (sm.staffName.toLowerCase().includes('super admin')) return false;
-      return true;
-    });
-  }, [stockMovements, isSuperAdmin, myStoreId]);
+    return stockMovements.filter((sm) => (sm.outletId || 'out_hazratganj') === myStoreId);
+  }, [stockMovements, myStoreId]);
 
   const scopedStockTransfers = useMemo(() => {
-    if (isSuperAdmin) return stockTransfers;
     return stockTransfers.filter(
       (t) => t.sourceOutletId === myStoreId || t.destinationOutletId === myStoreId
     );
-  }, [stockTransfers, isSuperAdmin, myStoreId]);
+  }, [stockTransfers, myStoreId]);
 
   const scopedBarcodes = useMemo(() => {
-    if (isSuperAdmin) return barcodeRecords;
     return barcodeRecords.filter((b) => b.outletAvailability.includes(myStoreId));
-  }, [barcodeRecords, isSuperAdmin, myStoreId]);
+  }, [barcodeRecords, myStoreId]);
+
+  const scopedPickupCounters = useMemo(() => {
+    return pickupCounters.filter((ctr) => {
+      const ctrStoreId =
+        !ctr.outletId || ctr.outletId === 'OUTLET-NALASOPARA-MAIN'
+          ? 'out_hazratganj'
+          : ctr.outletId;
+      return ctrStoreId === myStoreId;
+    });
+  }, [pickupCounters, myStoreId]);
+
+  const scopedAccounts = useMemo(() => {
+    return accounts.filter((a) => {
+      if (a.role === 'customer' || a.role === 'super_admin') return false;
+      const accStoreId = a.outletId || 'out_hazratganj';
+      return accStoreId === myStoreId;
+    });
+  }, [accounts, myStoreId]);
+
+  const scopedPayoutItems = useMemo(() => {
+    return payoutItems.filter((p) => (p.outletId || 'out_hazratganj') === myStoreId);
+  }, [payoutItems, myStoreId]);
+
+  const myStoreWarehouse = useMemo(() => {
+    return wmsWarehouses.find((w) => w.outletId === myStoreId);
+  }, [wmsWarehouses, myStoreId]);
+
+  const getStoreStockForProduct = (p: Product): { onHand: number; reserved: number } => {
+    const storeListing = p.sellerListings?.find((sl) => sl.outletId === myStoreId);
+    const binUnitsInStore = myStoreWarehouse
+      ? wmsBins
+          .filter((b) => b.warehouseId === myStoreWarehouse.id)
+          .reduce(
+            (sum, b) =>
+              sum +
+              b.items
+                .filter((it) => it.productId === p.id || it.sku === p.sku)
+                .reduce((s, it) => s + it.quantity, 0),
+            0
+          )
+      : 0;
+    if (storeListing) {
+      return {
+        onHand: Math.max(storeListing.stock, binUnitsInStore),
+        reserved: Math.min(storeListing.stock, p.stock.reserved),
+      };
+    }
+    if (binUnitsInStore > 0) {
+      return { onHand: binUnitsInStore, reserved: 0 };
+    }
+    if (myStoreId === 'out_hazratganj') {
+      return { onHand: p.stock.onHand, reserved: p.stock.reserved };
+    }
+    return { onHand: 0, reserved: 0 };
+  };
 
   // Store-scoped Products & Inventory Catalog
   const scopedProducts = useMemo(() => {
-    if (isSuperAdmin) return products;
+    if (isCatalogueManager) return products;
+    if (myStoreId === 'out_hazratganj') return products;
     return products.filter((p) => {
       // 1. Direct seller listing for this store outlet
       if (p.sellerListings?.some((sl) => sl.outletId === myStoreId)) return true;
-      // 2. Staff submission belonging to this store
-      if (p.submittedBy?.storeName && myStoreOutlet?.name && p.submittedBy.storeName.toLowerCase().includes(myStoreOutlet.name.toLowerCase())) return true;
-      if (p.submittedBy?.userId === currentUser?.id) return true;
-      // 3. Listed in barcode availability for this store
+      // 2. Present in this store's warehouse bins
+      if (
+        myStoreWarehouse &&
+        wmsBins.some(
+          (b) =>
+            b.warehouseId === myStoreWarehouse.id &&
+            b.items.some((it) => it.productId === p.id || it.sku === p.sku)
+        )
+      ) {
+        return true;
+      }
+      // 3. Staff submission belonging to this store
+      if (
+        p.submittedBy?.storeName &&
+        myStoreOutlet?.name &&
+        p.submittedBy.storeName.toLowerCase().includes(myStoreOutlet.name.toLowerCase())
+      ) {
+        return true;
+      }
+      // 4. Listed in barcode availability for this store
       if (scopedBarcodes.some((b) => b.productId === p.id)) return true;
-      // 4. Products in this store's order history
+      // 5. Products in this store's order history
       if (scopedOrders.some((o) => o.items.some((item) => item.productId === p.id))) return true;
       return false;
     });
-  }, [products, isSuperAdmin, myStoreId, myStoreOutlet, scopedBarcodes, scopedOrders, currentUser]);
+  }, [
+    products,
+    isCatalogueManager,
+    myStoreId,
+    myStoreWarehouse,
+    wmsBins,
+    myStoreOutlet,
+    scopedBarcodes,
+    scopedOrders,
+  ]);
 
-  // High-level Financial KPIs (Scoped to Store for Store Managers)
+  const selectedStoreOpenOrdersCount = useMemo(() => {
+    return scopedOrders.filter(
+      (o) => !['delivered', 'cancelled', 'returned'].includes(o.orderStatus)
+    ).length;
+  }, [scopedOrders]);
+
+  const selectedStorePendingPaymentsCount = useMemo(() => {
+    const unpaidOrdersCount = scopedOrders.filter(
+      (o) =>
+        o.orderStatus !== 'cancelled' &&
+        o.paymentStatus !== 'verified_paid' &&
+        o.paymentStatus !== 'refunded'
+    ).length;
+    const unpaidPayoutsCount = scopedPayoutItems.filter((p) => p.status !== 'paid').length;
+    return unpaidOrdersCount + unpaidPayoutsCount + pendingRiderDeposits.length;
+  }, [scopedOrders, scopedPayoutItems, pendingRiderDeposits.length]);
+
+  // High-level Financial KPIs (Strictly Scoped to Selected Store)
   const metrics = useMemo(() => {
     let totalRevenue = 0;
     let cashCollected = 0;
@@ -448,18 +802,19 @@ export const AdminDashboard: React.FC = () => {
 
     const grossProfit = totalRevenue - cogs;
 
-    // Inventory Valuation
+    // Store-Isolated Inventory Valuation
     let valuationAtCost = 0;
     let valuationAtSelling = 0;
     let lowStockCount = 0;
     let outOfStockCount = 0;
 
-    products.forEach((p) => {
-      const avail = p.stock.onHand;
+    scopedProducts.forEach((p) => {
+      const storeStock = getStoreStockForProduct(p);
+      const avail = storeStock.onHand;
       valuationAtCost += avail * p.purchaseCost;
       valuationAtSelling += avail * (p.dealPrice || p.regularPrice);
 
-      const netAvail = p.stock.onHand - p.stock.reserved;
+      const netAvail = storeStock.onHand - storeStock.reserved;
       if (netAvail <= 0) outOfStockCount++;
       else if (netAvail <= p.stock.minStockLevel) lowStockCount++;
     });
@@ -478,7 +833,7 @@ export const AdminDashboard: React.FC = () => {
       lowStockCount,
       outOfStockCount,
     };
-  }, [scopedOrders, products]);
+  }, [scopedOrders, scopedProducts, myStoreId, myStoreWarehouse, wmsBins]);
 
   // Filtered Orders
   const filteredOrders = useMemo(() => {
@@ -497,6 +852,11 @@ export const AdminDashboard: React.FC = () => {
           return false;
         }
       }
+      if (customerSegmentFilter !== 'all') {
+        const seg: CustomerSegment =
+          o.customer.segment || getCustomerSegment(o.customer.phone || o.userId);
+        if (seg !== customerSegmentFilter) return false;
+      }
       if (orderSearch.trim()) {
         const q = orderSearch.toLowerCase().trim();
         const matchId = o.id.toLowerCase().includes(q);
@@ -506,7 +866,7 @@ export const AdminDashboard: React.FC = () => {
       }
       return true;
     });
-  }, [scopedOrders, orderStatusFilter, orderSearch]);
+  }, [scopedOrders, orderStatusFilter, customerSegmentFilter, orderSearch, getCustomerSegment]);
 
   // Export Orders to CSV
   const handleExportOrdersCsv = () => {
@@ -534,18 +894,26 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const handleOpenAdjustStock = (prod: Product) => {
+    if (!canAdjustInventory) {
+      setRtoActionFeedback({
+        type: 'error',
+        message: 'Inventory adjustment restricted: Neither Admin nor Catalogue Manager can adjust store inventory.',
+      });
+      setTimeout(() => setRtoActionFeedback(null), 3500);
+      return;
+    }
     setAdjustingProduct(prod);
     setAdjustmentValue(prod.stock.onHand);
     setAdjustmentReason('Physical stock count update');
   };
 
   const handleSaveStockAdjustment = () => {
-    if (!adjustingProduct) return;
+    if (!adjustingProduct || !canAdjustInventory) return;
     adjustStock(
       adjustingProduct.id,
       Number(adjustmentValue),
       adjustmentReason || 'Manual adjustment',
-      isSuperAdmin ? 'Javed Akhtar (Super Admin)' : 'Store Manager'
+      'Store Manager'
     );
     setAdjustingProduct(null);
   };
@@ -554,9 +922,17 @@ export const AdminDashboard: React.FC = () => {
     e.preventDefault();
     if (!newProdName || !newProdPrice) return;
 
+    const validEans = normalizeEanNumbers(newProdEans);
+    if (validEans.length === 0) {
+      setNewProdEanError('At least one EAN number is mandatory for every product.');
+      return;
+    }
+    setNewProdEanError(null);
+
     addProduct({
       sku: newProdSku || `JE-${Date.now().toString().slice(-6)}`,
-      barcode: `890${Math.floor(1000000000 + Math.random() * 9000000000)}`,
+      barcode: validEans[0],
+      eanNumbers: validEans,
       name: newProdName,
       brand: newProdBrand || 'Generic Brand',
       categoryId: newProdCategory,
@@ -572,7 +948,7 @@ export const AdminDashboard: React.FC = () => {
       hsnCode: newProdHsnCode.trim() || undefined,
       isTaxInclusive: true,
       stock: {
-        onHand: Number(newProdStock),
+        onHand: canAdjustInventory ? Number(newProdStock) : 0,
         reserved: 0,
         minStockLevel: 3,
       },
@@ -580,7 +956,8 @@ export const AdminDashboard: React.FC = () => {
       returnEligibleDays: 7,
       weightKg: 0.5,
       dimensions: '150 x 100 x 50 mm',
-      status: 'published',
+      status: isCatalogueOrAdmin ? 'published' : 'draft',
+      approvalStatus: isCatalogueOrAdmin ? 'approved' : 'pending',
       rating: 4.8,
       reviewsCount: 1,
     });
@@ -588,8 +965,12 @@ export const AdminDashboard: React.FC = () => {
     setShowAddProductModal(false);
     // Reset
     setNewProdName('');
+    setNewProdBrand('');
+    setNewProdSku('');
     setNewProdPrice(0);
     setNewProdMrp(0);
+    setNewProdEans(['']);
+    setNewProdEanError(null);
   };
 
   const handleCreateCampaignSubmit = (e: React.FormEvent) => {
@@ -627,33 +1008,115 @@ export const AdminDashboard: React.FC = () => {
       assuredBadgeEnabled: assuredBadgeEnabledEdit,
       assuredTagline: assuredTaglineEdit,
       assuredBadgeColor: assuredBadgeColorEdit,
+      // WMS & Order Fulfillment Automation Engine
+      autoPopupPaymentConfirmation: autoPopupPaymentConfirmationEdit,
+      autoPopupOrderConfirmation: autoPopupOrderConfirmationEdit,
+      autoAssignCocoToPacker: autoAssignCocoToPackerEdit,
+      packerAssignmentTimeoutMinutes: Number(packerAssignmentTimeoutMinutesEdit),
+      pickingCountdownSecondsPerSku: Number(pickingCountdownSecondsEdit),
+      onlyAssignOnDutyPackers: onlyAssignOnDutyPackersEdit,
+      autoAssignLocalToRider: autoAssignLocalToRiderEdit,
+      riderAssignmentTimeoutMinutes: Number(riderAssignmentTimeoutMinutesEdit),
+      onlyAssignOnDutyRiders: onlyAssignOnDutyRidersEdit,
+      expressShipmentPopupEnabled: expressShipmentPopupEnabledEdit,
+      defaultExpressCarrier: defaultExpressCarrierEdit,
+      strictStatusProgression: strictStatusProgressionEdit,
+      surgeThrottlingEnabled: surgeThrottlingEnabledEdit,
+      surgePendingPackThreshold: Number(surgePendingPackThresholdEdit),
+      surgeCooldownMinutes: Number(surgeCooldownMinutesEdit),
+      surgeCustomMessage: surgeCustomMessageEdit,
+      // Customer Segmentation & COD Fraud Defense
+      blockCodForSegmentD: blockCodForSegmentDEdit,
+      codMaxOrderValue: Number(codMaxOrderValueEdit) || 30000,
+      partialCodDepositPercentage: Number(partialCodDepositPercentageEdit) || 20,
     });
     updateUpiSettings(upiEdit);
     setSettingsSavedMsg(true);
     setTimeout(() => setSettingsSavedMsg(false), 2000);
   };
 
-  const allMenuTabs = isSuperAdmin
+  const [selectedWmsOrderId, setSelectedWmsOrderId] = useState<string | null>(null);
+
+  const allMenuTabs = isCatalogueManager
+    ? [
+        { id: 'products', label: `Master Catalogue (${products.length})`, group: 'catalog', icon: <Tag className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'cost_manage_engine', label: 'Cost Manage Engine (P&L)', group: 'catalog', icon: <Calculator className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
+        { id: 'ai_assistant', label: 'Catalogue Manager & Uploader', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
+        { id: 'approvals_queue', label: `Store Product Approvals (${pendingApprovalsCount})`, group: 'catalog', icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
+        { id: 'categories_master', label: `Categories (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
+        { id: 'categories_mgmt', label: 'Category Formats', group: 'catalog', icon: <FolderTree className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
+        { id: 'volumetric_calc', label: 'Volumetric Calculator', group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
+      ]
+    : isMotherHubRole
+    ? [
+        { id: 'supply_chain', label: 'HubOS Supply, FBA & Assigned Stores', group: 'logistics', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
+      ]
+    : isB2bDealerRole
+    ? [
+        { id: 'supply_chain', label: 'B2B Dealer Supply Portal', group: 'logistics', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-violet-500" /> },
+      ]
+    : isMarketingPortal
+    ? [
+        { id: 'cost_manage_engine', label: 'Cost Manage Engine (P&L)', group: 'growth', icon: <Calculator className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
+        ...(marketingPerms.mahaSaleSlotsAndDeals
+          ? [{ id: 'maha_sale_campaigns', label: 'MahaSale Slots & Deals', group: 'growth', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-rose-500" /> }]
+          : []),
+        ...(marketingPerms.saleAndFestiveCampaigns
+          ? [{ id: 'campaigns', label: 'Sale & Festive Campaigns', group: 'growth', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-500" /> }]
+          : []),
+        ...(marketingPerms.promotionSaleAndJeAssured
+          ? [{ id: 'promotional_pages', label: 'Promotion Sale & JE Assured', group: 'growth', icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-pink-500" /> }]
+          : []),
+        ...(marketingPerms.homepageBuilder
+          ? [{ id: 'homepage_builder', label: 'Homepage Builder', group: 'storefront_studio', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> }]
+          : []),
+        ...(marketingPerms.seoAndMarketing
+          ? [{ id: 'seo_marketing', label: 'SEO & Marketing', group: 'storefront_studio', icon: <Globe className="w-3.5 h-3.5 shrink-0 text-sky-500" /> }]
+          : []),
+        ...(marketingPerms.brandingAndTheme
+          ? [{ id: 'branding', label: 'Branding & Theme', group: 'storefront_studio', icon: <Palette className="w-3.5 h-3.5 shrink-0 text-purple-500" /> }]
+          : []),
+        ...(marketingPerms.cashbackAndCoupons
+          ? [{ id: 'coupons_referrals', label: `Cashback, Coupons & Referrals (${coupons.length})`, group: 'cashback_team', icon: <Gift className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> }]
+          : []),
+        ...(marketingPerms.bulkDiscounts
+          ? [{ id: 'bulk_discounts', label: 'Bulk Sale Discounts', group: 'cashback_team', icon: <Percent className="w-3.5 h-3.5 shrink-0 text-orange-500" /> }]
+          : []),
+        ...(marketingPerms.chatbotAndExecutiveChat
+          ? [
+              { id: 'studio_live_chat', label: 'Customer Executive Live Chat', group: 'cashback_team', icon: <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
+              { id: 'chatbot_ai', label: 'AI Chatbot Training', group: 'cashback_team', icon: <Bot className="w-3.5 h-3.5 shrink-0 text-blue-600" /> },
+            ]
+          : []),
+        ...(isMarketingManager || currentUser.role === 'super_admin'
+          ? [{ id: 'marketing_staff', label: 'StudioOS Staff & Executives', group: 'cashback_team', icon: <Users className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> }]
+          : []),
+      ]
+    : isSuperAdmin
     ? [
         { id: 'overview', label: 'Overview & Analytics', group: 'operations', icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'pos', label: 'POS Register', group: 'operations', icon: <Scan className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
-        { id: 'orders', label: `Orders (${orders.length})`, group: 'operations', icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'orders', label: `Orders (${scopedOrders.length})`, group: 'operations', icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'wms_coco', label: 'FullfilmentOS', group: 'operations', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
+        { id: 'counter_management', label: `Counter Management (${scopedPickupCounters.length})`, group: 'operations', icon: <Store className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'returns_refunds', label: 'Returns & Refunds Master', group: 'operations', icon: <RotateCcw className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'sop_sla', label: 'SOP & SLA Matrix', group: 'operations', icon: <Activity className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
-        { id: 'products', label: `Products (${products.length})`, group: 'catalog', icon: <DollarSign className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'products', label: `Products (${scopedProducts.length})`, group: 'catalog', icon: <DollarSign className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'cost_manage_engine', label: 'Cost Manage Engine (P&L)', group: 'catalog', icon: <Calculator className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'categories_master', label: `Categories (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
         { id: 'categories_mgmt', label: `Category Formats`, group: 'catalog', icon: <FolderTree className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'maha_sale_campaigns', label: 'Maha Sale Slots & Deals', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-rose-500" /> },
-        { id: 'ai_assistant', label: 'AI Product Assistant & Add', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
+        { id: 'ai_assistant', label: 'Catalogue Manager & Uploader', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
         { id: 'approvals_queue', label: `Approvals Queue (${pendingApprovalsCount})`, group: 'catalog', icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'volumetric_calc', label: 'Volumetric Calculator', group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
-        { id: 'inventory', label: 'Inventory & Stock', group: 'logistics', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
-        { id: 'stock_transfers', label: `Stock Transfers (${stockTransfers.length})`, group: 'logistics', icon: <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" /> },
-        { id: 'barcodes', label: `Barcodes & GTIN (${barcodeRecords.length})`, group: 'logistics', icon: <Scan className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'inventory', label: `Inventory & Stock (${scopedProducts.length})`, group: 'logistics', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'stock_transfers', label: `Stock Transfers (${scopedStockTransfers.length})`, group: 'logistics', icon: <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'supply_chain', label: 'HubOS (FBA & B2B Supply Chain)', group: 'logistics', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
+        { id: 'barcodes', label: `Barcodes & GTIN (${scopedBarcodes.length})`, group: 'logistics', icon: <Scan className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'express_delivery', label: 'Express Delivery (Shiprocket)', group: 'logistics', icon: <Truck className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'delivery', label: 'Local Delivery Pincodes', group: 'logistics', icon: <MapPin className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'outlets', label: `Outlets & Branches (${outlets.length})`, group: 'logistics', icon: <Building2 className="w-3.5 h-3.5 shrink-0" /> },
-        { id: 'payouts', label: 'Payouts & Ledger', group: 'finance', icon: <CreditCard className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'payouts', label: `Payouts & Ledger (${scopedPayoutItems.length})`, group: 'finance', icon: <CreditCard className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'gst_taxation', label: 'GST & Taxations', group: 'finance', icon: <Receipt className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'bulk_discounts', label: 'Bulk Discounts', group: 'finance', icon: <Percent className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'coupons_referrals', label: `Coupons & Referrals (${coupons.length})`, group: 'finance', icon: <Gift className="w-3.5 h-3.5 shrink-0 text-pink-500" /> },
@@ -662,10 +1125,11 @@ export const AdminDashboard: React.FC = () => {
         { id: 'franchise', label: `Franchise Contracts (${franchiseAgreements.length})`, group: 'finance', icon: <FileText className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'ownership_models', label: 'Ownership Models', group: 'finance', icon: <Briefcase className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'campaigns', label: 'Festive Campaigns', group: 'settings', icon: <Sparkles className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'studio_live_chat', label: 'StudioOS Executive Live Chat', group: 'settings', icon: <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'chatbot_ai', label: 'Chatbot AI & Training', group: 'settings', icon: <Bot className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
         { id: 'seo_marketing', label: 'SEO, Crawler & Marketing', group: 'settings', icon: <Globe className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'homepage_builder', label: 'Homepage Builder', group: 'settings', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0" /> },
-        { id: 'store_logins', label: `User & Staff Governance (${accounts.length})`, group: 'settings', icon: <KeyRound className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'store_logins', label: `User & Staff Governance (${scopedAccounts.length})`, group: 'settings', icon: <KeyRound className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'authenticator_qr', label: 'Google Authenticator QR', group: 'settings', icon: <QrCode className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'branding', label: 'Branding & Theme', group: 'settings', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'settings', label: 'Store Settings', group: 'settings', icon: <Settings className="w-3.5 h-3.5 shrink-0" /> },
@@ -674,17 +1138,22 @@ export const AdminDashboard: React.FC = () => {
         { id: 'overview', label: 'Store Overview', group: 'operations', icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'pos', label: 'POS Register', group: 'operations', icon: <Scan className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'orders', label: `Store Orders (${scopedOrders.length})`, group: 'operations', icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
+        ...(isCocoStore
+          ? [{ id: 'wms_coco', label: 'FullfilmentOS', group: 'operations', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> }]
+          : []),
+        { id: 'counter_management', label: `Counter Management (${scopedPickupCounters.length})`, group: 'operations', icon: <Store className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'returns_refunds', label: 'Store Returns & Exchanges', group: 'operations', icon: <RotateCcw className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
-        { id: 'products', label: `Store Catalogue (${products.length})`, group: 'catalog', icon: <Tag className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'products', label: `Store Catalogue (${scopedProducts.length})`, group: 'catalog', icon: <Tag className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'cost_manage_engine', label: 'Cost Manage Engine (P&L)', group: 'catalog', icon: <Calculator className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'categories_master', label: `Categories (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
         { id: 'maha_sale_campaigns', label: 'Maha Sale Slots & Deals', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-rose-500" /> },
         { id: 'promotional_pages', label: 'Promotion Sale', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
-        { id: 'ai_assistant', label: 'AI Product Assistant & Add', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
+        { id: 'ai_assistant', label: 'Catalogue Manager & Uploader', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
         { id: 'categories_mgmt', label: 'Category Listing Formats', group: 'catalog', icon: <FolderTree className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'volumetric_calc', label: 'Volumetric Calculator', group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
-        { id: 'inventory', label: 'Store Inventory & Stock', group: 'logistics', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'inventory', label: `Store Inventory & Stock (${scopedProducts.length})`, group: 'logistics', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'stock_transfers', label: `Stock Transfers (${scopedStockTransfers.length})`, group: 'logistics', icon: <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" /> },
-        { id: 'barcodes', label: `Store Barcodes (${scopedBarcodes.length})`, group: 'logistics', icon: <Scan className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'supply_chain', label: 'Raise FBA Request', group: 'logistics', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'delivery', label: 'Store Delivery Pincodes', group: 'logistics', icon: <MapPin className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'seo_marketing', label: 'SEO & Store Backlinks', group: 'settings', icon: <Globe className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'my_store', label: 'My Store Details', group: 'settings', icon: <Store className="w-3.5 h-3.5 shrink-0" /> },
@@ -728,61 +1197,122 @@ export const AdminDashboard: React.FC = () => {
     : [];
 
   const categorySummaries = useMemo(
-    () => [
-      {
-        id: 'operations' as const,
-        label: 'Operations & POS',
-        summary: isSuperAdmin
-          ? 'Overview · POS · Orders · SLA'
-          : 'Overview · POS · Orders · Returns',
-        icon: <Scan className="w-4 h-4 text-emerald-600 shrink-0" />,
-        activeBg: 'bg-emerald-50/70 border-2 border-emerald-600 ring-2 ring-emerald-500/20 text-slate-900',
-        badgeColor: 'text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-full',
-      },
-      {
-        id: 'catalog' as const,
-        label: 'Products & AI Studio',
-        summary: isSuperAdmin
-          ? 'Catalogue · Maha Sale · AI Assist · Approvals · Volumetric'
-          : 'Catalogue · Maha Sale · Promotions · AI Assist · Volumetric',
-        icon: <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />,
-        activeBg: 'bg-indigo-50/70 border-2 border-indigo-600 ring-2 ring-indigo-500/20 text-slate-900',
-        badgeColor: 'text-indigo-800 bg-indigo-100/80 px-2 py-0.5 rounded-full',
-      },
-      {
-        id: 'logistics' as const,
-        label: 'Stock & Logistics',
-        summary: isSuperAdmin
-          ? 'Inventory · Transfers · Barcodes · Shiprocket'
-          : 'Inventory · Transfers · Barcodes · Pincodes',
-        icon: <Truck className="w-4 h-4 text-sky-600 shrink-0" />,
-        activeBg: 'bg-sky-50/70 border-2 border-sky-600 ring-2 ring-sky-500/20 text-slate-900',
-        badgeColor: 'text-sky-800 bg-sky-100/80 px-2 py-0.5 rounded-full',
-      },
-      ...(isSuperAdmin
+    () =>
+      isCatalogueManager
         ? [
             {
-              id: 'finance' as const,
-              label: 'Finance & Tax',
-              summary: 'Payouts · GST · Discounts · Gateways',
-              icon: <Receipt className="w-4 h-4 text-emerald-600 shrink-0" />,
+              id: 'catalog' as const,
+              label: 'Catalogue Manager & Studio',
+              summary: 'Master Catalogue · Product Uploader · Store Approvals · Category Formats',
+              icon: <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />,
+              activeBg: 'bg-indigo-50/70 border-2 border-indigo-600 ring-2 ring-indigo-500/20 text-slate-900',
+              badgeColor: 'text-indigo-800 bg-indigo-100/80 px-2 py-0.5 rounded-full',
+            },
+          ]
+        : isMotherHubRole
+        ? [
+            {
+              id: 'logistics' as const,
+              label: 'HubOS Supply',
+              summary: 'Assigned Stores · FBA Requests & Auto GRN · Pallets · Supply POs',
+              icon: <Boxes className="w-4 h-4 text-amber-600 shrink-0" />,
+              activeBg: 'bg-amber-50/70 border-2 border-amber-600 ring-2 ring-amber-500/20 text-slate-900',
+              badgeColor: 'text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-full',
+            },
+          ]
+        : isB2bDealerRole
+        ? [
+            {
+              id: 'logistics' as const,
+              label: 'B2B Dealer Supply',
+              summary: 'Purchase Orders · Packing & Dispatch · Settlements',
+              icon: <Boxes className="w-4 h-4 text-violet-600 shrink-0" />,
+              activeBg: 'bg-violet-50/70 border-2 border-violet-600 ring-2 ring-violet-500/20 text-slate-900',
+              badgeColor: 'text-violet-800 bg-violet-100/80 px-2 py-0.5 rounded-full',
+            },
+          ]
+        : isMarketingPortal
+        ? [
+            {
+              id: 'growth' as const,
+              label: 'StudioOS Sales & Campaigns',
+              summary: 'MahaSale Slots · Festive Campaigns · Promotion Sale & JE Assured',
+              icon: <Flame className="w-4 h-4 text-rose-600 shrink-0" />,
+              activeBg: 'bg-rose-50/70 border-2 border-rose-600 ring-2 ring-rose-500/20 text-slate-900',
+              badgeColor: 'text-rose-800 bg-rose-100/80 px-2 py-0.5 rounded-full',
+            },
+            {
+              id: 'storefront_studio' as const,
+              label: 'Homepage, SEO & Branding',
+              summary: 'Homepage Builder · SEO & Marketing · Branding & Theme',
+              icon: <Palette className="w-4 h-4 text-indigo-600 shrink-0" />,
+              activeBg: 'bg-indigo-50/70 border-2 border-indigo-600 ring-2 ring-indigo-500/20 text-slate-900',
+              badgeColor: 'text-indigo-800 bg-indigo-100/80 px-2 py-0.5 rounded-full',
+            },
+            {
+              id: 'cashback_team' as const,
+              label: 'Coupons, AI Chat & Executives',
+              summary: 'Coupons · Bulk Discounts · AI Chatbot · Live Executive Chat · Staff',
+              icon: <Headphones className="w-4 h-4 text-emerald-600 shrink-0" />,
               activeBg: 'bg-emerald-50/70 border-2 border-emerald-600 ring-2 ring-emerald-500/20 text-slate-900',
               badgeColor: 'text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-full',
             },
           ]
-        : []),
-      {
-        id: 'settings' as const,
-        label: isSuperAdmin ? 'Storefront & Security' : 'Store & Security',
-        summary: isSuperAdmin
-          ? 'Campaigns · CMS · Logins · 2FA QR · Settings'
-          : 'My Store Details · 2FA Authenticator QR · SEO',
-        icon: <Settings className="w-4 h-4 text-slate-700 shrink-0" />,
-        activeBg: 'bg-slate-100/90 border-2 border-slate-800 ring-2 ring-slate-700/20 text-slate-900',
-        badgeColor: 'text-slate-800 bg-slate-200/80 px-2 py-0.5 rounded-full',
-      },
-    ],
-    [isSuperAdmin]
+        : [
+            {
+              id: 'operations' as const,
+              label: 'Operations & POS',
+              summary: isSuperAdmin
+                ? 'Overview · POS · Orders · Counters · SLA'
+                : 'Overview · POS · Orders · Counters · Returns',
+              icon: <Scan className="w-4 h-4 text-emerald-600 shrink-0" />,
+              activeBg: 'bg-emerald-50/70 border-2 border-emerald-600 ring-2 ring-emerald-500/20 text-slate-900',
+              badgeColor: 'text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-full',
+            },
+            {
+              id: 'catalog' as const,
+              label: 'Catalogue & Product Studio',
+              summary: isSuperAdmin
+                ? 'Catalogue · Maha Sale · Catalogue Manager · Approvals · Volumetric'
+                : 'Catalogue · Maha Sale · Promotions · Product Studio · Volumetric',
+              icon: <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />,
+              activeBg: 'bg-indigo-50/70 border-2 border-indigo-600 ring-2 ring-indigo-500/20 text-slate-900',
+              badgeColor: 'text-indigo-800 bg-indigo-100/80 px-2 py-0.5 rounded-full',
+            },
+            {
+              id: 'logistics' as const,
+              label: 'Stock & Logistics',
+              summary: isSuperAdmin
+                ? 'Inventory · Transfers · Barcodes · Shiprocket'
+                : 'Inventory · Transfers · FBA Request · Pincodes',
+              icon: <Truck className="w-4 h-4 text-sky-600 shrink-0" />,
+              activeBg: 'bg-sky-50/70 border-2 border-sky-600 ring-2 ring-sky-500/20 text-slate-900',
+              badgeColor: 'text-sky-800 bg-sky-100/80 px-2 py-0.5 rounded-full',
+            },
+            ...(isSuperAdmin
+              ? [
+                  {
+                    id: 'finance' as const,
+                    label: 'Finance & Tax',
+                    summary: 'Payouts · GST · Discounts · Gateways',
+                    icon: <Receipt className="w-4 h-4 text-emerald-600 shrink-0" />,
+                    activeBg: 'bg-emerald-50/70 border-2 border-emerald-600 ring-2 ring-emerald-500/20 text-slate-900',
+                    badgeColor: 'text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-full',
+                  },
+                ]
+              : []),
+            {
+              id: 'settings' as const,
+              label: isSuperAdmin ? 'Storefront & Security' : 'Store & Security',
+              summary: isSuperAdmin
+                ? 'Campaigns · CMS · Logins · 2FA QR · Settings'
+                : 'My Store Details · 2FA Authenticator QR · SEO',
+              icon: <Settings className="w-4 h-4 text-slate-700 shrink-0" />,
+              activeBg: 'bg-slate-100/90 border-2 border-slate-800 ring-2 ring-slate-700/20 text-slate-900',
+              badgeColor: 'text-slate-800 bg-slate-200/80 px-2 py-0.5 rounded-full',
+            },
+          ],
+    [isSuperAdmin, isCatalogueManager, isMotherHubRole, isB2bDealerRole, isMarketingPortal]
   );
 
   // Sync active category group when activeTab changes programmatically
@@ -795,7 +1325,8 @@ export const AdminDashboard: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-3 sm:py-5 no-print w-full max-w-full min-w-0 box-border">
-      {/* Lightweight Premium Category-Wise Tab Navigation & Search Panel */}
+      {/* Lightweight Premium Category-Wise Tab Navigation & Search Panel (Hidden for dedicated HubOS Dashboard role) */}
+      {!isMotherHubRole && (
       <div className="bg-linear-to-br from-slate-50/90 via-white to-indigo-50/35 backdrop-blur-md rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-5 mb-4 sm:mb-6 space-y-3.5 w-full max-w-full min-w-0 box-border">
         {/* Row 1: Search Bar + Active Branch + Category Overview Toggle */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
@@ -813,6 +1344,8 @@ export const AdminDashboard: React.FC = () => {
               placeholder={
                 isSuperAdmin
                   ? 'Search any menu tab, product, SKU, order ID, customer, or barcode...'
+                  : isMarketingPortal
+                  ? 'Search MahaSale slots, festive campaigns, homepage CMS, SEO, branding, cashback, or staff...'
                   : `Search ${myStoreOutlet?.name || 'store'} menus, products, SKUs, or orders...`
               }
               className="w-full pl-9 pr-9 py-2 bg-white/95 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all"
@@ -832,20 +1365,52 @@ export const AdminDashboard: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {isSuperAdmin ? (
+            {canAdminSwitchStore ? (
+              <div className="relative flex-1 sm:flex-initial flex items-center bg-white/95 hover:bg-white text-slate-800 text-xs font-semibold rounded-xl border border-slate-200/90 shadow-2xs transition-all">
+                <Building2 className="w-3.5 h-3.5 text-blue-600 ml-3 shrink-0 pointer-events-none" />
+                <select
+                  aria-label="Select Active Store"
+                  value={activeOutlet?.id || activeOutletId}
+                  onChange={(e) => setActiveOutletId(e.target.value)}
+                  className="appearance-none bg-transparent pl-2 pr-14 py-2 text-xs font-bold text-slate-800 focus:outline-none cursor-pointer w-full sm:max-w-[240px] truncate"
+                >
+                  {outlets.map((o) => (
+                    <option key={o.id} value={o.id} className="bg-white text-slate-900">
+                      {o.name} ({o.code})
+                    </option>
+                  ))}
+                </select>
+                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
+                  <span className="text-slate-300">·</span>
+                  <span className="font-mono text-[11px] font-bold text-slate-500">
+                    {outlets.length}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                </div>
+              </div>
+            ) : isMotherHubRole ? (
               <button
                 type="button"
                 onClick={() => {
                   setMenuGroupFilter('logistics');
-                  setActiveTab('outlets');
+                  setActiveTab('supply_chain');
                 }}
                 className="px-3 py-2 rounded-xl bg-white/90 hover:bg-white text-slate-700 text-xs font-semibold flex items-center gap-1.5 border border-slate-200/90 shadow-2xs transition-all cursor-pointer"
               >
-                <Building2 className="w-3.5 h-3.5 text-blue-600" />
-                <span>{activeOutlet?.name || 'All Outlets'}</span>
+                <Boxes className="w-3.5 h-3.5 text-amber-600" />
+                <span>{myMotherHub?.shortName || myMotherHub?.name || 'Mother Hub'}</span>
                 <span className="text-slate-400">·</span>
-                <span className="font-mono text-[11px] text-slate-500">{outlets.length}</span>
+                <span className="font-mono text-[11px] text-slate-500">{myMotherHub?.serviceableOutlets?.length || 0} Stores</span>
               </button>
+            ) : isMarketingPortal ? (
+              <div className="px-3 py-2 rounded-xl bg-linear-to-r from-rose-50 to-indigo-50 text-slate-800 text-xs font-bold flex items-center gap-1.5 border border-rose-200/80 shadow-2xs">
+                <Flame className="w-3.5 h-3.5 text-rose-600" />
+                <span>MahaSale &amp; Growth Portal</span>
+                <span className="text-slate-300">·</span>
+                <span className="text-[11px] text-indigo-700 font-extrabold">
+                  {isMarketingManager || currentUser.role === 'super_admin' ? 'Portal Head' : 'Marketing Staff'}
+                </span>
+              </div>
             ) : (
               <button
                 type="button"
@@ -865,7 +1430,7 @@ export const AdminDashboard: React.FC = () => {
             <button
               type="button"
               onClick={() =>
-                setMenuGroupFilter(menuGroupFilter === 'all' ? 'operations' : 'all')
+                setMenuGroupFilter(menuGroupFilter === 'all' ? (isMarketingPortal ? 'growth' : 'operations') : 'all')
               }
               className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer shadow-2xs ${
                 menuGroupFilter === 'all'
@@ -877,6 +1442,148 @@ export const AdminDashboard: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Selected Store Lifecycle & Isolation Bar (ONLY for Admin User in Admin Portal) */}
+        {isAdminPortalOnly && myStoreOutlet && (
+          <div className="p-2.5 sm:px-3.5 sm:py-2.5 rounded-xl bg-white/95 border border-slate-200/90 shadow-2xs flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-slate-900">
+                  Isolated View: {myStoreOutlet.name}
+                </span>
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                  {myStoreOutlet.code}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                    myStoreOutlet.status === 'active'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : myStoreOutlet.status === 'suspended'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : 'bg-amber-50 text-amber-700 border-amber-200'
+                  }`}
+                >
+                  {myStoreOutlet.status}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-600">
+                  Open Orders: <strong className="font-mono text-slate-900">{selectedStoreOpenOrdersCount}</strong>
+                </span>
+                <span className="text-slate-300">•</span>
+                <span className="text-[11px] font-semibold text-slate-600">
+                  Pending Payments: <strong className="font-mono text-slate-900">{selectedStorePendingPaymentsCount}</strong>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(selectedStoreOpenOrdersCount > 0 || selectedStorePendingPaymentsCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = closeAllStoreOrdersAndPayments(myStoreOutlet.id);
+                      setStoreGovernanceFeedback({
+                        type: res.success ? 'success' : 'error',
+                        message: res.message,
+                      });
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold transition cursor-pointer"
+                  >
+                    Close All Orders &amp; Payments
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = toggleOutletStatus(myStoreOutlet.id, 'active');
+                    setStoreGovernanceFeedback({
+                      type: res.success ? 'success' : 'error',
+                      message: res.message,
+                    });
+                  }}
+                  disabled={myStoreOutlet.status === 'active'}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                    myStoreOutlet.status === 'active'
+                      ? 'bg-emerald-600 text-white border-emerald-600 opacity-60 cursor-default'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                  }`}
+                >
+                  Active
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = toggleOutletStatus(myStoreOutlet.id, 'inactive');
+                    setStoreGovernanceFeedback({
+                      type: res.success ? 'success' : 'error',
+                      message: res.message,
+                    });
+                  }}
+                  disabled={myStoreOutlet.status === 'inactive'}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                    myStoreOutlet.status === 'inactive'
+                      ? 'bg-amber-600 text-white border-amber-600 opacity-60 cursor-default'
+                      : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  Inactive
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = toggleOutletStatus(myStoreOutlet.id, 'suspended');
+                    setStoreGovernanceFeedback({
+                      type: res.success ? 'success' : 'error',
+                      message: res.message,
+                    });
+                  }}
+                  disabled={myStoreOutlet.status === 'suspended'}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                    myStoreOutlet.status === 'suspended'
+                      ? 'bg-rose-600 text-white border-rose-600 opacity-60 cursor-default'
+                      : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'
+                  }`}
+                >
+                  Suspend
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = deleteOutlet(myStoreOutlet.id);
+                    setStoreGovernanceFeedback({
+                      type: res.success ? 'success' : 'error',
+                      message: res.message,
+                    });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-rose-700 text-white text-[11px] font-bold transition cursor-pointer"
+                >
+                  Delete Store
+                </button>
+              </div>
+            </div>
+
+            {storeGovernanceFeedback && (
+              <div
+                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 border ${
+                  storeGovernanceFeedback.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                }`}
+              >
+                <span>{storeGovernanceFeedback.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setStoreGovernanceFeedback(null)}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Instant Search Results Strip (when typing in Search Bar) */}
         {searchNormalized && (quickSearchMatchingProducts.length > 0 || quickSearchMatchingOrders.length > 0) && (
@@ -921,7 +1628,7 @@ export const AdminDashboard: React.FC = () => {
                   >
                     <span className="font-mono font-semibold text-slate-900">{o.id}</span>
                     <span className="text-slate-300">·</span>
-                    <span className="text-slate-500">{o.customer.name}</span>
+                    <span className="text-slate-500">{formatINR(o.finalTotal)}</span>
                   </button>
                 ))}
               </div>
@@ -932,7 +1639,7 @@ export const AdminDashboard: React.FC = () => {
         {/* Row 2: Category-Wise Summary Buttons (Lightweight Premium Cards) */}
         <div
           className={`grid grid-cols-2 sm:grid-cols-3 ${
-            isSuperAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
+            isMarketingPortal ? 'lg:grid-cols-3' : isSuperAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
           } gap-2`}
         >
           {categorySummaries.map((cat) => {
@@ -1056,9 +1763,10 @@ export const AdminDashboard: React.FC = () => {
           </div>
         )}
       </div>
+      )}
 
       {/* PENDING RIDER RTO ALERT BANNER FOR ADMIN & STORE MANAGERS */}
-      {pendingRtoOrders.length > 0 && (
+      {!isMotherHubRole && pendingRtoOrders.length > 0 && (
         <div className="mb-4 bg-gradient-to-r from-rose-600 via-rose-700 to-red-800 text-white rounded-2xl p-4 shadow-lg border border-rose-400/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 animate-in fade-in">
           <div className="flex items-start md:items-center gap-3">
             <div className="p-2.5 bg-white/20 rounded-xl shrink-0 mt-0.5 md:mt-0">
@@ -1414,12 +2122,18 @@ export const AdminDashboard: React.FC = () => {
                         >
                           {net <= 0 ? 'OUT OF STOCK' : `Only ${net} Left`}
                         </span>
-                        <button
-                          onClick={() => handleOpenAdjustStock(p)}
-                          className="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 rounded font-semibold text-slate-800 cursor-pointer"
-                        >
-                          Restock
-                        </button>
+                        {canAdjustInventory ? (
+                          <button
+                            onClick={() => handleOpenAdjustStock(p)}
+                            className="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 rounded font-semibold text-slate-800 cursor-pointer"
+                          >
+                            Restock
+                          </button>
+                        ) : (
+                          <span className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-500 rounded border border-slate-200">
+                            Store Managed
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -1432,116 +2146,447 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB 2: ORDERS MANAGEMENT */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
-          {isSuperAdmin && (
-            <>
-              {/* Clean Dynamic QR UPI ID Configuration Bar (Admin Only) */}
-              <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                    <QrCode className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-slate-900 block">
-                      Dynamic QR Payment — Receive UPI ID
+          {/* PENDING STORE APPROVALS FOR OTP DENIED BY CUSTOMER */}
+          {(() => {
+            const pendingOtpApprovals = orders.filter((o) => o.otpBypassRequest?.status === 'pending_approval');
+            if (pendingOtpApprovals.length === 0) return null;
+            return (
+              <div className="bg-linear-to-r from-amber-50 to-orange-50 border-2 border-amber-400 rounded-2xl p-4 shadow-sm space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-200 pb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center font-black text-sm">
+                      ⚠️
                     </span>
-                    <span className="text-[11px] text-slate-500">
-                      Checkout QR code auto-updates with cart/product value
-                    </span>
+                    <div>
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        Pending Delivery Approvals ({pendingOtpApprovals.length}) — Customer Denied OTP
+                      </h3>
+                      <p className="text-[11px] text-amber-900">
+                        Rider captured compulsory Proof of Delivery (POD). Store Manager must inspect POD and approve to mark Delivered.
+                      </p>
+                    </div>
                   </div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 bg-amber-200/80 px-2.5 py-1 rounded-full border border-amber-300 self-start sm:self-auto">
+                    Action Required
+                  </span>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={upiEdit}
-                    onChange={(e) => setUpiEdit(e.target.value)}
-                    placeholder="Enter UPI ID (e.g. store@upi)"
-                    className="text-xs font-mono px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 w-56 sm:w-64"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = updateUpiSettings(upiEdit);
-                      setRtoActionFeedback({
-                        type: res.success ? 'success' : 'error',
-                        message: res.message,
-                      });
-                      setTimeout(() => setRtoActionFeedback(null), 3500);
-                    }}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer shrink-0 flex items-center gap-1"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Save UPI ID</span>
-                  </button>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {pendingOtpApprovals.map((pOrd) => (
+                    <div
+                      key={pOrd.id}
+                      className="bg-white rounded-xl border border-amber-300 p-3 shadow-xs space-y-2.5 flex flex-col justify-between"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono font-bold text-xs text-slate-900">
+                            Order #{pOrd.id}
+                          </span>
+                          <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                            {formatINR(pOrd.finalTotal)}
+                          </span>
+                        </div>
+
+                        <div className="text-[11px] text-slate-600 space-y-0.5">
+                          <p>
+                            <strong>Customer:</strong> {cleanCustomerName(pOrd.customer.name)}
+                          </p>
+                          <p>
+                            <strong>Rider:</strong> {pOrd.otpBypassRequest?.riderName} ({pOrd.otpBypassRequest?.riderPhone || 'No phone'})
+                          </p>
+                          <p className="text-slate-500 text-[10px]">
+                            {new Date(pOrd.otpBypassRequest?.requestedAt || pOrd.createdAt).toLocaleTimeString('en-IN', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </p>
+                        </div>
+
+                        {pOrd.otpBypassRequest?.podImageUrl && (
+                          <div className="pt-1">
+                            <span className="text-[10px] font-bold text-slate-500 block mb-1">
+                              Compulsory POD Photo:
+                            </span>
+                            <div
+                              onClick={() => setViewingOrderDetail(pOrd)}
+                              className="relative rounded-lg overflow-hidden border border-amber-300 bg-black aspect-video max-h-28 flex items-center justify-center cursor-pointer hover:opacity-90 transition-opacity"
+                            >
+                              <img
+                                src={pOrd.otpBypassRequest.podImageUrl}
+                                alt="POD Proof"
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+                                Click to Inspect
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = approveDeliveryWithoutOtp(
+                              pOrd.id,
+                              'Approved by Store Manager after inspecting compulsory POD photo.'
+                            );
+                            setRtoActionFeedback({
+                              type: res.success ? 'success' : 'error',
+                              message: res.message,
+                            });
+                            setTimeout(() => setRtoActionFeedback(null), 3500);
+                          }}
+                          className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs cursor-pointer shadow-xs transition-colors flex items-center justify-center gap-1"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Approve</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const reason = window.prompt(
+                              'Rejection reason for rider:',
+                              'Unclear POD photo. Collect OTP from customer.'
+                            );
+                            if (reason) {
+                              const res = rejectDeliveryWithoutOtp(pOrd.id, reason);
+                              setRtoActionFeedback({
+                                type: res.success ? 'success' : 'error',
+                                message: res.message,
+                              });
+                              setTimeout(() => setRtoActionFeedback(null), 3500);
+                            }
+                          }}
+                          className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-xs cursor-pointer transition-colors"
+                        >
+                          Reject
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setViewingOrderDetail(pOrd)}
+                          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer"
+                          title="View Full Order Details"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
+            );
+          })()}
 
-              {/* Quick COD Extra Charge & Prepaid Discount Bar (Admin Only) */}
-              <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                    <Tag className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-slate-900 block">
-                      COD Extra Charge & Prepaid Order Discount
-                    </span>
-                    <span className="text-[11px] text-slate-500">
-                      Extra handling fee on COD orders & instant savings on Prepaid orders
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                  <div className="flex items-center gap-1.5 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-                    <span className="text-[11px] font-semibold text-amber-900">COD Charge (₹):</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={quickCodCharge}
-                      onChange={(e) => setQuickCodCharge(Number(e.target.value))}
-                      className="w-16 px-2 py-0.5 bg-white border border-amber-300 rounded font-mono font-bold text-slate-900 text-xs"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-                    <span className="text-[11px] font-semibold text-emerald-900">Prepaid Discount (%):</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={quickPrepaidDiscount}
-                      onChange={(e) => setQuickPrepaidDiscount(Number(e.target.value))}
-                      className="w-14 px-2 py-0.5 bg-white border border-emerald-300 rounded font-mono font-bold text-slate-900 text-xs"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = updatePaymentChargeSettings({
-                        codExtraChargeEnabled: quickCodCharge > 0,
-                        codExtraChargeType: settings.codExtraChargeType || 'fixed',
-                        codExtraChargeValue: quickCodCharge,
-                        prepaidDiscountEnabled: quickPrepaidDiscount > 0,
-                        prepaidDiscountType: settings.prepaidDiscountType || 'percentage',
-                        prepaidDiscountValue: quickPrepaidDiscount,
-                        prepaidMaxDiscountAmount: settings.prepaidMaxDiscountAmount ?? 500,
-                      });
-                      setRtoActionFeedback({
-                        type: res.success ? 'success' : 'error',
-                        message: res.message,
-                      });
-                      setTimeout(() => setRtoActionFeedback(null), 3500);
-                    }}
-                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer shrink-0 flex items-center gap-1"
-                  >
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Save Rules</span>
-                  </button>
-                </div>
+          {/* ================================================================ */}
+          {/* COUNTER-BASED PICKUP & 8-DIGIT CODE TERMINAL (CUSTOMER & RIDER) */}
+          {/* ================================================================ */}
+          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const res = verifyCounterPickupCode8Digit(counterCode8Input);
+                setVerifiedCounterLookup(res);
+                if (!res.found) {
+                  setCounterFeedback({ type: 'error', message: res.message });
+                } else {
+                  setCounterFeedback(null);
+                }
+              }}
+              className="flex items-center gap-2"
+            >
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  maxLength={8}
+                  value={counterCode8Input}
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/\D/g, '').slice(0, 8);
+                    setCounterCode8Input(val);
+                    if (val.length === 8) {
+                      setVerifiedCounterLookup(verifyCounterPickupCode8Digit(val));
+                    } else {
+                      setVerifiedCounterLookup(null);
+                    }
+                  }}
+                  placeholder="Enter 8-digit code..."
+                  className="w-full pl-9 pr-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:border-slate-900"
+                />
               </div>
-            </>
-          )}
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition shrink-0"
+              >
+                Enter
+              </button>
+              {verifiedCounterLookup && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCounterCode8Input('');
+                    setVerifiedCounterLookup(null);
+                    setCounterFeedback(null);
+                  }}
+                  className="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition shrink-0"
+                >
+                  Clear
+                </button>
+              )}
+            </form>
+
+            {counterFeedback && (
+              <div
+                className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between ${
+                  counterFeedback.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-rose-50 border-rose-300 text-rose-900'
+                }`}
+              >
+                <span>{counterFeedback.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setCounterFeedback(null)}
+                  className="text-xs underline ml-3 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* Matched Order Handover Card */}
+            {verifiedCounterLookup?.found && verifiedCounterLookup.order && (
+              <div className="p-4 rounded-xl bg-slate-50 border-2 border-indigo-300 space-y-3">
+                {(() => {
+                  const matchedOrd =
+                    orders.find((o) => o.id === verifiedCounterLookup.order!.id) ||
+                    verifiedCounterLookup.order!;
+                  const isCustomerMode = verifiedCounterLookup.mode === 'customer_pickup';
+                  return (
+                    <>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                                isCustomerMode
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-indigo-600 text-white'
+                              }`}
+                            >
+                              {isCustomerMode
+                                ? '🛍️ Customer Store Counter Pickup'
+                                : '🛵 Rider Counter Parcel Handover'}
+                            </span>
+                            <span className="font-mono font-black text-sm text-slate-900">
+                              Order #{matchedOrd.id}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-xs font-extrabold border border-amber-300">
+                              {matchedOrd.pickupCounterNumber || 'Counter #1'} —{' '}
+                              {matchedOrd.pickupCounterName || 'Pickup Desk'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-1">
+                            <strong>Store Address:</strong>{' '}
+                            {matchedOrd.pickupStoreCompleteAddress ||
+                              'Shop 09, Sai Dham Building, Nalasopara East - 401209'}{' '}
+                            • <strong>Contact:</strong>{' '}
+                            {matchedOrd.pickupStoreContactPerson || 'Imran Siddiqui'} (
+                            {matchedOrd.pickupStoreContactPhone || '+91 98390 11223'})
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-xs text-slate-500 block">Order Total</span>
+                          <span className="text-base font-mono font-black text-slate-900">
+                            {formatINR(matchedOrd.finalTotal)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Packet ID, Bag ID, Carton Box ID & Pack Time Summary */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
+                        <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                          <span className="text-[10px] text-slate-500 block font-sans font-bold">
+                            PACKET ID
+                          </span>
+                          <span className="font-black text-indigo-800">
+                            {matchedOrd.packetId || 'PKT-482910'}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                          <span className="text-[10px] text-slate-500 block font-sans font-bold">
+                            BAG ID
+                          </span>
+                          <span className="font-black text-amber-800">
+                            {matchedOrd.bagId || 'BAG-7731'}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                          <span className="text-[10px] text-slate-500 block font-sans font-bold">
+                            CARTON BOX ID
+                          </span>
+                          <span className="font-black text-sky-800">
+                            {matchedOrd.cartonBoxId || 'CTN-9042'}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                          <span className="text-[10px] text-slate-500 block font-sans font-bold">
+                            ORDER PACK TIME
+                          </span>
+                          <span className="font-bold text-slate-800 text-[11px]">
+                            {matchedOrd.packedAt
+                              ? new Date(matchedOrd.packedAt).toLocaleTimeString('en-IN', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })
+                              : 'Ready at Counter'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {isCustomerMode ? (
+                        <div className="p-3.5 rounded-xl bg-emerald-50/90 border border-emerald-300 space-y-3">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                              <h4 className="text-xs font-extrabold text-emerald-950 uppercase">
+                                Customer Counter Payment &amp; Handover Confirmation
+                              </h4>
+                              <p className="text-[11px] text-emerald-800">
+                                Ask customer for payment ({formatINR(matchedOrd.finalTotal)}), select payment mode received, and mark Customer Picked Order.
+                              </p>
+                            </div>
+                            <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-white text-emerald-900 border border-slate-200">
+                              Code Verified ✓
+                            </span>
+                          </div>
+
+                          {matchedOrd.customerPickedAtCounter ||
+                          matchedOrd.orderStatus === 'delivered' ? (
+                            <div className="p-3 rounded-lg bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-between">
+                              <span>
+                                ✓ Customer Picked Order at {matchedOrd.pickupCounterNumber} • Payment Confirmed ({matchedOrd.counterPaymentConfirmedMode || 'Paid at Counter'})
+                              </span>
+                              <span>
+                                {matchedOrd.customerPickedAt
+                                  ? new Date(matchedOrd.customerPickedAt).toLocaleTimeString('en-IN')
+                                  : ''}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                              <div className="flex-1">
+                                <label className="block text-[11px] font-bold text-emerald-950 mb-1">
+                                  Select Payment Mode Received at Counter
+                                </label>
+                                <select
+                                  value={counterPaymentMode}
+                                  onChange={(e) => setCounterPaymentMode(e.target.value)}
+                                  className="w-full px-3 py-2 rounded-lg bg-white border border-emerald-400 text-xs font-bold text-slate-900"
+                                >
+                                  <option value="Cash at Counter">Cash at Counter</option>
+                                  <option value="UPI / QR Scan at Counter">UPI / QR Scan at Counter</option>
+                                  <option value="Card / POS Machine">Card / POS Machine</option>
+                                  <option value="Already Prepaid Online (Verified)">
+                                    Already Prepaid Online (Verified)
+                                  </option>
+                                </select>
+                              </div>
+
+                              <label className="flex items-center gap-2 text-xs font-bold text-emerald-950 pt-4 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={counterPaymentConfirmedCheck}
+                                  onChange={(e) => setCounterPaymentConfirmedCheck(e.target.checked)}
+                                  className="w-4 h-4 accent-emerald-600 rounded"
+                                />
+                                <span>Confirm Received {formatINR(matchedOrd.finalTotal)}</span>
+                              </label>
+
+                              <button
+                                type="button"
+                                disabled={!counterPaymentConfirmedCheck}
+                                onClick={() => {
+                                  const res = completeCustomerCounterPickup({
+                                    orderId: matchedOrd.id,
+                                    code8Digit:
+                                      matchedOrd.customerPickupCode8Digit || counterCode8Input,
+                                    paymentMode: counterPaymentMode,
+                                    collectedAmount: matchedOrd.finalTotal,
+                                    staffName: `${currentUser.name} (${currentRole})`,
+                                  });
+                                  setCounterFeedback({
+                                    type: res.success ? 'success' : 'error',
+                                    message: res.message,
+                                  });
+                                }}
+                                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer transition shadow-xs shrink-0 mt-2 sm:mt-4"
+                              >
+                                ✓ Confirm Payment &amp; Mark Customer Picked Order
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="p-3.5 rounded-xl bg-indigo-50/90 border border-indigo-300 space-y-3">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                              <h4 className="text-xs font-extrabold text-indigo-950 uppercase">
+                                Rider Counter Parcel Handover (8-Digit Code Verified)
+                              </h4>
+                              <p className="text-[11px] text-indigo-800">
+                                Assigned Rider: <strong>{matchedOrd.deliveryStaffName || 'In-House Rider'}</strong> • Hand over Packet <strong>{matchedOrd.packetId || 'PKT-482910'}</strong> (Bag: {matchedOrd.bagId || 'BAG-7731'}, Box: {matchedOrd.cartonBoxId || 'CTN-9042'}). Rider will enter last 4 digits of Packet ID (<strong>{(matchedOrd.packetId || '2910').slice(-4)}</strong>) to start delivery.
+                              </p>
+                            </div>
+                            <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-white text-slate-900 border border-slate-200 shrink-0">
+                              Code Verified ✓
+                            </span>
+                          </div>
+
+                          {matchedOrd.counterDispatchedToRiderAt ? (
+                            <div className="p-3 rounded-lg bg-indigo-600 text-white text-xs font-extrabold flex items-center justify-between">
+                              <span>
+                                ✓ Parcel Marked Dispatched from {matchedOrd.pickupCounterNumber || 'Counter #2'}! Rider can now enter last 4 digits ({(matchedOrd.packetId || '2910').slice(-4)}) in Rider Portal.
+                              </span>
+                              <span>
+                                {new Date(matchedOrd.counterDispatchedToRiderAt).toLocaleTimeString(
+                                  'en-IN'
+                                )}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = dispatchOrderToRiderAtCounter({
+                                    orderId: matchedOrd.id,
+                                    code8Digit:
+                                      matchedOrd.riderPickupCode8Digit || counterCode8Input,
+                                    staffName: `${currentUser.name} (${currentRole})`,
+                                  });
+                                  setCounterFeedback({
+                                    type: res.success ? 'success' : 'error',
+                                    message: res.message,
+                                  });
+                                }}
+                                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer transition shadow-xs"
+                              >
+                                ✓ Verify 8-Digit Rider Code &amp; Mark Dispatched from Counter
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+
+          </div>
 
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
             {/* Filter Bar */}
@@ -1612,6 +2657,19 @@ export const AdminDashboard: React.FC = () => {
                   <option value="cancelled">Cancelled</option>
                 </select>
 
+                <span className="text-xs text-slate-500">Tier:</span>
+                <select
+                  value={customerSegmentFilter}
+                  onChange={(e) => setCustomerSegmentFilter(e.target.value as any)}
+                  className="text-xs px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-600 cursor-pointer font-medium"
+                >
+                  <option value="all">All Tiers</option>
+                  <option value="A">Tier A: Good VIP</option>
+                  <option value="B">Tier B: Standard</option>
+                  <option value="C">Tier C: Caution</option>
+                  <option value="D">Tier D: Fraud (COD Blocked)</option>
+                </select>
+
                 <button
                   type="button"
                   onClick={handleExportOrdersCsv}
@@ -1623,93 +2681,232 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* Orders Table */}
+            {/* Orders Table — Customer Name & Product Name hidden on outer list; shown inside Order Detail */}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
-                    <th className="py-3 px-3">Order ID</th>
-                    <th className="py-3 px-3">Date</th>
-                    <th className="py-3 px-3">Customer</th>
-                    <th className="py-3 px-3">Items & Fulfillment</th>
-                    <th className="py-3 px-3">Total & Refund</th>
-                    <th className="py-3 px-3">Payment</th>
-                    <th className="py-3 px-3">Status</th>
-                    <th className="py-3 px-3 text-right">Actions</th>
+                  <tr className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] border-b border-slate-200">
+                    <th className="py-3 px-3 whitespace-nowrap">Order ID</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Date &amp; Time</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Status</th>
+                    <th className="py-3 px-3">Delivery Area &amp; Tier</th>
+                    <th className="py-3 px-3">Order Items</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Amount</th>
+                    <th className="py-3 px-3 whitespace-nowrap">Payment</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {filteredOrders.map((order) => (
                     <tr key={order.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3 px-3 font-mono font-bold text-slate-900">{order.id}</td>
-                      <td className="py-3 px-3 text-slate-500">
-                        {new Date(order.createdAt).toLocaleDateString('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </td>
                       <td className="py-3 px-3">
-                        <span className="font-semibold text-slate-900 block">{order.customer.name}</span>
-                        <span className="text-[11px] text-slate-500">{order.customer.phone}</span>
-                        <span className="text-[10px] text-slate-400 block">{order.customer.area}</span>
+                        <button
+                          type="button"
+                          onClick={() => setViewingOrderDetail(order)}
+                          className="font-mono font-black text-blue-600 hover:text-blue-800 text-xs sm:text-sm hover:underline cursor-pointer block whitespace-nowrap"
+                          title="Click to open order and view customer & product details"
+                        >
+                          {order.id}
+                        </button>
                       </td>
-                      <td className="py-3 px-3 max-w-xs">
-                        <div className="space-y-1">
-                          {order.items.map((i, idx) => {
-                            const active = i.activeQuantity !== undefined ? i.activeQuantity : i.quantity;
-                            const hasCancelled = (i.cancelledQuantity || 0) > 0;
-                            return (
-                              <div key={idx} className="flex items-center gap-1.5 flex-wrap text-xs">
-                                <span
-                                  className={`font-medium ${
-                                    active === 0 ? 'line-through text-slate-400' : 'text-slate-800'
-                                  }`}
-                                >
-                                  {i.productName} ({active > 0 ? `x${active}` : '0 active'})
-                                </span>
-                                {hasCancelled && (
-                                  <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 border border-rose-200">
-                                    -{i.cancelledQuantity} {i.cancellationReason ? `(${i.cancellationReason.replace('_', ' ')})` : 'cancelled'}
-                                  </span>
-                                )}
-                              </div>
-                            );
+
+                      <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                        <span className="font-semibold block text-slate-900">
+                          {new Date(order.createdAt).toLocaleDateString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
                           })}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {new Date(order.createdAt).toLocaleTimeString('en-IN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: true,
+                          })}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="flex flex-col items-start gap-1.5">
+                          <span
+                            className={`text-[11px] font-bold px-2.5 py-1 rounded-full border uppercase tracking-wider inline-block ${
+                              order.orderStatus === 'delivered'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : order.orderStatus === 'out_for_delivery' || order.orderStatus === 'assigned_to_delivery'
+                                ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                : order.orderStatus === 'packed' || order.orderStatus === 'confirmed' || order.orderStatus === 'in_progress'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : order.orderStatus === 'cancelled' || order.orderStatus === 'returned'
+                                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {order.orderStatus === 'payment_verifying'
+                              ? 'VERIFYING PAYMENT'
+                              : order.orderStatus.replace(/_/g, ' ')}
+                          </span>
+
+                          {/* Payment Mode & Quick Automation Action right under Status for Mobile */}
+                          {order.paymentMethod === 'cod' && !order.isPartialPrepaidCod ? (
+                            <>
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                                COD: Rider Collects at Doorstep
+                              </span>
+                              {!order.assignedPackerId &&
+                                ['pending', 'confirmed'].includes(order.orderStatus) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPendingOrderConfirmation({ order, step: 'order' })
+                                    }
+                                    className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-extrabold shadow-2xs cursor-pointer transition"
+                                  >
+                                    Confirm Order &amp; Assign Packer
+                                  </button>
+                                )}
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md">
+                                {order.isPartialPrepaidCod
+                                  ? 'Partial Prepaid + Partial COD'
+                                  : `Full Prepaid (${order.paymentMethod.replace(/_/g, ' ').toUpperCase()})`}
+                              </span>
+                              {(order.paymentStatus === 'verifying' ||
+                                order.orderStatus === 'payment_verifying') && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPendingOrderConfirmation({ order, step: 'payment' })
+                                  }
+                                  className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-extrabold shadow-2xs cursor-pointer transition"
+                                >
+                                  1st: Verify Payment Screenshot
+                                </button>
+                              )}
+                              {order.paymentStatus === 'verified_paid' &&
+                                !order.assignedPackerId &&
+                                ['pending', 'confirmed'].includes(order.orderStatus) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPendingOrderConfirmation({ order, step: 'order' })
+                                    }
+                                    className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-extrabold shadow-2xs cursor-pointer transition"
+                                  >
+                                    2nd: Confirm Order &amp; Assign Packer
+                                  </button>
+                                )}
+                            </>
+                          )}
                         </div>
                       </td>
+
                       <td className="py-3 px-3">
-                        <span className="font-mono font-bold text-slate-900 block">
-                          {formatINR(order.finalTotal)}
-                        </span>
-                        {order.prepaidDiscount && order.prepaidDiscount > 0 && (
-                          <span className="text-[10px] text-emerald-700 font-semibold block">
-                            Prepaid Disc: -{formatINR(order.prepaidDiscount)}
-                          </span>
-                        )}
-                        {order.codExtraCharge && order.codExtraCharge > 0 && (
-                          <span className="text-[10px] text-amber-800 font-semibold block">
-                            COD Charge: +{formatINR(order.codExtraCharge)}
-                          </span>
-                        )}
-                        {order.originalTotal && order.originalTotal !== order.finalTotal && (
-                          <span className="text-[10px] text-slate-400 line-through font-mono block">
-                            Orig: {formatINR(order.originalTotal)}
-                          </span>
-                        )}
-                        {order.refundedAmount && order.refundedAmount > 0 && (
-                          <span className="text-[10px] text-rose-700 font-bold bg-rose-50 px-1.5 py-0.2 rounded border border-rose-200 inline-block mt-0.5">
-                            Refund: {formatINR(order.refundedAmount)}
-                          </span>
+                        {(() => {
+                          const cSegment: CustomerSegment =
+                            order.customer.segment || getCustomerSegment(order.customer.phone || order.userId);
+                          const cConfig = CUSTOMER_SEGMENT_CONFIGS[cSegment] || CUSTOMER_SEGMENT_CONFIGS.A;
+                          return (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded-full border ${cConfig.badgeClass}`}
+                                title={`${cConfig.name}: ${cConfig.summary}`}
+                              >
+                                Tier {cSegment}
+                              </span>
+                              <span className="text-[11px] font-semibold text-slate-700 truncate max-w-[140px]">
+                                {order.customer.area || order.customer.pincode}
+                              </span>
+                            </div>
+                          );
+                        })()}
+                        <button
+                          type="button"
+                          onClick={() => setViewingOrderDetail(order)}
+                          className="text-[10px] font-bold text-blue-600 hover:underline mt-0.5 block cursor-pointer"
+                        >
+                          View customer inside order →
+                        </button>
+                        {(order.assignedPackerName || order.deliveryStaffName) && (
+                          <div className="flex items-center gap-1 flex-wrap mt-1">
+                            {order.assignedPackerName && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200" title={`Assigned Packer: ${order.assignedPackerName}`}>
+                                📦 {order.assignedPackerName}
+                              </span>
+                            )}
+                            {order.deliveryStaffName && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200" title={`Assigned Rider: ${order.deliveryStaffName}`}>
+                                🛵 {order.deliveryStaffName}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
-                      <td className="py-3 px-3">
-                        <span className="uppercase text-[10px] font-semibold block text-slate-700">
+
+                      <td className="py-3 px-3 max-w-xs">
+                        {(() => {
+                          const totalUnits = order.items.reduce(
+                            (sum, i) => sum + (i.activeQuantity !== undefined ? i.activeQuantity : i.quantity),
+                            0
+                          );
+                          return (
+                            <div className="space-y-1">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-mono font-bold text-[11px] border border-slate-200">
+                                📦 {totalUnits} {totalUnits === 1 ? 'Unit' : 'Units'} ({order.items.length} {order.items.length === 1 ? 'Item' : 'Items'})
+                              </span>
+                              {order.pickupCounterNumber && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 font-mono font-bold text-[10px] border border-amber-200 ml-1">
+                                  🏪 {order.pickupCounterNumber}
+                                </span>
+                              )}
+                              {order.packetId && (
+                                <div className="flex flex-wrap gap-1 text-[10px] font-mono mt-0.5">
+                                  <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">
+                                    {order.packetId}
+                                  </span>
+                                  {order.bagId && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                      {order.bagId}
+                                    </span>
+                                  )}
+                                  {order.cartonBoxId && (
+                                    <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
+                                      {order.cartonBoxId}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setViewingOrderDetail(order)}
+                                className="text-[10px] font-bold text-blue-600 hover:underline block cursor-pointer"
+                              >
+                                View product names inside order →
+                              </button>
+                            </div>
+                          );
+                        })()}
+                      </td>
+
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className="font-mono font-bold text-slate-900 block text-xs sm:text-sm">
+                          {formatINR(order.finalTotal)}
+                        </span>
+                        {order.prepaidDiscount && order.prepaidDiscount > 0 ? (
+                          <span className="text-[10px] text-emerald-700 font-semibold block">
+                            Prepaid: -{formatINR(order.prepaidDiscount)}
+                          </span>
+                        ) : null}
+                      </td>
+
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className="uppercase text-[10px] font-semibold block text-slate-600">
                           {order.paymentMethod.replace(/_/g, ' ')}
                         </span>
                         <span
-                          className={`text-[10px] font-bold px-1.5 py-0.2 rounded inline-block ${
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded inline-block ${
                             order.paymentStatus === 'verified_paid' || order.paymentStatus === 'paid'
                               ? 'bg-emerald-100 text-emerald-800'
                               : order.paymentStatus === 'verifying' || order.orderStatus === 'payment_verifying'
@@ -1722,353 +2919,90 @@ export const AdminDashboard: React.FC = () => {
                           {order.paymentStatus === 'verified_paid' || order.paymentStatus === 'paid'
                             ? 'PAID'
                             : order.paymentStatus === 'verifying' || order.orderStatus === 'payment_verifying'
-                            ? 'VERIFYING PAYMENT'
+                            ? 'VERIFYING'
                             : order.paymentStatus === 'failed'
-                            ? 'REJECTED'
+                            ? 'FAILED'
                             : 'PENDING'}
                         </span>
-
-                        {order.paymentDetails?.screenshotUrl && (
-                          <div className="mt-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReviewingPaymentOrder(order);
-                                setPaymentReviewNote('');
-                              }}
-                              className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[10px] font-bold cursor-pointer"
-                            >
-                              <img
-                                src={order.paymentDetails.screenshotUrl}
-                                alt="Proof"
-                                className="w-4 h-4 rounded object-cover border border-blue-300"
-                              />
-                              <span>View Proof</span>
-                            </button>
-                          </div>
-                        )}
                       </td>
-                      <td className="py-3 px-3">
-                        {(order.rtoRequest?.status === 'pending_store_approval' ||
-                          order.rtoRequest?.status === 'pending' ||
-                          order.orderStatus === 'return_requested') ? (
-                          <div className="space-y-1">
-                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 animate-pulse block">
-                              ⚠️ RTO PENDING STORE APPROVAL
-                            </span>
-                            <span className="text-[10px] text-rose-700 font-semibold block">
-                              Rider: {order.rtoRequest?.riderName || order.deliveryStaffName || 'Rider'}
-                            </span>
-                            <span className="text-[9px] text-slate-500 block truncate max-w-[180px] italic" title={order.rtoRequest?.reasonText || order.rtoRequest?.reason}>
-                              {order.rtoRequest?.reasonText || order.rtoRequest?.reason}
-                            </span>
-                          </div>
-                        ) : (
-                          <span
-                            className={`text-[11px] font-bold px-2 py-0.5 rounded uppercase ${
-                              order.orderStatus === 'delivered'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : order.orderStatus === 'returned'
-                                ? 'bg-rose-100 text-rose-900 border border-rose-300 font-black'
-                                : order.orderStatus === 'cancelled'
-                                ? 'bg-rose-100 text-rose-800'
-                                : order.orderStatus === 'partially_cancelled'
-                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                : order.orderStatus === 'payment_verifying'
-                                ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                                : order.orderStatus === 'in_progress'
-                                ? 'bg-blue-100 text-blue-800 border border-blue-300'
-                                : order.orderStatus === 'awaiting_whatsapp_confirmation'
-                                ? 'bg-amber-100 text-amber-800'
-                                : order.orderStatus === 'out_for_delivery'
-                                ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
-                                : 'bg-blue-100 text-blue-800'
-                            }`}
-                          >
-                            {order.orderStatus === 'payment_verifying'
-                              ? 'VERIFYING PAYMENT'
-                              : order.orderStatus.replace(/_/g, ' ')}
-                          </span>
-                        )}
 
-                        {/* Express Courier / Shiprocket or In-House Rider Badge & AWB */}
-                        {order.dispatchDetails ? (
-                          <div className="mt-1 space-y-1 text-[10px]">
-                            {order.dispatchDetails.fulfillmentType === 'express_partner' ? (
-                              <div className="bg-indigo-50/80 border border-indigo-200 text-indigo-900 rounded-md p-1.5 shadow-2xs">
-                                <div className="font-bold flex items-center justify-between text-[10px]">
-                                  <span className="flex items-center gap-1">
-                                    <Truck className="w-3 h-3 text-indigo-600" />
-                                    {order.dispatchDetails.carrier} Express
-                                  </span>
-                                  {order.dispatchDetails.trackingUrl && (
-                                    <a
-                                      href={order.dispatchDetails.trackingUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5 font-semibold text-[9px]"
-                                      title="Open Live Courier Tracking"
-                                    >
-                                      Track <ExternalLink className="w-2.5 h-2.5" />
-                                    </a>
-                                  )}
-                                </div>
-                                <div className="font-mono text-[9px] text-slate-700 mt-0.5">
-                                  AWB: <span className="font-bold text-slate-900">{order.dispatchDetails.awbNumber}</span>
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="bg-emerald-50/80 border border-emerald-200 text-emerald-900 rounded-md p-1.5 shadow-2xs">
-                                <div className="font-bold flex items-center justify-between text-[10px]">
-                                  <span className="flex items-center gap-1">
-                                    <Truck className="w-3 h-3 text-emerald-600" />
-                                    Rider: {order.dispatchDetails.riderName}
-                                  </span>
-                                  {order.dispatchDetails.riderOtp && (
-                                    <span className="font-mono font-bold text-amber-800 bg-amber-100 px-1 py-0.2 rounded text-[9px]">
-                                      OTP: {order.dispatchDetails.riderOtp}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[9px] text-slate-600 mt-0.5">
-                                  Phone: {order.dispatchDetails.riderPhone}
-                                </div>
-                              </div>
-                            )}
-
-                            {order.dispatchDetails.isCod && (
-                              <div className={`text-[9px] font-bold px-1.5 py-0.5 rounded flex items-center justify-between ${
-                                order.dispatchDetails.codCollectedStatus === 'settled_to_admin'
-                                  ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                                  : order.dispatchDetails.codCollectedStatus === 'remitted'
-                                  ? 'bg-blue-100 text-blue-900 border border-blue-300'
-                                  : order.dispatchDetails.codCollectedStatus === 'collected'
-                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                  : 'bg-slate-100 text-slate-700 border border-slate-300'
-                              }`}>
-                                <span>COD: {formatINR(order.dispatchDetails.codAmountToCollect || order.finalTotal)}</span>
-                                <span>
-                                  {order.dispatchDetails.codCollectedStatus === 'settled_to_admin'
-                                    ? '✓ Bank Settled'
-                                    : order.dispatchDetails.codCollectedStatus === 'remitted'
-                                    ? '✓ Remitted to Store'
-                                    : order.dispatchDetails.codCollectedStatus === 'collected'
-                                    ? '✓ In Rider Hand'
-                                    : '⏳ Pending Doorstep'}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        ) : order.deliveryStaffName ? (
-                          <span className="text-[10px] text-slate-500 block mt-0.5">
-                            Rider: {order.deliveryStaffName}
-                          </span>
-                        ) : null}
-
-                        {order.cancellationDetails && (
-                          <span className="text-[10px] text-rose-700 font-semibold block mt-0.5">
-                            {order.cancellationDetails.primaryReason.replace('_', ' ')}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          {/* Approve Dynamic UPI Payment & Move to In Progress */}
-                          {(order.paymentStatus === 'verifying' || order.orderStatus === 'payment_verifying') && (
+                          {/* Full Screen View Button */}
+                          <button
+                            type="button"
+                            onClick={() => setViewingOrderDetail(order)}
+                            className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold text-xs cursor-pointer flex items-center gap-1 shadow-xs transition-colors"
+                            title="View order in full screen"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View Details</span>
+                          </button>
+
+                          {/* If OTP bypass requested, show immediate Review POD button */}
+                          {order.otpBypassRequest?.status === 'pending_approval' ? (
                             <button
                               type="button"
-                              onClick={() => {
-                                if (order.paymentDetails?.screenshotUrl) {
-                                  setReviewingPaymentOrder(order);
-                                  setPaymentReviewNote('');
-                                } else {
-                                  const res = approveUpiPayment(order.id);
-                                  setRtoActionFeedback({
-                                    type: res.success ? 'success' : 'error',
-                                    message: res.message,
-                                  });
-                                  setTimeout(() => setRtoActionFeedback(null), 3500);
-                                }
-                              }}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[11px] cursor-pointer flex items-center gap-1 shadow-xs"
+                              onClick={() => setViewingOrderDetail(order)}
+                              className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-black text-xs cursor-pointer flex items-center gap-1 shadow-xs animate-pulse"
+                              title="Customer denied OTP! Store review and POD approval required."
                             >
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Approve &amp; Confirm</span>
+                              <span>⚠️ Review POD</span>
                             </button>
-                          )}
-
-                          {/* Quick state transitions */}
-                          {order.orderStatus === 'awaiting_whatsapp_confirmation' && (
+                          ) : order.orderStatus === 'packed' ? (
                             <button
-                              onClick={() =>
-                                updateOrderStatus(
-                                  order.id,
-                                  'confirmed',
-                                  'WhatsApp inquiry confirmed by store manager',
-                                  'Store Manager'
-                                )
-                              }
-                              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[11px] cursor-pointer"
-                            >
-                              Confirm Order
-                            </button>
-                          )}
-
-                          {(order.orderStatus === 'confirmed' || order.orderStatus === 'in_progress') && (
-                            <button
-                              onClick={() =>
-                                updateOrderStatus(
-                                  order.id,
-                                  'packed',
-                                  'Invoice printed & item packed in warehouse',
-                                  'Store Manager'
-                                )
-                              }
-                              className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-[11px] cursor-pointer"
-                            >
-                              Mark Packed
-                            </button>
-                          )}
-
-                          {/* Dispatch Button: Rider vs Shiprocket Express Partner */}
-                          {(order.orderStatus === 'packed' ||
-                            order.orderStatus === 'confirmed' ||
-                            order.orderStatus === 'in_progress') && (
-                            <button
+                              type="button"
                               onClick={() => setDispatchingOrder(order)}
-                              className="px-2.5 py-1 bg-linear-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded font-bold text-[11px] cursor-pointer flex items-center gap-1 shadow-xs"
-                              title="Choose Option 1 (In-House Rider) or Option 2 (Express Shiprocket Delivery with AWB)"
+                              className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold text-xs cursor-pointer flex items-center gap-1 shadow-xs"
+                              title="Dispatch order via Express 3P Partner or In-House Rider"
                             >
                               <Truck className="w-3.5 h-3.5" />
-                              <span>Dispatch (Rider / Shiprocket)</span>
+                              <span>Dispatch</span>
                             </button>
+                          ) : (
+                            <span
+                              className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-1 rounded-lg border border-slate-200"
+                              title="Packing and order status updates are managed strictly via WMS Desk & Rider Handover"
+                            >
+                              WMS Managed
+                            </span>
                           )}
 
-                          {/* Out for delivery & Manual Mark Delivered actions for Admin and Store */}
-                          {(order.orderStatus === 'out_for_delivery' ||
-                            order.orderStatus === 'assigned_to_delivery' ||
-                            order.orderStatus === 'packed') && (
-                            <>
-                              {order.orderStatus === 'out_for_delivery' && (
-                                <button
-                                  onClick={() => setDispatchingOrder(order)}
-                                  className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded font-semibold text-[10px] cursor-pointer flex items-center gap-1"
-                                  title="Update Courier / AWB tracking info"
-                                >
-                                  <Truck className="w-3 h-3 text-blue-600" />
-                                  <span>AWB / Rider</span>
-                                </button>
-                              )}
+                          {/* Print Invoice */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedOrderForModal(order);
+                              setActiveModal('invoice');
+                            }}
+                            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+                            title="Print Invoice"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
 
-                              {/* Collect COD Button for Doorstep Cash/UPI */}
-                              {order.orderStatus === 'out_for_delivery' &&
-                                (order.paymentMethod === 'cod' || order.dispatchDetails?.isCod) &&
-                                order.paymentStatus !== 'verified_paid' && (
-                                  <button
-                                    onClick={() => setCollectingCodOrder(order)}
-                                    className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded font-bold text-[11px] cursor-pointer flex items-center gap-1"
-                                    title="Record Cash on Delivery collection by rider or courier partner"
-                                  >
-                                    <Banknote className="w-3.5 h-3.5 text-amber-600" />
-                                    <span>Collect COD</span>
-                                  </button>
-                                )}
-
-                              {/* Manual Mark Delivered Button for Admin & Store */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const isCod =
-                                    order.paymentMethod === 'cod' || order.dispatchDetails?.isCod;
-                                  const actorLabel = isSuperAdmin
-                                    ? `Admin (${currentUser.name})`
-                                    : `Store (${currentUser.name})`;
-                                  completeDelivery(order.id, {
-                                    collectedAmount: isCod ? order.finalTotal : 0,
-                                    paymentMethodCollected: 'cash',
-                                    receiverName: order.customer.name,
-                                    note: `Manually marked Delivered by ${actorLabel}`,
-                                    deliveryPinEntered: 'MANUAL_ADMIN_STORE',
-                                    verifiedOtp: false,
-                                  });
-                                  setRtoActionFeedback({
-                                    type: 'success',
-                                    message: `Order ${order.id} manually marked as Delivered by ${actorLabel}.`,
-                                  });
-                                  setTimeout(() => setRtoActionFeedback(null), 3500);
-                                }}
-                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[11px] cursor-pointer flex items-center gap-1 shadow-xs"
-                                title="Manually mark this order as Delivered (Admin / Store Override)"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Mark Delivered</span>
-                              </button>
-                            </>
-                          )}
-
-                          {/* Review RTO Request Action Button */}
-                          {(order.rtoRequest?.status === 'pending_store_approval' ||
-                            order.rtoRequest?.status === 'pending' ||
-                            order.orderStatus === 'return_requested') && (
+                          {/* View in FulfillmentOS Picklist Station (COCO stores & Super Admin only) */}
+                          {(isSuperAdmin || isCocoStore) && (
                             <button
                               type="button"
                               onClick={() => {
-                                setReviewingRtoOrder(order);
-                                setRtoReviewDecision('approved');
-                                setRtoReviewNotes('RTO approved. Package received back into store shelf inventory.');
+                                setSelectedWmsOrderId(order.id);
+                                setActiveTab('wms_coco');
                               }}
-                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded font-bold text-[11px] cursor-pointer shadow-xs flex items-center gap-1 animate-pulse"
-                              title="Review RTO failure reason and approve package return or instruct re-delivery"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold cursor-pointer transition-colors"
+                              title="Open in FullfilmentOS"
                             >
-                              <RotateCcw className="w-3 h-3" />
-                              <span>Review RTO</span>
+                              <Boxes className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>FullfilmentOS</span>
                             </button>
                           )}
-
-                          {/* Store Full / Partial Item & Quantity Cancellation (Shortage/Damage/Expiry) */}
-                          {order.orderStatus !== 'cancelled' && order.orderStatus !== 'delivered' && (
-                            <button
-                              onClick={() => setCancellingOrder(order)}
-                              className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded font-bold text-[10px] cursor-pointer flex items-center gap-1 shadow-2xs transition-colors"
-                              title="Cancel whole order or specific SKU/quantity (Shortage, Damage, or Expiry)"
-                            >
-                              <PackageX className="w-3.5 h-3.5 text-rose-600" />
-                              <span>Cancel / Short</span>
-                            </button>
-                          )}
-
-                          {order.paymentStatus !== 'verified_paid' &&
-                            order.paymentStatus !== 'verifying' &&
-                            order.orderStatus !== 'payment_verifying' &&
-                            order.paymentMethod !== 'cod' &&
-                            !order.dispatchDetails?.isCod && (
-                              <button
-                                onClick={() => verifyOrderPayment(order.id)}
-                                className="px-2 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded font-bold text-[10px] cursor-pointer"
-                                title="Verify Payment"
-                              >
-                                Mark Paid
-                              </button>
-                            )}
-
-                        {/* Print Invoice */}
-                        <button
-                          onClick={() => {
-                            setSelectedOrderForModal(order);
-                            setActiveModal('invoice');
-                          }}
-                          className="p-1 text-slate-500 hover:text-slate-900 rounded cursor-pointer"
-                          title="Print Invoice"
-                        >
-                          <Printer className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -2078,11 +3012,48 @@ export const AdminDashboard: React.FC = () => {
         <ReturnRefundManager />
       )}
 
+      {/* TAB: FULFILLMENTOS WAREHOUSE MANAGEMENT SYSTEM (STRICTLY COCO STORES + SUPER ADMIN) */}
+      {activeTab === 'wms_coco' && (
+        isSuperAdmin || isCocoStore ? (
+          <WmsStation
+            initialOrderId={selectedWmsOrderId}
+            onBackToAdmin={() => {
+              setSelectedWmsOrderId(null);
+              setActiveTab('orders');
+            }}
+          />
+        ) : (
+          <div className="bg-white rounded-2xl border border-amber-200 p-6 sm:p-8 shadow-xs max-w-2xl mx-auto text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+              <Boxes className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase">
+                {myStoreOutlet?.ownershipModel || 'Partner'} Store Access Rule
+              </span>
+              <h3 className="text-lg font-extrabold text-slate-900 mt-2">
+                FullfilmentOS is Exclusive to COCO Stores
+              </h3>
+              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                <strong>{myStoreOutlet?.name}</strong> operates under <strong>{myStoreOutlet?.ownershipModel}</strong>. To fulfill and sell inventory through FullfilmentOS, send stock via an <strong>FBA Inbound Request to HubOS</strong> for receiving, Auto-GRN, and pallet putaway.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('supply_chain')}
+              className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+            >
+              Raise FBA Request to HubOS
+            </button>
+          </div>
+        )
+      )}
+
       {/* TAB 3: INVENTORY & STOCK MOVEMENTS */}
       {activeTab === 'inventory' && (
         <div className="space-y-6">
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
                   Real-Time Inventory & Reservation Matrix
@@ -2091,6 +3062,11 @@ export const AdminDashboard: React.FC = () => {
                   Available Stock = On-Hand Stock − Reserved Stock (Oversell Protection)
                 </p>
               </div>
+              {!canAdjustInventory && (
+                <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                  🔒 Read-Only: Admin &amp; Catalogue Manager Cannot Adjust Store Inventory
+                </span>
+              )}
             </div>
 
             <div className="overflow-x-auto">
@@ -2107,12 +3083,19 @@ export const AdminDashboard: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {scopedProducts.map((p) => {
-                    const storeListing = p.sellerListings?.find((sl) => sl.outletId === myStoreId);
-                    const onHandStock = (!isSuperAdmin && storeListing) ? storeListing.stock : p.stock.onHand;
-                    const reservedStock = (!isSuperAdmin && storeListing) ? Math.min(storeListing.stock, p.stock.reserved) : p.stock.reserved;
-                    const available = onHandStock - reservedStock;
-                    const isLow = available <= p.stock.minStockLevel;
+                  {scopedProducts.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-500 text-xs">
+                        No store inventory items found for {myStoreOutlet?.name || 'this store'} yet. Add stock via {isCocoStore ? 'FullfilmentOS Bin Audit / Putaway' : 'HubOS FBA Inbound'} or list products for this store.
+                      </td>
+                    </tr>
+                  ) : (
+                    scopedProducts.map((p) => {
+                      const storeStock = getStoreStockForProduct(p);
+                      const onHandStock = storeStock.onHand;
+                      const reservedStock = storeStock.reserved;
+                      const available = onHandStock - reservedStock;
+                      const isLow = available <= p.stock.minStockLevel;
 
                     return (
                       <tr key={p.id} className="hover:bg-slate-50">
@@ -2142,16 +3125,23 @@ export const AdminDashboard: React.FC = () => {
                           {p.stock.minStockLevel}
                         </td>
                         <td className="py-3 px-3 text-right">
-                          <button
-                            onClick={() => handleOpenAdjustStock(p)}
-                            className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded text-[11px] font-semibold cursor-pointer"
-                          >
-                            Adjust Stock
-                          </button>
+                          {canAdjustInventory ? (
+                            <button
+                              onClick={() => handleOpenAdjustStock(p)}
+                              className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded text-[11px] font-semibold cursor-pointer"
+                            >
+                              Adjust Stock
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 text-slate-500 border border-slate-200 rounded text-[10px] font-bold">
+                              🔒 Store Only
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );
-                  })}
+                  })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -2220,27 +3210,31 @@ export const AdminDashboard: React.FC = () => {
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="p-4 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm font-bold text-slate-900">
-                  {isSuperAdmin
+                  {isCatalogueManager
+                    ? 'Catalogue Manager — Master Product Catalogue & Store Approvals'
+                    : isSuperAdmin
                     ? 'Product Catalogue & Multi-Seller Price Comparison'
                     : `${myStoreOutlet?.name || 'Store'} — Product Catalogue & Stock`}
                 </h3>
-                {pendingApprovalsCount > 0 && isSuperAdmin && (
+                {pendingApprovalsCount > 0 && isCatalogueOrAdmin && (
                   <span className="text-[10px] font-bold bg-amber-500 text-slate-950 px-2 py-0.5 rounded-full">
-                    {pendingApprovalsCount} Pending Review
+                    {pendingApprovalsCount} Store Submission{pendingApprovalsCount > 1 ? 's' : ''} Pending Approval
                   </span>
                 )}
               </div>
               <p className="text-xs text-slate-500">
-                {isSuperAdmin
-                  ? 'Each catalogue item tracks how many stores/sellers offer it, along with their individual selling prices, stock, and margins.'
-                  : 'View selling prices, GST slabs, HSN codes, and available stock for your store.'}
+                {isCatalogueManager
+                  ? 'Create and edit products, and approve or reject new products and edits submitted by stores. Inventory adjustment is disabled.'
+                  : isSuperAdmin
+                  ? 'Master product catalogue and store offers. Store inventory adjustments are restricted for Admin.'
+                  : 'Create or edit products for your store — any store creation or edit is sent to the Catalogue Manager for approval.'}
               </p>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              {isSuperAdmin && (
+              {isCatalogueOrAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowApprovalsModal(true)}
@@ -2254,6 +3248,16 @@ export const AdminDashboard: React.FC = () => {
                   <span>Approvals Queue ({pendingApprovalsCount})</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('cost_manage_engine')}
+                className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                title="Open Store-Wise Cost Manage Engine (Purchase Price, Landed Price, Selling/Sale Price & Min/Max Discount Guardrails)"
+              >
+                <Calculator className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Cost Manage Engine (P&amp;L)</span>
+              </button>
 
               <button
                 type="button"
@@ -2280,35 +3284,206 @@ export const AdminDashboard: React.FC = () => {
                   setProductForAiEdit(null);
                   setShowAiProductModal(true);
                 }}
+                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-2xs cursor-pointer flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Upload / Relist Product</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setProductForAiEdit(null);
+                  setShowAiProductModal(true);
+                }}
                 className="px-3.5 py-1.5 bg-linear-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                <span>✨ AI Assist Upload</span>
+                <span>✨ Catalogue Manager Upload</span>
               </button>
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* MOBILE VIEW: High-Clarity Responsive Product Cards */}
+          <div className="block md:hidden p-3 space-y-3 bg-slate-100/60">
+            {scopedProducts.map((p) => {
+              const currentPrice = p.dealPrice || p.regularPrice;
+              const storeStock = getStoreStockForProduct(p);
+              const availableStock = Math.max(0, storeStock.onHand - storeStock.reserved);
+              const discountPct = p.mrp > currentPrice ? Math.round(((p.mrp - currentPrice) / p.mrp) * 100) : 0;
+
+              return (
+                <div
+                  key={p.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3"
+                >
+                  {/* Top Row: Thumbnail + Product Name + Stock */}
+                  <div className="flex items-start gap-3">
+                    <img
+                      src={p.images[0] || 'https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=400&q=80'}
+                      alt={p.name}
+                      className="w-14 h-14 object-contain rounded-xl bg-slate-50 p-1 border border-slate-200 shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {p.brand && (
+                          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                            {p.brand}
+                          </span>
+                        )}
+                        <span className="text-slate-300">•</span>
+                        <span className="text-[10px] text-slate-400 capitalize">
+                          {p.categoryId.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <h4
+                        onClick={() => setEditingProductFullScreen(p)}
+                        className="font-bold text-slate-900 text-xs sm:text-sm leading-tight hover:text-blue-600 cursor-pointer transition-colors mt-0.5"
+                      >
+                        {p.name}
+                      </h4>
+                      <div className="text-[11px] font-mono text-slate-500 mt-1 flex items-center gap-1.5 flex-wrap">
+                        <span>SKU: {p.sku}</span>
+                        {(() => {
+                          const eans = getProductEans(p);
+                          if (eans.length === 0) {
+                            return (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[10px]">
+                                EAN Missing
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold text-[10px]">
+                              EAN: {eans.join(', ')}
+                            </span>
+                          );
+                        })()}
+                      </div>
+                    </div>
+
+                    {/* Prominent Stock Badge */}
+                    <div className="shrink-0 text-right">
+                      <span
+                        className={`text-[11px] font-black px-2.5 py-1 rounded-full border inline-block whitespace-nowrap ${
+                          availableStock > 5
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : availableStock > 0
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-rose-50 text-rose-800 border-rose-200'
+                        }`}
+                      >
+                        {availableStock > 0 ? `📦 ${availableStock} in stock` : '❌ Out of stock'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Pricing & Badges Bar */}
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 flex-wrap gap-2">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-sm sm:text-base font-black font-mono text-slate-900">
+                        {formatINR(currentPrice)}
+                      </span>
+                      {p.mrp > currentPrice && (
+                        <span className="text-xs font-mono text-slate-400 line-through">
+                          {formatINR(p.mrp)}
+                        </span>
+                      )}
+                      {discountPct > 0 && (
+                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                          {discountPct}% OFF
+                        </span>
+                      )}
+                    </div>
+
+                    {/* JE Assured Pill */}
+                    {p.isJeAssured ? (
+                      <button
+                        type="button"
+                        onClick={() => setJeAssuredModalProduct(p)}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-2xs cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-slate-950" />
+                        <span>JE Assured Active</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setJeAssuredModalProduct(p)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-800 border border-slate-200 cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3 h-3 text-slate-400" />
+                        <span>Request JE Assured</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Action Buttons Row */}
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditingProductFullScreen(p)}
+                      className="py-2 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-slate-300" />
+                      <span>Edit Info</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setJeAssuredModalProduct(p)}
+                      className="py-2 px-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-slate-950" />
+                      <span>JE Assured</span>
+                    </button>
+                  </div>
+
+                  {/* Secondary actions */}
+                  <div className="flex items-center justify-between text-[11px] pt-1 text-slate-500">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProductForVariantsEdit(p);
+                        setShowVariantsModal(true);
+                      }}
+                      className="font-medium text-blue-600 hover:underline cursor-pointer"
+                    >
+                      📐 Variants &amp; Dimensions
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMultiSellerModalProduct(p)}
+                      className="font-medium text-indigo-600 hover:underline cursor-pointer"
+                    >
+                      🏬 Multi-Seller Offers
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* DESKTOP VIEW: Clean Table with Whitespace-Nowrap & Proper Padding */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
-                  <th className="py-2.5 px-3">Product</th>
-                  <th className="py-2.5 px-3">Category</th>
-                  <th className="py-2.5 px-3 font-mono">MRP</th>
-                  <th className="py-2.5 px-3 font-mono">Store Selling Price</th>
-                  <th className="py-2.5 px-3">Sellers & Store Offers</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  {isSuperAdmin && <th className="py-2.5 px-3 font-mono">Purchase Cost</th>}
-                  {isSuperAdmin && <th className="py-2.5 px-3 font-mono">Gross Margin</th>}
-                  <th className="py-2.5 px-3 text-center">Available Stock</th>
-                  <th className="py-2.5 px-3 text-right">Actions</th>
+                <tr className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] border-b border-slate-200">
+                  <th className="py-3 px-3 whitespace-nowrap">Product</th>
+                  <th className="py-3 px-3 whitespace-nowrap">EAN Number(s)</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Category</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Price &amp; MRP</th>
+                  <th className="py-3 px-3 text-center whitespace-nowrap">Available Stock</th>
+                  <th className="py-3 px-3 whitespace-nowrap">JE Assured</th>
+                  <th className="py-3 px-3 whitespace-nowrap">Sellers &amp; Offers</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {scopedProducts.map((p) => {
                   const currentPrice = p.dealPrice || p.regularPrice;
-                  const margin = currentPrice - p.purchaseCost;
-                  const marginPct = Math.round((margin / currentPrice) * 100);
+                  const storeStock = getStoreStockForProduct(p);
+                  const availableStock = Math.max(0, storeStock.onHand - storeStock.reserved);
 
                   const sellers = p.sellerListings && p.sellerListings.length > 0
                     ? p.sellerListings
@@ -2332,127 +3507,208 @@ export const AdminDashboard: React.FC = () => {
                   const maxSellerPrice = Math.max(...sellerPrices);
 
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50">
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-2">
+                    <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                      {/* Product Name, Image & SKU */}
+                      <td className="py-3 px-3 min-w-[240px]">
+                        <div className="flex items-center gap-3">
                           <img
                             src={p.images[0] || 'https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=400&q=80'}
                             alt={p.name}
-                            className="w-9 h-9 object-contain rounded-lg bg-slate-100 p-0.5 border border-slate-200 shrink-0"
+                            className="w-11 h-11 object-contain rounded-xl bg-slate-50 p-1 border border-slate-200 shrink-0"
                           />
-                          <div>
-                            <span className="font-semibold text-slate-900 block line-clamp-1">{p.name}</span>
-                            <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono">
-                              <span>SKU: {p.sku}</span>
-                              {p.brand && <span className="font-sans font-bold text-slate-600">({p.brand})</span>}
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setEditingProductFullScreen(p)}
+                              className="font-bold text-slate-900 text-xs sm:text-sm hover:text-blue-600 block text-left truncate max-w-[280px] cursor-pointer"
+                              title="Click to edit product info in full screen"
+                            >
+                              {p.name}
+                            </button>
+                            <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5 whitespace-nowrap">
+                              {p.brand && <span className="font-semibold text-slate-700">{p.brand}</span>}
+                              <span>•</span>
+                              <span className="font-mono text-slate-400">SKU: {p.sku}</span>
+                              {p.approvalStatus === 'pending' && (
+                                <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-amber-100 text-amber-900 border border-amber-300">
+                                  {p.submittedBy?.actionType === 'edited' ? 'Store Edit Pending' : 'Pending Approval'}
+                                </span>
+                              )}
+                              {p.approvalStatus === 'rejected' && (
+                                <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-rose-100 text-rose-900 border border-rose-300">
+                                  Rejected
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-slate-600 capitalize">
+
+                      {/* Dedicated EAN Number(s) Column */}
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {(() => {
+                          const eans = getProductEans(p);
+                          if (eans.length === 0) {
+                            return (
+                              <span className="text-[10px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                                Required
+                              </span>
+                            );
+                          }
+                          return (
+                            <div className="flex flex-col gap-1">
+                              {eans.map((ean, idx) => (
+                                <span
+                                  key={`${p.id}-ean-${idx}`}
+                                  className={`font-mono text-[11px] px-2 py-0.5 rounded border inline-block w-fit ${
+                                    idx === 0
+                                      ? 'font-bold text-blue-900 bg-blue-50 border-blue-200'
+                                      : 'font-semibold text-slate-700 bg-slate-50 border-slate-200'
+                                  }`}
+                                >
+                                  {ean}
+                                </span>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                      </td>
+
+                      {/* Category */}
+                      <td className="py-3 px-3 text-slate-600 capitalize whitespace-nowrap">
                         {p.categoryId.replace(/_/g, ' ')}
                       </td>
-                      <td className="py-3 px-3 font-mono text-slate-400 line-through">
-                        {formatINR(p.mrp)}
-                      </td>
-                      <td className="py-3 px-3 font-mono font-bold text-slate-900">
-                        {formatINR(currentPrice)}
-                      </td>
 
-                      {/* Multi-Seller Breakdown Cell */}
-                      <td className="py-3 px-3">
-                        <button
-                          type="button"
-                          onClick={() => setMultiSellerModalProduct(p)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold rounded-lg text-[11px] border border-indigo-200/80 cursor-pointer transition-colors shadow-2xs group mb-1.5"
-                          title="Click to view all sellers, their individual selling prices and stock"
-                        >
-                          <Store className="w-3.5 h-3.5 text-indigo-600 group-hover:scale-110 transition-transform" />
-                          <span>
-                            {sellers.length} {sellers.length === 1 ? 'Seller' : 'Sellers'}
-                          </span>
-                          <span className="font-mono text-[10px] text-indigo-600 font-semibold">
-                            ({sellers.length > 1 ? `${formatINR(minSellerPrice)} - ${formatINR(maxSellerPrice)}` : formatINR(minSellerPrice)})
-                          </span>
-                        </button>
-
-                        {/* Inline list of each seller name and price */}
-                        <div className="space-y-1">
-                          {sellers.slice(0, 3).map((s) => (
-                            <div key={s.id} className="text-[10px] text-slate-600 flex items-center justify-between gap-1.5 max-w-[210px] bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200/60">
-                              <span className="truncate font-medium text-slate-700" title={s.sellerName}>
-                                {s.sellerName}
-                              </span>
-                              <span className="font-mono font-bold text-slate-900 shrink-0">
-                                {formatINR(s.sellingPrice)}
-                              </span>
-                            </div>
-                          ))}
-                          {sellers.length > 3 && (
-                            <button
-                              type="button"
-                              onClick={() => setMultiSellerModalProduct(p)}
-                              className="text-[9px] text-indigo-600 hover:text-indigo-800 font-semibold cursor-pointer block text-left"
-                            >
-                              +{sellers.length - 3} more sellers...
-                            </button>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Approval Status Cell */}
-                      <td className="py-3 px-3">
-                        {p.approvalStatus === 'pending' ? (
-                          <button
-                            type="button"
-                            onClick={() => setShowApprovalsModal(true)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200 cursor-pointer"
-                          >
-                            <Clock className="w-3 h-3 text-amber-600" />
-                            <span>Pending Review</span>
-                          </button>
-                        ) : p.approvalStatus === 'rejected' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-                            <span>Rejected</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            <span>Approved & Live</span>
+                      {/* Price & MRP */}
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className="font-mono font-bold text-slate-900 block text-sm">
+                          {formatINR(currentPrice)}
+                        </span>
+                        {p.mrp > currentPrice && (
+                          <span className="font-mono text-slate-400 line-through text-[11px] block">
+                            MRP: {formatINR(p.mrp)}
                           </span>
                         )}
                       </td>
 
-                      {isSuperAdmin && (
-                        <td className="py-3 px-3 font-mono text-slate-600">
-                          {formatINR(p.purchaseCost)}
-                        </td>
-                      )}
-                      {isSuperAdmin && (
-                        <td className="py-3 px-3 font-mono">
-                          <span className="font-bold text-purple-700">
-                            {formatINR(margin)}
-                          </span>{' '}
-                          <span className="text-[10px] text-slate-500">({marginPct}%)</span>
-                        </td>
-                      )}
-                      <td className="py-3 px-3 text-center font-mono font-bold">
-                        {p.stock.onHand - p.stock.reserved}
+                      {/* Prominent Available Stock */}
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-block font-mono font-black text-xs px-3 py-1 rounded-full border ${
+                            availableStock > 5
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : availableStock > 0
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-rose-50 text-rose-800 border-rose-200'
+                          }`}
+                        >
+                          {availableStock > 0 ? `${availableStock} in stock` : '0 (Out of stock)'}
+                        </span>
+                      </td>
+
+                      {/* JE Assured Badge & Request */}
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {p.isJeAssured ? (
+                          <button
+                            type="button"
+                            onClick={() => setJeAssuredModalProduct(p)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-2xs hover:from-amber-500 hover:to-amber-600 cursor-pointer transition-all"
+                            title="Click to view full screen JE Assured certification details"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 text-slate-950" />
+                            <span>JE Assured Active</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setJeAssuredModalProduct(p)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 cursor-pointer transition-colors"
+                            title="Request JE Assured certification badge in full screen"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                            <span>Request Badge</span>
+                          </button>
+                        )}
+                      </td>
+
+                      {/* Multi-Seller Breakdown */}
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setMultiSellerModalProduct(p)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold rounded-lg text-[11px] border border-indigo-200/80 cursor-pointer transition-colors"
+                        >
+                          <Store className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>
+                            {sellers.length} {sellers.length === 1 ? 'Seller' : 'Sellers'}
+                          </span>
+                        </button>
                       </td>
 
                       {/* Actions */}
-                      <td className="py-3 px-3 text-right">
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5 justify-end">
+                          {isCatalogueOrAdmin && p.approvalStatus === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = approveProduct(p.id);
+                                  setRtoActionFeedback({ type: 'success', message: res.message });
+                                  setTimeout(() => setRtoActionFeedback(null), 3500);
+                                }}
+                                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                                title="Approve store created/edited product"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Approve</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = rejectProduct(p.id, 'Rejected by Catalogue Manager during catalogue audit.');
+                                  setRtoActionFeedback({ type: 'error', message: res.message });
+                                  setTimeout(() => setRtoActionFeedback(null), 3500);
+                                }}
+                                className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                                title="Reject store created/edited product"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                <span>Reject</span>
+                              </button>
+                            </>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setEditingProductFullScreen(p)}
+                            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 shadow-2xs"
+                            title="Edit product information in full screen"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-slate-300" />
+                            <span>Edit Info</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setJeAssuredModalProduct(p)}
+                            className="px-2.5 py-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black rounded-lg text-xs cursor-pointer transition-all inline-flex items-center gap-1 shadow-2xs"
+                            title="Open JE Assured Quality Audit and Badge in full screen"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 text-slate-950" />
+                            <span>JE Assured</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => {
                               setProductForVariantsEdit(p);
                               setShowVariantsModal(true);
                             }}
-                            className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors inline-flex items-center gap-1"
-                            title="Edit physical dimensions, volumetric weight, color swatches, sizes and hardware modules"
+                            className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold cursor-pointer transition-colors inline-flex items-center gap-1"
+                            title="Edit variants and dimensions"
                           >
-                            <span>📐 Variants & Dimensions</span>
+                            <span>📐</span>
                           </button>
 
                           <button
@@ -2461,25 +3717,10 @@ export const AdminDashboard: React.FC = () => {
                               setProductForAiEdit(p);
                               setShowAiProductModal(true);
                             }}
-                            className="px-2.5 py-1 bg-white hover:bg-slate-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors inline-flex items-center gap-1"
-                            title="Modify and edit this product with AI assistant"
+                            className="p-1.5 bg-white hover:bg-slate-100 text-indigo-700 border border-indigo-200 rounded-lg cursor-pointer transition-colors inline-flex items-center"
+                            title="Modify in Catalogue Manager Studio"
                           >
-                            <Sparkles className="w-3 h-3 text-indigo-600" />
-                            <span>AI Edit</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedProductForPromoRequest(p.id);
-                              setMenuGroupFilter('catalog');
-                              setActiveTab('promotional_pages');
-                            }}
-                            className="px-2.5 py-1 bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-600 hover:to-rose-700 text-white rounded-lg text-[11px] font-bold cursor-pointer transition-colors inline-flex items-center gap-1 shadow-2xs"
-                            title="Request a dedicated Promotional Landing Page and JE Assured Review for this product"
-                          >
-                            <Flame className="w-3 h-3 fill-amber-200 text-amber-200" />
-                            <span>Request Promo</span>
+                            <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
                           </button>
                         </div>
                       </td>
@@ -2492,34 +3733,56 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 5: LOCAL DELIVERY & COVERAGE */}
-      {activeTab === 'delivery' && (
+      {/* TAB 5: LOCAL DELIVERY & COVERAGE (STORES & SUPER ADMIN ONLY) */}
+      {activeTab === 'delivery' && !isMotherHubRole && !isB2bDealerRole && (
         <DeliveryZoneManager />
       )}
 
-      {/* TAB: COUPONS & REFER & EARN HUB (SUPER ADMIN ONLY) */}
-      {activeTab === 'coupons_referrals' && isSuperAdmin && <ReferralAndCouponManager />}
+      {/* TAB: COUPONS, CASHBACK & REFER & EARN HUB */}
+      {activeTab === 'coupons_referrals' &&
+        (isSuperAdmin || (isMarketingPortal && marketingPerms.cashbackAndCoupons)) && (
+          <ReferralAndCouponManager />
+        )}
 
-      {/* TAB: PROMOTIONS & DEDICATED LANDING PAGES + JE ASSURED SOP (STORE + SUPER ADMIN) */}
-      {activeTab === 'promotional_pages' && (
-        <PromotionalPagesManager
-          preselectedProductId={selectedProductForPromoRequest}
-          initialOpenRequestModal={Boolean(selectedProductForPromoRequest)}
-          onClearPreselectedProduct={() => setSelectedProductForPromoRequest(null)}
-        />
-      )}
+      {/* TAB: PROMOTIONS & DEDICATED LANDING PAGES + JE ASSURED SOP */}
+      {activeTab === 'promotional_pages' &&
+        (!isMarketingPortal || marketingPerms.promotionSaleAndJeAssured) && (
+          <PromotionalPagesManager
+            preselectedProductId={selectedProductForPromoRequest}
+            initialOpenRequestModal={Boolean(selectedProductForPromoRequest)}
+            onClearPreselectedProduct={() => setSelectedProductForPromoRequest(null)}
+          />
+        )}
 
-      {/* TAB: MAHA SALE PARTICIPATION & FLASH DEALS CAMPAIGNS (STORE + SUPER ADMIN) */}
-      {activeTab === 'maha_sale_campaigns' && <MahaSaleCampaignManager />}
+      {/* TAB: MAHA SALE PARTICIPATION & FLASH DEALS CAMPAIGNS */}
+      {activeTab === 'maha_sale_campaigns' &&
+        (!isMarketingPortal || marketingPerms.mahaSaleSlotsAndDeals) && (
+          <MahaSaleCampaignManager />
+        )}
 
-      {/* TAB 6: FESTIVE CAMPAIGNS (SUPER ADMIN ONLY) */}
-      {activeTab === 'campaigns' && isSuperAdmin && <FestivalCampaignManager />}
+      {/* TAB 6: FESTIVE & SALE CAMPAIGNS */}
+      {activeTab === 'campaigns' &&
+        (isSuperAdmin || (isMarketingPortal && marketingPerms.saleAndFestiveCampaigns)) && (
+          <FestivalCampaignManager />
+        )}
 
       {/* TAB: SEO, GOOGLE CRAWLER, SITEMAPS & MARKETING */}
-      {activeTab === 'seo_marketing' && <SeoMarketingHub />}
+      {activeTab === 'seo_marketing' &&
+        (!isMarketingPortal || marketingPerms.seoAndMarketing) && (
+          <SeoMarketingHub />
+        )}
 
-      {/* TAB: CHATBOT AI & KNOWLEDGE BASE TRAINING (SUPER ADMIN ONLY) */}
-      {activeTab === 'chatbot_ai' && isSuperAdmin && <ChatbotAiTrainingManager />}
+      {/* TAB: CHATBOT AI & TRAINING */}
+      {activeTab === 'chatbot_ai' &&
+        (isSuperAdmin || (isMarketingPortal && marketingPerms.chatbotAndExecutiveChat)) && (
+          <ChatbotAiTrainingManager />
+        )}
+
+      {/* TAB: STUDIOOS CUSTOMER EXECUTIVE LIVE CHAT */}
+      {activeTab === 'studio_live_chat' &&
+        (isSuperAdmin || (isMarketingPortal && marketingPerms.chatbotAndExecutiveChat)) && (
+          <StudioLiveChatManager />
+        )}
 
       {/* TAB 7: SETTINGS (SUPER ADMIN ONLY) */}
       {activeTab === 'settings' && isSuperAdmin && (
@@ -2638,6 +3901,428 @@ export const AdminDashboard: React.FC = () => {
                   <span className="text-[10px] text-slate-500 font-medium hidden sm:inline">
                     {assuredTaglineEdit}
                   </span>
+                </div>
+              </div>
+            </div>
+
+            {/* WMS & Order Fulfillment Automation Engine Card */}
+            <div className="pt-4 border-t border-slate-200">
+              <div className="flex items-center gap-2 mb-3">
+                <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900">
+                    WMS & Order Fulfillment Automation Engine
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Automate payment verification, dual confirmation popups, on-duty packer/rider dispatch, and surge throttling.
+                  </p>
+                </div>
+              </div>
+
+              {/* SECTION A: Dual Sequential Popups */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 mb-3">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-700 block">
+                  1. Order Placement Popups (Admin & Store Panel)
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="flex items-start gap-2.5 p-2.5 bg-white rounded-lg border border-slate-200 cursor-pointer hover:border-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={autoPopupPaymentConfirmationEdit}
+                      onChange={(e) => setAutoPopupPaymentConfirmationEdit(e.target.checked)}
+                      className="mt-0.5 rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                    />
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">
+                        1st: Payment Confirmation Popup
+                      </span>
+                      <span className="text-[10px] text-slate-500 leading-tight block">
+                        Verify UPI screenshot, UTR, or COD details immediately upon order placement.
+                      </span>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 p-2.5 bg-white rounded-lg border border-slate-200 cursor-pointer hover:border-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={autoPopupOrderConfirmationEdit}
+                      onChange={(e) => setAutoPopupOrderConfirmationEdit(e.target.checked)}
+                      className="mt-0.5 rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                    />
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">
+                        2nd: Order Confirmation Popup
+                      </span>
+                      <span className="text-[10px] text-slate-500 leading-tight block">
+                        Accept order and trigger automated COCO store warehouse routing.
+                      </span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              {/* SECTION B: COCO Store Packer Automation & Duty Rules */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 mb-3">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-700 block">
+                  2. COCO Store Packer Assignment & SLA Rules
+                </span>
+                <div className="space-y-2.5">
+                  <label className="flex items-center justify-between p-2.5 bg-white rounded-lg border border-slate-200 cursor-pointer">
+                    <div className="pr-2">
+                      <span className="font-bold text-slate-900 block text-xs">
+                        Auto-Assign Order to Packer (COCO Store)
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Automatically assign generated picklist and order to an available warehouse packer.
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={autoAssignCocoToPackerEdit}
+                      onChange={(e) => setAutoAssignCocoToPackerEdit(e.target.checked)}
+                      className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label className="flex items-center gap-2 p-2.5 bg-white rounded-lg border border-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={onlyAssignOnDutyPackersEdit}
+                        onChange={(e) => setOnlyAssignOnDutyPackersEdit(e.target.checked)}
+                        className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                      />
+                      <span className="text-xs font-semibold text-slate-800">
+                        Only Assign to On-Duty Packers
+                      </span>
+                    </label>
+
+                    <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-700">Reassign SLA Timeout:</span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min="1"
+                          max="60"
+                          value={packerAssignmentTimeoutMinutesEdit}
+                          onChange={(e) => setPackerAssignmentTimeoutMinutesEdit(Math.max(1, Number(e.target.value)))}
+                          className="w-16 px-2 py-1 border border-slate-300 rounded font-mono text-xs text-right font-bold"
+                        />
+                        <span className="text-xs text-slate-500">mins</span>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-semibold text-slate-700 block">
+                          Per-SKU Order Picking Countdown SLA:
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          Target countdown seconds per SKU (Default: 15s) configured for your store layout &amp; structure.
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <input
+                          type="number"
+                          min="5"
+                          max="180"
+                          value={pickingCountdownSecondsEdit}
+                          onChange={(e) => setPickingCountdownSecondsEdit(Math.max(5, Number(e.target.value)))}
+                          className="w-16 px-2 py-1 border border-slate-300 rounded font-mono text-xs text-right font-bold"
+                        />
+                        <span className="text-xs text-slate-500">sec</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION C: Dispatch Automation (Local Rider vs Express Courier) */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3 mb-3">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-700 block">
+                  3. Packing Complete Dispatch Automation
+                </span>
+                <div className="space-y-2.5">
+                  {/* Local Delivery */}
+                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-bold text-slate-900 block text-xs">
+                          Local Delivery: Auto-Assign to On-Duty Rider
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          When packed, auto-assign immediately to active on-duty delivery rider.
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={autoAssignLocalToRiderEdit}
+                        onChange={(e) => setAutoAssignLocalToRiderEdit(e.target.checked)}
+                        className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-slate-100">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={onlyAssignOnDutyRidersEdit}
+                          onChange={(e) => setOnlyAssignOnDutyRidersEdit(e.target.checked)}
+                          className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                        />
+                        <span className="text-[11px] font-semibold text-slate-800">
+                          Strict: Only On-Duty Riders
+                        </span>
+                      </label>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] text-slate-600 font-medium">Rider SLA Timeout:</span>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min="1"
+                            max="60"
+                            value={riderAssignmentTimeoutMinutesEdit}
+                            onChange={(e) => setRiderAssignmentTimeoutMinutesEdit(Math.max(1, Number(e.target.value)))}
+                            className="w-14 px-1.5 py-0.5 border border-slate-300 rounded font-mono text-xs text-right font-bold"
+                          />
+                          <span className="text-[11px] text-slate-500">mins</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Express Delivery */}
+                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-bold text-slate-900 block text-xs">
+                          Express Delivery: Create Shipment & AWB Popup
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          Prompt Admin/Store desk to generate AWB and share tracking URL with customer.
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={expressShipmentPopupEnabledEdit}
+                        onChange={(e) => setExpressShipmentPopupEnabledEdit(e.target.checked)}
+                        className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
+                      <span className="text-[11px] text-slate-600 font-medium">Default Express Carrier:</span>
+                      <select
+                        value={defaultExpressCarrierEdit}
+                        onChange={(e) => setDefaultExpressCarrierEdit(e.target.value as ExpressCarrierName)}
+                        className="text-xs px-2 py-1 bg-slate-50 border border-slate-300 rounded font-semibold cursor-pointer"
+                      >
+                        <option value="BlueDart">BlueDart Express</option>
+                        <option value="Delhivery">Delhivery</option>
+                        <option value="Shiprocket">Shiprocket Multi-Carrier</option>
+                        <option value="DTDC">DTDC</option>
+                        <option value="SpeedPost">India Post (SpeedPost)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION D: Unidirectional Status Lock */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2 mb-3">
+                <div className="flex items-center justify-between">
+                  <div className="pr-2">
+                    <span className="text-xs font-bold text-slate-900 block">
+                      Strict Unidirectional Order Status Lock
+                    </span>
+                    <span className="text-[10px] text-slate-500 block">
+                      Once an order status advances forward, previous stages are automatically locked and disabled to prevent accidental status rollbacks.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={strictStatusProgressionEdit}
+                    onChange={(e) => setStrictStatusProgressionEdit(e.target.checked)}
+                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* SECTION E: Surge Protection (Storefront Throttling) */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Flame className="w-3.5 h-3.5 text-rose-600" />
+                      <span>Storefront Surge Protection (High Volume Throttling)</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      When pending packing queue exceeds threshold, pause customer ordering with countdown timer.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={surgeThrottlingEnabledEdit}
+                    onChange={(e) => setSurgeThrottlingEnabledEdit(e.target.checked)}
+                    className="rounded text-rose-600 focus:ring-rose-500 w-4 h-4 cursor-pointer"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-700">Queue Limit to Pause:</span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={surgePendingPackThresholdEdit}
+                        onChange={(e) => setSurgePendingPackThresholdEdit(Math.max(1, Number(e.target.value)))}
+                        className="w-14 px-2 py-0.5 border border-slate-300 rounded font-mono text-xs text-right font-bold"
+                      />
+                      <span className="text-[11px] text-slate-500">orders</span>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-700">Cooldown Duration:</span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min="1"
+                        max="120"
+                        value={surgeCooldownMinutesEdit}
+                        onChange={(e) => setSurgeCooldownMinutesEdit(Math.max(1, Number(e.target.value)))}
+                        className="w-14 px-2 py-0.5 border border-slate-300 rounded font-mono text-xs text-right font-bold"
+                      />
+                      <span className="text-[11px] text-slate-500">mins</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                    Storefront Alert Banner Message:
+                  </label>
+                  <input
+                    type="text"
+                    value={surgeCustomMessageEdit}
+                    onChange={(e) => setSurgeCustomMessageEdit(e.target.value)}
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                    placeholder="We are facing high order volume please check back in some time"
+                  />
+                </div>
+
+                {/* Manual Pause / Resume Quick Controls */}
+                <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={`w-2.5 h-2.5 rounded-full ${
+                        isSurgeThrottleActive ? 'bg-rose-500 animate-ping' : 'bg-emerald-500'
+                      }`}
+                    />
+                    <span className="text-xs font-bold text-slate-800">
+                      Surge Status: {isSurgeThrottleActive ? 'Active (Throttled)' : 'Normal Operations'}
+                    </span>
+                    {isSurgeThrottleActive && surgeRemainingSeconds > 0 && (
+                      <span className="font-mono text-xs font-black text-rose-600">
+                        ({Math.floor(surgeRemainingSeconds / 60)}m {surgeRemainingSeconds % 60}s left)
+                      </span>
+                    )}
+                  </div>
+
+                  {isSurgeThrottleActive ? (
+                    <button
+                      type="button"
+                      onClick={() => resumeSurgeOrders()}
+                      className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-xs"
+                    >
+                      Resume Orders Now
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => triggerManualSurgePause(surgeCooldownMinutesEdit)}
+                      className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-xs"
+                    >
+                      Pause Orders Manually
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* SECTION F: Customer Segmentation & COD Fraud Block (Internal Ops) */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                      <span>COD Fraud Defense & Customer Segmentation (Internal Operations)</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500 block mt-0.5">
+                      Strict internal fraud control. Risk tiers (A, B, C, D) are hidden from customers. Segment D accounts are blocked from 100% Cash on Delivery and can only order via Partial COD or Prepaid.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={blockCodForSegmentDEdit}
+                    onChange={(e) => setBlockCodForSegmentDEdit(e.target.checked)}
+                    className="rounded text-rose-600 focus:ring-rose-500 w-4 h-4 cursor-pointer"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-semibold text-slate-700 block">Max Order Value for 100% COD:</span>
+                      <span className="text-[10px] text-slate-500">Orders above this limit require Partial Prepaid</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs font-bold text-slate-500">₹</span>
+                      <input
+                        type="number"
+                        min="1000"
+                        step="1000"
+                        value={codMaxOrderValueEdit}
+                        onChange={(e) => setCodMaxOrderValueEdit(Math.max(1000, Number(e.target.value)))}
+                        className="w-20 px-2 py-0.5 border border-slate-300 rounded font-mono text-xs text-right font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 bg-white rounded-lg border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-semibold text-slate-700 block">Partial COD Minimum Advance:</span>
+                      <span className="text-[10px] text-slate-500">Deposit required to book high-value/restricted COD</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min="5"
+                        max="80"
+                        value={partialCodDepositPercentageEdit}
+                        onChange={(e) => setPartialCodDepositPercentageEdit(Math.min(80, Math.max(5, Number(e.target.value))))}
+                        className="w-14 px-2 py-0.5 border border-slate-300 rounded font-mono text-xs text-right font-bold"
+                      />
+                      <span className="text-[11px] text-slate-500">%</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between p-2.5 bg-rose-50/70 border border-rose-200 rounded-lg text-xs">
+                  <div className="flex items-center gap-2">
+                    <Ban className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span className="text-rose-900 font-semibold text-[11px]">
+                      Manage, block or unblock customer phone numbers directly:
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('payment_gateways')}
+                    className="px-2.5 py-1 bg-white hover:bg-rose-100 text-rose-700 border border-rose-300 rounded text-[11px] font-bold cursor-pointer transition-colors"
+                  >
+                    Open Risk & Gateway Manager →
+                  </button>
                 </div>
               </div>
             </div>
@@ -2792,11 +4477,14 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB: OUTLETS & MULTI-BRANCH MANAGEMENT (SUPER ADMIN ONLY) */}
       {activeTab === 'outlets' && isSuperAdmin && <OutletsManager />}
 
-      {/* TAB: INTER-OUTLET STOCK TRANSFERS */}
-      {activeTab === 'stock_transfers' && <StockTransfersManager />}
+      {/* TAB: INTER-OUTLET STOCK TRANSFERS (STORES & SUPER ADMIN ONLY - NOT MOTHER HUB) */}
+      {activeTab === 'stock_transfers' && !isMotherHubRole && !isB2bDealerRole && <StockTransfersManager />}
 
-      {/* TAB: BARCODES & GTIN LOOKUP */}
-      {activeTab === 'barcodes' && <BarcodeCatalogManager />}
+      {/* TAB: MOTHER HUB & B2B SUPPLY CHAIN SUITE */}
+      {activeTab === 'supply_chain' && <MotherHubSupplyChainManager />}
+
+      {/* TAB: BARCODES & GTIN LOOKUP (SUPER ADMIN ONLY - STORES DO NOT REQUIRE GTIN BARCODE) */}
+      {activeTab === 'barcodes' && isSuperAdmin && <BarcodeCatalogManager />}
 
       {/* TAB: SEPARATE CATEGORY & SUBCATEGORY MASTER SECTION */}
       {activeTab === 'categories_master' && <CategoryMasterManager />}
@@ -2823,17 +4511,43 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB: GST & TAXATION COMPLIANCE (SUPER ADMIN) */}
       {activeTab === 'gst_taxation' && isSuperAdmin && <GstTaxationManager />}
 
-      {/* TAB: BULK ORDER DISCOUNTS & RULES ENGINE (SUPER ADMIN) */}
-      {activeTab === 'bulk_discounts' && isSuperAdmin && <BulkDiscountManager />}
+      {/* TAB: BULK ORDER DISCOUNTS & RULES ENGINE */}
+      {activeTab === 'bulk_discounts' &&
+        (isSuperAdmin || (isMarketingPortal && marketingPerms.bulkDiscounts)) && (
+          <BulkDiscountManager />
+        )}
 
       {/* TAB: STORE & STAFF LOGINS MANAGER (SUPER ADMIN) */}
       {activeTab === 'store_logins' && isSuperAdmin && <StoreStaffAuthManager />}
 
-      {/* TAB: BRANDING, THEME & IDENTITY MANAGER (SUPER ADMIN) */}
-      {activeTab === 'branding' && isSuperAdmin && <AdminBrandingManager />}
+      {/* TAB: MARKETING PORTAL STAFF & ACCESS CONTROL */}
+      {activeTab === 'marketing_staff' &&
+        (isSuperAdmin || isMarketingManager || (isMarketingPortal && currentUser.role === 'super_admin')) && (
+          <MarketingStaffManager />
+        )}
 
-      {/* TAB: HOMEPAGE BUILDER & 9 SECTIONS CMS (SUPER ADMIN) */}
-      {activeTab === 'homepage_builder' && isSuperAdmin && <HomepageLayoutManager />}
+      {/* TAB: BRANDING, THEME & IDENTITY MANAGER */}
+      {activeTab === 'branding' &&
+        (isSuperAdmin || (isMarketingPortal && marketingPerms.brandingAndTheme)) && (
+          <AdminBrandingManager />
+        )}
+
+      {/* TAB: HOMEPAGE BUILDER & 9 SECTIONS CMS */}
+      {activeTab === 'homepage_builder' &&
+        (isSuperAdmin || (isMarketingPortal && marketingPerms.homepageBuilder)) && (
+          <HomepageLayoutManager />
+        )}
+
+      {/* FALLBACK WHEN MARKETING STAFF HAS ZERO MODULE PERMISSIONS */}
+      {isMarketingPortal && allMenuTabs.length === 0 && (
+        <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center space-y-2 shadow-xs">
+          <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto" />
+          <h3 className="text-base font-extrabold text-slate-900">No Active Module Permissions Assigned</h3>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            Your MahaSale &amp; Marketing Portal login is active, but all operation permissions are currently turned OFF by the Portal Head. Contact your Marketing Portal Head to enable your modules.
+          </p>
+        </div>
+      )}
 
       {/* TAB: MULTIPLE PAYMENT GATEWAYS ORCHESTRATION & ACTIVATION (SUPER ADMIN) */}
       {activeTab === 'payment_gateways' && isSuperAdmin && <PaymentGatewaysManager />}
@@ -2844,23 +4558,272 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB: SOP & SLA OPERATIONS MATRIX (SUPER ADMIN ONLY) */}
       {activeTab === 'sop_sla' && isSuperAdmin && <SopSlaMatrixSection />}
 
+      {/* TAB: COUNTER MANAGEMENT (OPERATIONS SECTION) */}
+      {activeTab === 'counter_management' && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <Store className="w-4 h-4 text-emerald-600" />
+                <span>Counter Management ({pickupCounters.length})</span>
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Configure store pickup and rider handover counters. Customers and Riders see the assigned Counter Number, Store Address, and Contact Info on their order.
+              </p>
+            </div>
+          </div>
+
+          {counterFeedback && (
+            <div
+              className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between ${
+                counterFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  : 'bg-rose-50 border-rose-300 text-rose-900'
+              }`}
+            >
+              <span>{counterFeedback.message}</span>
+              <button
+                type="button"
+                onClick={() => setCounterFeedback(null)}
+                className="text-xs underline ml-3 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* Create / Edit Counter Form */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                Counter Number *
+              </label>
+              <input
+                type="text"
+                value={editingCounter ? editingCounter.counterNumber : newCounterNumber}
+                onChange={(e) =>
+                  editingCounter
+                    ? setEditingCounter({ ...editingCounter, counterNumber: e.target.value })
+                    : setNewCounterNumber(e.target.value)
+                }
+                placeholder="e.g. Counter #1"
+                className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                Counter Name *
+              </label>
+              <input
+                type="text"
+                value={editingCounter ? editingCounter.counterName : newCounterName}
+                onChange={(e) =>
+                  editingCounter
+                    ? setEditingCounter({ ...editingCounter, counterName: e.target.value })
+                    : setNewCounterName(e.target.value)
+                }
+                placeholder="Customer Store Pickup Desk"
+                className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                Counter Purpose
+              </label>
+              <select
+                value={editingCounter ? editingCounter.counterType : newCounterType}
+                onChange={(e) => {
+                  const val = e.target.value as PickupCounterType;
+                  if (editingCounter) {
+                    setEditingCounter({ ...editingCounter, counterType: val });
+                  } else {
+                    setNewCounterType(val);
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 font-bold"
+              >
+                <option value="customer_pickup">Customer Store Pickup Only</option>
+                <option value="rider_pickup">Rider Parcel Dispatch Only</option>
+                <option value="both">Both Customer &amp; Rider Pickup</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                Complete Store Pickup Address *
+              </label>
+              <input
+                type="text"
+                value={editingCounter ? editingCounter.completeAddress : newCounterAddress}
+                onChange={(e) =>
+                  editingCounter
+                    ? setEditingCounter({
+                        ...editingCounter,
+                        completeAddress: e.target.value,
+                      })
+                    : setNewCounterAddress(e.target.value)
+                }
+                className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                Counter Contact Person &amp; Phone
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={editingCounter ? editingCounter.contactPerson : newCounterContactPerson}
+                  onChange={(e) =>
+                    editingCounter
+                      ? setEditingCounter({
+                          ...editingCounter,
+                          contactPerson: e.target.value,
+                        })
+                      : setNewCounterContactPerson(e.target.value)
+                  }
+                  placeholder="Person"
+                  className="w-1/2 px-2.5 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900"
+                />
+                <input
+                  type="text"
+                  value={editingCounter ? editingCounter.contactPhone : newCounterContactPhone}
+                  onChange={(e) =>
+                    editingCounter
+                      ? setEditingCounter({ ...editingCounter, contactPhone: e.target.value })
+                      : setNewCounterContactPhone(e.target.value)
+                  }
+                  placeholder="Phone"
+                  className="w-1/2 px-2.5 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 font-mono"
+                />
+              </div>
+            </div>
+            <div className="sm:col-span-3 flex items-center justify-end gap-2 pt-1">
+              {editingCounter && (
+                <button
+                  type="button"
+                  onClick={() => setEditingCounter(null)}
+                  className="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (editingCounter) {
+                    const res = updatePickupCounter(editingCounter);
+                    setCounterFeedback({ type: 'success', message: res.message });
+                    setEditingCounter(null);
+                  } else {
+                    const res = createPickupCounter({
+                      counterNumber: newCounterNumber,
+                      counterName: newCounterName,
+                      counterType: newCounterType,
+                      outletId: myStoreId,
+                      outletName:
+                        myStoreOutlet?.name || activeOutlet?.name || 'Javed Mart — Nalasopara Main Hub',
+                      completeAddress: newCounterAddress,
+                      contactPerson: newCounterContactPerson,
+                      contactPhone: newCounterContactPhone,
+                      isActive: true,
+                    });
+                    setCounterFeedback({
+                      type: res.success ? 'success' : 'error',
+                      message: res.message,
+                    });
+                    if (res.success) {
+                      setNewCounterNumber(`Counter #${scopedPickupCounters.length + 2}`);
+                    }
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition"
+              >
+                {editingCounter ? 'Save Counter Changes' : '+ Create Pickup Counter'}
+              </button>
+            </div>
+          </div>
+
+          {/* Existing Counters Grid */}
+          {scopedPickupCounters.length === 0 ? (
+            <div className="p-8 rounded-xl bg-white border border-slate-200 text-center text-slate-500 text-xs">
+              No pickup counters configured for {myStoreOutlet?.name || 'this store'} yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {scopedPickupCounters.map((ctr) => (
+              <div
+                key={ctr.id}
+                className="p-4 rounded-xl bg-white border border-slate-200 flex flex-col justify-between gap-3 text-xs shadow-2xs"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-black text-slate-900 text-sm">
+                      {ctr.counterNumber}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold uppercase text-slate-700">
+                      {ctr.counterType.replace('_', ' ')}
+                    </span>
+                  </div>
+                  <p className="font-bold text-slate-900 mt-1">{ctr.counterName}</p>
+                  <p className="text-[11px] text-slate-600 mt-1.5 line-clamp-2">
+                    {ctr.completeAddress}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1 font-mono">
+                    {ctr.contactPerson} • {ctr.contactPhone}
+                  </p>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setEditingCounter(ctr)}
+                    className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-800 cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deletePickupCounter(ctr.id)}
+                    className="px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[11px] font-bold text-rose-700 cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB: EXPRESS DELIVERY & SHIPROCKET PARTNER MANAGER (SUPER ADMIN ONLY) */}
       {activeTab === 'express_delivery' && isSuperAdmin && <DeliveryPartnerManager />}
 
-      {/* TAB: AI PRODUCT ASSISTANT & ADD PRODUCT */}
+      {/* TAB: CATALOGUE MANAGER & ADD PRODUCT */}
       {activeTab === 'ai_assistant' && (
         <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
             <div>
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-purple-600" />
-                <span>AI Product Assistant &amp; Product Onboarding</span>
+                <span>Catalogue Manager &amp; Product Uploader Studio</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Auto-segregate product titles, generate SEO meta tags, configure physical dimensions, volumetric weight, and multi-variations.
+                {canAdjustInventory
+                  ? 'Create or edit store products — any store creation or edit will be sent to the Catalogue Manager for approval.'
+                  : 'Catalogue Manager Workspace: Create and edit master products and approve/reject store submissions (Store inventory adjustment is disabled).'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {isCatalogueOrAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowApprovalsModal(true)}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Approvals Queue ({pendingApprovalsCount})</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -2870,15 +4833,18 @@ export const AdminDashboard: React.FC = () => {
                 className="px-4 py-2 bg-linear-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>Launch AI Product Studio</span>
+                <span>Launch Catalogue Manager Studio</span>
               </button>
               <button
                 type="button"
-                onClick={() => setShowAddProductModal(true)}
+                onClick={() => {
+                  setProductForAiEdit(null);
+                  setShowAiProductModal(true);
+                }}
                 className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>Quick Manual Add</span>
+                <span>Upload / Relist Product</span>
               </button>
             </div>
           </div>
@@ -2890,9 +4856,12 @@ export const AdminDashboard: React.FC = () => {
                   !searchNormalized ||
                   p.name.toLowerCase().includes(searchNormalized) ||
                   p.sku.toLowerCase().includes(searchNormalized) ||
-                  p.brand.toLowerCase().includes(searchNormalized)
+                  p.brand.toLowerCase().includes(searchNormalized) ||
+                  getProductEans(p).some((ean) => ean.toLowerCase().includes(searchNormalized))
               )
-              .map((p) => (
+              .map((p) => {
+                const cardEans = getProductEans(p);
+                return (
                 <div
                   key={p.id}
                   className="p-3.5 rounded-xl border border-slate-200 hover:border-blue-300 bg-slate-50/60 flex flex-col justify-between gap-3"
@@ -2904,9 +4873,32 @@ export const AdminDashboard: React.FC = () => {
                       className="w-12 h-12 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
                     />
                     <div className="min-w-0">
-                      <span className="text-[10px] font-mono text-slate-500 block">{p.sku}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-mono text-slate-500">{p.sku}</span>
+                        {p.approvalStatus === 'pending' && (
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                            {p.submittedBy?.actionType === 'edited' ? 'Store Edit Pending' : 'Pending Approval'}
+                          </span>
+                        )}
+                      </div>
                       <h4 className="text-xs font-bold text-slate-900 line-clamp-2">{p.name}</h4>
-                      <span className="text-xs font-mono font-bold text-blue-600 mt-0.5 block">
+                      <div className="mt-1 flex items-center gap-1 flex-wrap">
+                        {cardEans.length > 0 ? (
+                          cardEans.map((ean, idx) => (
+                            <span
+                              key={`${p.id}-card-ean-${idx}`}
+                              className="text-[10px] font-mono font-bold text-blue-800 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded"
+                            >
+                              EAN: {ean}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+                            EAN Required
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-mono font-bold text-blue-600 mt-1 block">
                         {formatINR(p.dealPrice || p.regularPrice)}
                       </span>
                     </div>
@@ -2920,7 +4912,7 @@ export const AdminDashboard: React.FC = () => {
                       }}
                       className="flex-1 py-1.5 px-2.5 bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 rounded-lg text-[11px] font-bold cursor-pointer"
                     >
-                      ✨ AI Edit
+                      ✨ Edit in Studio
                     </button>
                     <button
                       type="button"
@@ -2934,22 +4926,23 @@ export const AdminDashboard: React.FC = () => {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
           </div>
         </div>
       )}
 
-      {/* TAB: PRODUCT APPROVALS QUEUE (SUPER ADMIN) */}
-      {activeTab === 'approvals_queue' && isSuperAdmin && (
+      {/* TAB: PRODUCT APPROVALS QUEUE (CATALOGUE MANAGER & SUPER ADMIN) */}
+      {activeTab === 'approvals_queue' && isCatalogueOrAdmin && (
         <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
             <div>
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-600" />
-                <span>Store Product Submissions &amp; Approvals Queue</span>
+                <span>Catalogue Manager — Store Product Submissions &amp; Edits Queue</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Verify margins, HSN codes, GST rates, and SEO compliance for products uploaded by branch managers.
+                Approve or reject any product created or edited by stores before publishing to the live storefront.
               </p>
             </div>
             <button
@@ -2967,10 +4960,11 @@ export const AdminDashboard: React.FC = () => {
               <thead>
                 <tr className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
                   <th className="py-2.5 px-3">Product</th>
+                  <th className="py-2.5 px-3">Store Action</th>
                   <th className="py-2.5 px-3">Brand &amp; Category</th>
                   <th className="py-2.5 px-3 font-mono">Price / MRP</th>
                   <th className="py-2.5 px-3">Approval Status</th>
-                  <th className="py-2.5 px-3 text-right">Actions</th>
+                  <th className="py-2.5 px-3 text-right">Catalogue Manager Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -2979,6 +4973,26 @@ export const AdminDashboard: React.FC = () => {
                     <td className="py-3 px-3 font-bold text-slate-900">
                       {p.name}
                       <span className="block text-[10px] font-mono text-slate-400">{p.sku}</span>
+                    </td>
+                    <td className="py-3 px-3">
+                      {p.submittedBy ? (
+                        <div>
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border inline-block ${
+                              p.submittedBy.actionType === 'edited'
+                                ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                : 'bg-sky-50 text-sky-800 border-sky-200'
+                            }`}
+                          >
+                            {p.submittedBy.actionType === 'edited' ? 'Edited by Store' : 'Created by Store'}
+                          </span>
+                          <span className="block text-[10px] text-slate-500 mt-0.5">
+                            {p.submittedBy.storeName || p.submittedBy.userName}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Master Catalogue</span>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-slate-600">
                       {p.brand} • <span className="capitalize">{p.categoryId.replace('_', ' ')}</span>
@@ -3001,16 +5015,44 @@ export const AdminDashboard: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProductForAiEdit(p);
-                          setShowAiProductModal(true);
-                        }}
-                        className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-semibold cursor-pointer"
-                      >
-                        Inspect / Edit
-                      </button>
+                      <div className="inline-flex items-center gap-1.5 justify-end">
+                        {p.approvalStatus === 'pending' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = approveProduct(p.id);
+                                setRtoActionFeedback({ type: 'success', message: res.message });
+                                setTimeout(() => setRtoActionFeedback(null), 3500);
+                              }}
+                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = rejectProduct(p.id, 'Rejected by Catalogue Manager.');
+                                setRtoActionFeedback({ type: 'error', message: res.message });
+                                setTimeout(() => setRtoActionFeedback(null), 3500);
+                              }}
+                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProductForAiEdit(p);
+                            setShowAiProductModal(true);
+                          }}
+                          className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-semibold cursor-pointer"
+                        >
+                          Inspect / Edit
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -3018,6 +5060,15 @@ export const AdminDashboard: React.FC = () => {
             </table>
           </div>
         </div>
+      )}
+
+      {/* TAB: COST MANAGE ENGINE (STORE-WISE P&L, PURCHASE/LANDED/SELLING/SALE PRICE & SAFE DISCOUNT GUARDRAILS) */}
+      {activeTab === 'cost_manage_engine' && (
+        <CostManageEngine
+          lockedOutletId={
+            !isSuperAdmin && !isCatalogueManager && !isMarketingPortal ? myStoreId : undefined
+          }
+        />
       )}
 
       {/* TAB: VOLUMETRIC WEIGHT CALCULATOR & PRODUCT DIMENSIONS */}
@@ -3237,6 +5288,18 @@ export const AdminDashboard: React.FC = () => {
                 />
               </div>
 
+              <EanNumbersInputSection
+                eanNumbers={newProdEans}
+                onChange={(next) => {
+                  setNewProdEans(next);
+                  if (newProdEanError && normalizeEanNumbers(next).length > 0) {
+                    setNewProdEanError(null);
+                  }
+                }}
+                error={newProdEanError}
+                compact
+              />
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Brand *</label>
@@ -3362,13 +5425,18 @@ export const AdminDashboard: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Opening Stock *</label>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Opening Stock {canAdjustInventory ? '*' : '(Locked — Store Only)'}
+                  </label>
                   <input
                     type="number"
-                    value={newProdStock}
-                    onChange={(e) => setNewProdStock(Number(e.target.value))}
-                    className="w-full p-2 border rounded font-mono"
-                    required
+                    value={canAdjustInventory ? newProdStock : 0}
+                    onChange={(e) => canAdjustInventory && setNewProdStock(Number(e.target.value))}
+                    disabled={!canAdjustInventory}
+                    className={`w-full p-2 border rounded font-mono ${
+                      !canAdjustInventory ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''
+                    }`}
+                    required={canAdjustInventory}
                   />
                 </div>
                 <div>
@@ -3611,15 +5679,14 @@ export const AdminDashboard: React.FC = () => {
         />
       )}
 
-      {/* RTO Review Modal for Store Manager & Admin */}
+      {/* RTO Review Modal for Store Manager & Admin (Full Screen) */}
       {reviewingRtoOrder && (
         <div
-          onClick={() => setReviewingRtoOrder(null)}
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-white w-screen h-screen flex flex-col items-center justify-center p-4 sm:p-8 overflow-y-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 my-auto"
+            className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-sm border border-slate-200 my-auto"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
               <div className="flex items-center gap-2">
@@ -3760,10 +5827,10 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* UPI Payment Screenshot Review & Approval Modal */}
+      {/* UPI Payment Screenshot Review & Approval Modal (Full Screen) */}
       {reviewingPaymentOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 bg-white w-screen h-screen flex flex-col items-center justify-center p-4 sm:p-8 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
             <div className="p-4 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <QrCode className="w-5 h-5 text-emerald-400" />
@@ -3887,6 +5954,120 @@ export const AdminDashboard: React.FC = () => {
           <span>{rtoActionFeedback.message}</span>
         </div>
       )}
+
+      {/* Full-Screen Order Detail Modal */}
+      {viewingOrderDetail && (
+        <OrderDetailFullScreenModal
+          order={orders.find((o) => o.id === viewingOrderDetail.id) || viewingOrderDetail}
+          isOpen={Boolean(viewingOrderDetail)}
+          onClose={() => setViewingOrderDetail(null)}
+          onStatusUpdate={(newSt, note) => {
+            updateOrderStatus(
+              viewingOrderDetail.id,
+              newSt,
+              note,
+              `${currentUser.name} (${currentRole.replace(/_/g, ' ')})`
+            );
+            setViewingOrderDetail({
+              ...viewingOrderDetail,
+              orderStatus: newSt,
+              statusHistory: [
+                ...(viewingOrderDetail.statusHistory || []),
+                {
+                  status: newSt,
+                  timestamp: new Date().toISOString(),
+                  note,
+                  updatedBy: `${currentUser.name} (${currentRole.replace(/_/g, ' ')})`,
+                },
+              ],
+            });
+            setRtoActionFeedback({
+              type: 'success',
+              message: `Order ${viewingOrderDetail.id} updated to ${newSt.replace(/_/g, ' ')}.`,
+            });
+            setTimeout(() => setRtoActionFeedback(null), 3000);
+          }}
+          onOpenInvoice={() => {
+            setSelectedOrderForModal(viewingOrderDetail);
+            setActiveModal('invoice');
+          }}
+          onOpenDispatch={() => setDispatchingOrder(viewingOrderDetail)}
+          onOpenCodCollect={() => setCollectingCodOrder(viewingOrderDetail)}
+        />
+      )}
+
+      {/* Full-Screen Product Edit Modal */}
+      {editingProductFullScreen && (
+        <ProductEditFullScreenModal
+          product={editingProductFullScreen}
+          isOpen={Boolean(editingProductFullScreen)}
+          onClose={() => setEditingProductFullScreen(null)}
+          onSave={(updated) => {
+            updateProduct(updated);
+            setEditingProductFullScreen(null);
+            setRtoActionFeedback({
+              type: 'success',
+              message: `Product "${updated.name}" updated successfully.`,
+            });
+            setTimeout(() => setRtoActionFeedback(null), 3000);
+          }}
+          onRequestJeAssured={(p) => setJeAssuredModalProduct(p)}
+          isSuperAdmin={isSuperAdmin}
+        />
+      )}
+
+      {/* Full-Screen JE Assured Certification & Badge Request Modal */}
+      {jeAssuredModalProduct && (
+        <JeAssuredRequestFullScreenModal
+          product={jeAssuredModalProduct}
+          isOpen={Boolean(jeAssuredModalProduct)}
+          onClose={() => setJeAssuredModalProduct(null)}
+          onSaveProduct={(updated) => {
+            updateProduct(updated);
+            setJeAssuredModalProduct(null);
+            setRtoActionFeedback({
+              type: 'success',
+              message: updated.isJeAssured
+                ? `JE Assured badge activated for "${updated.name}".`
+                : `JE Assured badge removed from "${updated.name}".`,
+            });
+            setTimeout(() => setRtoActionFeedback(null), 3000);
+          }}
+          onOpenEditInfo={(p) => setEditingProductFullScreen(p)}
+        />
+      )}
+
+      {/* Automated Order Confirmation Popups (Step 1: Payment, Step 2: Order Accept & Packer Assignment) */}
+      {pendingOrderConfirmation && (
+        <AdminOrderAutomationModal
+          order={pendingOrderConfirmation.order}
+          isOpen={Boolean(pendingOrderConfirmation)}
+          step={pendingOrderConfirmation.step}
+          onClose={() => setPendingOrderConfirmation(null)}
+          onConfirmPayment={(orderId, utr, note) => confirmOrderPayment(orderId, utr, note)}
+          onConfirmOrderAcceptance={(orderId, preferredPackerId) =>
+            confirmOrderAcceptance(orderId, preferredPackerId)
+          }
+          onRejectOrder={(orderId, reason) => {
+            rejectUpiPayment(orderId, reason);
+            setPendingOrderConfirmation(null);
+          }}
+          onDutyPackers={onDutyPackers}
+        />
+      )}
+
+      {/* Express Shipment Creation & AWB Generation Modal (Express Orders) */}
+      {pendingExpressShipmentOrder && (
+        <ExpressShipmentAwbModal
+          order={pendingExpressShipmentOrder}
+          isOpen={Boolean(pendingExpressShipmentOrder)}
+          onClose={() => setPendingExpressShipmentOrder(null)}
+          onConfirmShipment={(params) => createExpressShipmentAndAWB(params)}
+          defaultCarrier={settings.defaultExpressCarrier || 'BlueDart'}
+        />
+      )}
     </div>
   );
 };
+
+

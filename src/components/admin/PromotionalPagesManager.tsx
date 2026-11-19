@@ -97,7 +97,10 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
     currentRole,
   } = useStore();
 
-  const isSuperAdmin = currentRole === 'super_admin';
+  const isSuperAdmin =
+    currentRole === 'super_admin' ||
+    currentRole === 'marketing_manager' ||
+    currentRole === 'marketing_staff';
 
   const [showStoreRequestModal, setShowStoreRequestModal] = useState<boolean>(
     initialOpenRequestModal

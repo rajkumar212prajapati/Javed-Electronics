@@ -15,9 +15,9 @@ import {
 } from 'lucide-react';
 
 export const Footer: React.FC = () => {
-  const { settings, openPolicyModal, brandingSettings, isAuthenticated, currentRole, setActiveModal } = useStore();
+  const { settings, openPolicyModal, brandingSettings, isAuthenticated, currentRole, isOperationalView, setIsPartnerPortalOpen } = useStore();
 
-  if (isAuthenticated && currentRole !== 'customer') {
+  if (isOperationalView && isAuthenticated && currentRole !== 'customer') {
     return null;
   }
 
@@ -254,38 +254,28 @@ export const Footer: React.FC = () => {
         </div>
       </div>
 
-      {/* Footer Workspace & Outlet Switcher - Strictly for Authenticated Staff/Admin */}
-      {isAuthenticated && (currentRole === 'super_admin' || currentRole === 'store_manager') && (
-        <div className="border-t border-white/20 bg-black/15 py-3.5 px-4">
-          <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2 text-pink-50">
-              <span className="font-bold text-white">Active Management Session:</span>
-              <span className="text-[11px] text-pink-100">
-                Logged in as {currentRole === 'super_admin' ? 'Super Admin' : 'Store Manager'}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                onClick={() => {
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                  openPolicyModal('about');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium transition-colors cursor-pointer"
-              >
-                Storefront Info
-              </button>
-              <button
-                onClick={() => {
-                  setActiveModal('auth');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-[#fde047] text-slate-950 hover:bg-amber-300 text-[11px] font-bold transition-colors cursor-pointer"
-              >
-                Switch Account / Credentials ↗
-              </button>
-            </div>
+      {/* Partner & Operational Portal Link */}
+      <div className="border-t border-white/20 bg-black/15 py-4 px-4">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          <div className="text-pink-50 text-center sm:text-left">
+            <span className="font-bold text-white block sm:inline">Partner &amp; Operations Portal</span>
+            <span className="hidden sm:inline text-pink-100/80"> · </span>
+            <span className="text-[11px] text-pink-100">
+              Admin, StudioOS, FullfilmentOS, HubOS, B2B Dealer &amp; Rider Login / Registration
+            </span>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIsPartnerPortalOpen(true);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="px-4 py-2 rounded-xl bg-[#fde047] hover:bg-amber-300 text-slate-950 text-xs font-extrabold shadow-sm transition-colors cursor-pointer shrink-0"
+          >
+            DB π SAP Partner
+          </button>
         </div>
-      )}
+      </div>
 
       {/* Copyright & Disclaimer */}
       <div className="border-t border-white/20 bg-black/15 py-5 sm:py-6 px-4">

@@ -268,10 +268,8 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
   };
 
   const handleDeleteBanner = (bannerId: string, name: string) => {
-    if (window.confirm(`Delete promotion banner for "${name}" from this slot?`)) {
-      deleteStoreSlotBanner(bannerId);
-      showToast('success', `Banner for "${name}" deleted.`);
-    }
+    deleteStoreSlotBanner(bannerId);
+    showToast('success', `Banner for "${name}" deleted.`);
   };
 
   // ============================================================================
@@ -813,10 +811,8 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
                     <button
                       type="button"
                       onClick={() => {
-                        if (window.confirm(`Delete promotion type "${t.name}"?`)) {
-                          deletePromotionType(t.id);
-                          showToast('success', 'Promotion type deleted.');
-                        }
+                        deletePromotionType(t.id);
+                        showToast('success', 'Promotion type deleted.');
                       }}
                       className="px-2.5 py-1 text-rose-600 hover:bg-rose-50 rounded-md font-semibold cursor-pointer"
                     >
@@ -896,10 +892,8 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
                         <button
                           type="button"
                           onClick={() => {
-                            if (window.confirm(`Delete promotion slot "${s.slotName}"?`)) {
-                              deletePromotionSlot(s.id);
-                              showToast('success', 'Promotion slot deleted.');
-                            }
+                            deletePromotionSlot(s.id);
+                            showToast('success', 'Promotion slot deleted.');
                           }}
                           className="px-2 py-1 text-rose-600 hover:text-rose-800 rounded font-semibold cursor-pointer ml-1"
                         >

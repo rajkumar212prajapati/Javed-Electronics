@@ -88,7 +88,10 @@ export const AdminBrandingManager: React.FC = () => {
     currentRole,
   } = useStore();
 
-  const isSuperAdmin = currentRole === 'super_admin';
+  const isSuperAdmin =
+    currentRole === 'super_admin' ||
+    currentRole === 'marketing_manager' ||
+    currentRole === 'marketing_staff';
 
   // Local form state for real-time live preview before saving
   const [brandName, setBrandName] = useState(brandingSettings.brandName);
@@ -170,7 +173,7 @@ export const AdminBrandingManager: React.FC = () => {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isSuperAdmin) {
-      setErrorMessage('Only Super Admin is authorized to modify platform branding and legal information.');
+      setErrorMessage('Only Super Admin or Authorized Marketing Portal users can modify platform branding.');
       return;
     }
     setErrorMessage(null);
@@ -289,7 +292,7 @@ export const AdminBrandingManager: React.FC = () => {
             {isSuperAdmin ? (
               <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded flex items-center gap-1 border border-emerald-200">
                 <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                <span>Super Admin Authorized</span>
+                <span>{currentRole === 'super_admin' ? 'Super Admin Authorized' : 'Marketing Portal Authorized'}</span>
               </span>
             ) : (
               <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded flex items-center gap-1 border border-amber-200">

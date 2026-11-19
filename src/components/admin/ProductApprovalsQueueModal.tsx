@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
+import { getProductEans } from '../../utils/ean';
 import {
   CheckCircle2,
   XCircle,
@@ -57,7 +58,7 @@ export const ProductApprovalsQueueModal: React.FC<ProductApprovalsQueueModalProp
 
   const handleRejectConfirm = (productId: string) => {
     if (!rejectFeedback.trim()) {
-      alert('Please enter feedback explaining why the product was rejected.');
+      setStatusMsg({ type: 'error', text: 'Please enter feedback explaining why the product was rejected.' });
       return;
     }
     const res = rejectProduct(productId, rejectFeedback);
@@ -83,7 +84,7 @@ export const ProductApprovalsQueueModal: React.FC<ProductApprovalsQueueModalProp
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base sm:text-lg font-bold text-white">Product Catalogue Approvals Queue</h3>
+                <h3 className="text-base sm:text-lg font-bold text-white">Catalogue Manager — Store Product Approvals</h3>
                 {pendingCount > 0 && (
                   <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-slate-950 px-2 py-0.5 rounded-full">
                     {pendingCount} Pending Review
@@ -91,7 +92,7 @@ export const ProductApprovalsQueueModal: React.FC<ProductApprovalsQueueModalProp
                 )}
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
-                Review, approve, or reject products and pricing submitted by store managers and sellers.
+                Catalogue Manager reviews, approves, or rejects new products and product edits submitted by stores.
               </p>
             </div>
           </div>
@@ -222,11 +223,25 @@ export const ProductApprovalsQueueModal: React.FC<ProductApprovalsQueueModalProp
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
+                         <div className="flex items-center gap-3 text-xs text-slate-500 mt-1 flex-wrap">
                           <span className="flex items-center gap-1 font-mono">
                             <Store className="w-3.5 h-3.5 text-blue-600" />
-                            <span>Submitted by: <strong>{p.submittedBy?.storeName || p.submittedBy?.userName || 'Store Manager'}</strong></span>
+                            <span>
+                              {p.submittedBy?.actionType === 'edited' ? 'Edited by Store:' : 'Created by Store:'}{' '}
+                              <strong>{p.submittedBy?.storeName || p.submittedBy?.userName || 'Store Manager'}</strong>
+                            </span>
                           </span>
+                          {p.submittedBy?.actionType && (
+                            <span
+                              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded border ${
+                                p.submittedBy.actionType === 'edited'
+                                  ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                  : 'bg-sky-50 text-sky-800 border-sky-200'
+                              }`}
+                            >
+                              {p.submittedBy.actionType === 'edited' ? 'Store Edit' : 'New Store Product'}
+                            </span>
+                          )}
                           <span className="text-slate-400">
                             {p.submittedBy?.submittedAt
                               ? new Date(p.submittedBy.submittedAt).toLocaleDateString('en-IN', {
@@ -237,6 +252,15 @@ export const ProductApprovalsQueueModal: React.FC<ProductApprovalsQueueModalProp
                                 })
                               : 'Recently'}
                           </span>
+                          {(() => {
+                            const eans = getProductEans(p);
+                            if (eans.length === 0) return null;
+                            return (
+                              <span className="font-mono text-[11px] text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                                EAN: {eans.join(', ')}
+                              </span>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>
@@ -348,7 +372,7 @@ export const ProductApprovalsQueueModal: React.FC<ProductApprovalsQueueModalProp
                           <span>Edit with AI</span>
                         </button>
 
-                        {p.approvalStatus !== 'approved' && p.status !== 'published' && (
+                        {p.approvalStatus !== 'approved' && (
                           <button
                             onClick={() => {
                               setRejectingId(p.id);

@@ -94,6 +94,7 @@ export const DeliveryPartnerManager: React.FC = () => {
   const [editingPartner, setEditingPartner] = useState<DeliveryPartnerAccount | null>(null);
   const [isPartnerModalOpen, setIsPartnerModalOpen] = useState(false);
   const [showAddRiderModal, setShowAddRiderModal] = useState(false);
+  const [addRiderError, setAddRiderError] = useState<string | null>(null);
   const [submittingRiderCash, setSubmittingRiderCash] = useState<InHouseRider | null>(null);
   const [showQrScanApproveModal, setShowQrScanApproveModal] = useState(false);
   const [targetRemittanceForApprove, setTargetRemittanceForApprove] = useState<RiderRemittanceSubmission | null>(null);
@@ -330,8 +331,11 @@ export const DeliveryPartnerManager: React.FC = () => {
 
   const handleAddRiderSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setAddRiderError(null);
     if (!newRiderName.trim() || !newRiderPhone.trim()) {
-      showToast('Please enter Rider Full Name and Mobile Phone.', 'error');
+      const msg = 'Please enter Rider Full Name and Mobile Phone.';
+      setAddRiderError(msg);
+      showToast(msg, 'error');
       return;
     }
 
@@ -347,8 +351,8 @@ export const DeliveryPartnerManager: React.FC = () => {
       vehicleNo: newRiderVehicle.trim() || 'MH 48 AA 1234 (Hero Electric)',
       outletId,
       outletName,
-      aadharNumber: newRiderAadhar.trim() || '5412 8890 2341',
-      panNumber: newRiderPan.trim() || 'ABCDE1234F',
+      aadharNumber: newRiderAadhar.trim(),
+      panNumber: newRiderPan.trim(),
       bankAccountNo: newRiderBankAcc.trim() || '987654321012',
       ifscCode: newRiderIfsc.trim() || 'HDFC0001234',
       selfieUrl: newRiderSelfie || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
@@ -356,6 +360,7 @@ export const DeliveryPartnerManager: React.FC = () => {
 
     if (res.success) {
       showToast(res.message, 'success');
+      setAddRiderError(null);
       setNewRiderName('');
       setNewRiderPhone('');
       setNewRiderEmail('');
@@ -368,6 +373,7 @@ export const DeliveryPartnerManager: React.FC = () => {
       setNewRiderSelfie('');
       setShowAddRiderModal(false);
     } else {
+      setAddRiderError(res.message);
       showToast(res.message, 'error');
     }
   };
@@ -774,7 +780,10 @@ export const DeliveryPartnerManager: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setShowAddRiderModal(true)}
+                onClick={() => {
+                  setAddRiderError(null);
+                  setShowAddRiderModal(true);
+                }}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -1640,6 +1649,12 @@ export const DeliveryPartnerManager: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddRiderSubmit} className="space-y-4 text-xs">
+              {addRiderError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 font-semibold flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span className="flex-1">{addRiderError}</span>
+                </div>
+              )}
               {/* Row 1: Name & Phone */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
