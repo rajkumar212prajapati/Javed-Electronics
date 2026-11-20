@@ -283,3 +283,476 @@ export function generateSuggestedRouteSteps(
     ];
   }
 }
+
+/**
+ * Checks if a geographic coordinate lies on a line segment within a small tolerance
+ */
+function isPointOnSegment(p: Coordinates, a: Coordinates, b: Coordinates, eps = 1e-6): boolean {
+  const cross = (p.lat - a.lat) * (b.lng - a.lng) - (p.lng - a.lng) * (b.lat - a.lat);
+  if (Math.abs(cross) > eps) return false;
+  const dot = (p.lng - a.lng) * (b.lng - a.lng) + (p.lat - a.lat) * (b.lat - a.lat);
+  if (dot < -eps) return false;
+  const sqLen = (b.lng - a.lng) ** 2 + (b.lat - a.lat) ** 2;
+  return dot <= sqLen + eps;
+}
+
+/**
+ * Accurate Ray-Casting Point-in-Polygon algorithm (handles vertices and edges cleanly)
+ */
+export function isPointInPolygon(point: Coordinates, polygon: Coordinates[]): boolean {
+  if (!polygon || polygon.length < 3) return false;
+
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].lng;
+    const yi = polygon[i].lat;
+    const xj = polygon[j].lng;
+    const yj = polygon[j].lat;
+
+    if (isPointOnSegment(point, polygon[i], polygon[j])) {
+      return true;
+    }
+
+    const intersect =
+      yi > point.lat !== yj > point.lat &&
+      point.lng < ((xj - xi) * (point.lat - yi)) / (yj - yi + 1e-15) + xi;
+    if (intersect) inside = !inside;
+  }
+
+  return inside;
+}
+
+export interface DeliveryBoundaryCheckResult {
+  allowed: boolean;
+  mode: 'polygon' | 'radius';
+  distanceKm: number;
+  radiusKm: number;
+  matchedZoneName?: string;
+  activePolygonCount: number;
+  message: string;
+}
+
+/**
+ * Evaluates whether a customer's delivery coordinate falls inside an outlet's
+ * Admin-configured delivery boundary (active polygon boundaries if configured,
+ * or circle radius fallback).
+ */
+export function isPointInsideDeliveryBoundary(
+  point: Coordinates,
+  outlet?: {
+    name?: string;
+    coordinates?: Coordinates;
+    deliveryRadiusKm?: number;
+    deliveryBoundaryMode?: 'radius' | 'polygon';
+    deliveryPolygons?: Array<{
+      id?: string;
+      name?: string;
+      coordinates: Coordinates[];
+      isActive?: boolean;
+    }>;
+  } | null
+): DeliveryBoundaryCheckResult {
+  const storeCoords = outlet?.coordinates || DEFAULT_STORE_COORDINATES;
+  const radiusKm =
+    typeof outlet?.deliveryRadiusKm === 'number' && outlet.deliveryRadiusKm >= 1
+      ? outlet.deliveryRadiusKm
+      : 15;
+  const distanceKm = calculateHaversineDistanceKm(storeCoords, point);
+
+  const activePolygons = (outlet?.deliveryPolygons || []).filter(
+    (z) => z.isActive !== false && Array.isArray(z.coordinates) && z.coordinates.length >= 3
+  );
+
+  const usePolygonMode =
+    activePolygons.length > 0 && outlet?.deliveryBoundaryMode !== 'radius';
+
+  if (usePolygonMode) {
+    for (const poly of activePolygons) {
+      if (isPointInPolygon(point, poly.coordinates)) {
+        const zoneLabel = poly.name || 'Admin Delivery Zone';
+        return {
+          allowed: true,
+          mode: 'polygon',
+          distanceKm,
+          radiusKm,
+          matchedZoneName: zoneLabel,
+          activePolygonCount: activePolygons.length,
+          message: `Inside delivery boundary "${zoneLabel}" (${distanceKm} km from store).`,
+        };
+      }
+    }
+
+    return {
+      allowed: false,
+      mode: 'polygon',
+      distanceKm,
+      radiusKm,
+      activePolygonCount: activePolygons.length,
+      message: `Selected delivery location is outside the Admin-defined delivery boundary${
+        activePolygons.length === 1 && activePolygons[0].name
+          ? ` ("${activePolygons[0].name}")`
+          : ''
+      }. Move your pin inside the highlighted boundary on the map or choose Store Pickup.`,
+    };
+  }
+
+  const withinRadius = distanceKm <= radiusKm;
+  return {
+    allowed: withinRadius,
+    mode: 'radius',
+    distanceKm,
+    radiusKm,
+    activePolygonCount: activePolygons.length,
+    message: withinRadius
+      ? `Inside ${radiusKm} km delivery radius (${distanceKm} km from store).`
+      : `Selected location is ${distanceKm} km away, outside the ${radiusKm} km delivery boundary. Move pin inside the delivery area or choose Store Pickup.`,
+  };
+}
+
+/**
+ * Calculates approximate polygon surface area in square kilometers
+ */
+export function calculatePolygonAreaSqKm(polygon: Coordinates[]): number {
+  if (!polygon || polygon.length < 3) return 0;
+
+  const avgLatRad =
+    (polygon.reduce((sum, p) => sum + p.lat, 0) / polygon.length) * (Math.PI / 180);
+  const kmPerDegLat = 111.32;
+  const kmPerDegLng = 111.32 * Math.cos(avgLatRad);
+
+  let area = 0;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const x1 = polygon[j].lng * kmPerDegLng;
+    const y1 = polygon[j].lat * kmPerDegLat;
+    const x2 = polygon[i].lng * kmPerDegLng;
+    const y2 = polygon[i].lat * kmPerDegLat;
+    area += x1 * y2 - x2 * y1;
+  }
+
+  return Number(Math.abs(area / 2).toFixed(2));
+}
+
+/**
+ * Computes centroid of a polygon (guaranteed safe fallback to first point if degenerate)
+ */
+export function getPolygonCentroid(polygon: Coordinates[]): Coordinates {
+  if (!polygon || polygon.length === 0) return DEFAULT_STORE_COORDINATES;
+  const sum = polygon.reduce(
+    (acc, p) => ({ lat: acc.lat + p.lat, lng: acc.lng + p.lng }),
+    { lat: 0, lng: 0 }
+  );
+  const candidate = {
+    lat: Number((sum.lat / polygon.length).toFixed(6)),
+    lng: Number((sum.lng / polygon.length).toFixed(6)),
+  };
+  if (polygon.length >= 3 && isPointInPolygon(candidate, polygon)) {
+    return candidate;
+  }
+  return polygon[0];
+}
+
+/**
+ * Generates an editable N-sided polygon approximating a circle around a center point
+ */
+export function createCirclePolygonVertices(
+  center: Coordinates,
+  radiusKm: number,
+  numPoints = 12
+): Coordinates[] {
+  const safeRadius = Math.max(0.5, Math.min(50, radiusKm));
+  const latDegPerKm = 1 / 111.32;
+  const lngDegPerKm = 1 / (111.32 * Math.cos((center.lat * Math.PI) / 180));
+  const points: Coordinates[] = [];
+
+  for (let i = 0; i < numPoints; i++) {
+    const angle = (2 * Math.PI * i) / numPoints;
+    points.push({
+      lat: Number((center.lat + safeRadius * latDegPerKm * Math.sin(angle)).toFixed(6)),
+      lng: Number((center.lng + safeRadius * lngDegPerKm * Math.cos(angle)).toFixed(6)),
+    });
+  }
+
+  return points;
+}
+
+/**
+ * Removes duplicate closing vertex if last point equals first point
+ */
+function normalizePolygonRing(coords: Coordinates[]): Coordinates[] {
+  const valid = coords.filter(
+    (c) =>
+      typeof c.lat === 'number' &&
+      typeof c.lng === 'number' &&
+      Number.isFinite(c.lat) &&
+      Number.isFinite(c.lng) &&
+      c.lat >= -90 &&
+      c.lat <= 90 &&
+      c.lng >= -180 &&
+      c.lng <= 180
+  );
+  if (valid.length >= 2) {
+    const first = valid[0];
+    const last = valid[valid.length - 1];
+    if (Math.abs(first.lat - last.lat) < 1e-6 && Math.abs(first.lng - last.lng) < 1e-6) {
+      valid.pop();
+    }
+  }
+  return valid.map((c) => ({
+    lat: Number(c.lat.toFixed(6)),
+    lng: Number(c.lng.toFixed(6)),
+  }));
+}
+
+export interface ParsedUploadedPolygon {
+  name: string;
+  coordinates: Coordinates[];
+  source: 'uploaded_geojson' | 'uploaded_kml';
+}
+
+/**
+ * Parses uploaded GeoJSON (.geojson / .json), KML (.kml), or coordinate list JSON into polygon boundaries
+ */
+export function parseUploadedPolygonFile(
+  content: string,
+  fileName = 'boundary.geojson'
+): { success: boolean; polygons: ParsedUploadedPolygon[]; error?: string } {
+  const trimmed = content.trim();
+  if (!trimmed) {
+    return { success: false, polygons: [], error: 'Uploaded file is empty.' };
+  }
+
+  const lowerName = fileName.toLowerCase();
+
+  // 1. KML XML Parsing
+  if (lowerName.endsWith('.kml') || trimmed.startsWith('<?xml') || /<kml[\s>]/i.test(trimmed)) {
+    try {
+      const polygons: ParsedUploadedPolygon[] = [];
+      if (typeof DOMParser !== 'undefined') {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(trimmed, 'application/xml');
+        const placemarks = Array.from(doc.getElementsByTagName('Placemark'));
+
+        if (placemarks.length > 0) {
+          placemarks.forEach((pm, idx) => {
+            const nameEl = pm.getElementsByTagName('name')[0];
+            const baseName = nameEl?.textContent?.trim() || `KML Boundary ${idx + 1}`;
+            const polyEls = Array.from(pm.getElementsByTagName('Polygon'));
+            polyEls.forEach((polyEl, pIdx) => {
+              const coordEl =
+                polyEl.getElementsByTagName('outerBoundaryIs')[0]?.getElementsByTagName('coordinates')[0] ||
+                polyEl.getElementsByTagName('coordinates')[0];
+              const rawText = coordEl?.textContent?.trim();
+              if (!rawText) return;
+              const pts: Coordinates[] = [];
+              rawText.split(/\s+/).forEach((tuple) => {
+                const parts = tuple.split(',').map(Number);
+                if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+                  pts.push({ lat: parts[1], lng: parts[0] });
+                }
+              });
+              const normalized = normalizePolygonRing(pts);
+              if (normalized.length >= 3) {
+                polygons.push({
+                  name: polyEls.length > 1 ? `${baseName} #${pIdx + 1}` : baseName,
+                  coordinates: normalized,
+                  source: 'uploaded_kml',
+                });
+              }
+            });
+          });
+        }
+
+        // Fallback: grab any standalone <coordinates> tags inside <Polygon>
+        if (polygons.length === 0) {
+          const coordEls = Array.from(doc.getElementsByTagName('coordinates'));
+          coordEls.forEach((coordEl, idx) => {
+            const rawText = coordEl.textContent?.trim();
+            if (!rawText) return;
+            const pts: Coordinates[] = [];
+            rawText.split(/\s+/).forEach((tuple) => {
+              const parts = tuple.split(',').map(Number);
+              if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+                pts.push({ lat: parts[1], lng: parts[0] });
+              }
+            });
+            const normalized = normalizePolygonRing(pts);
+            if (normalized.length >= 3) {
+              polygons.push({
+                name: `KML Boundary ${idx + 1}`,
+                coordinates: normalized,
+                source: 'uploaded_kml',
+              });
+            }
+          });
+        }
+      }
+
+      if (polygons.length === 0) {
+        return {
+          success: false,
+          polygons: [],
+          error: 'No valid KML <Polygon> with at least 3 coordinates was found in the file.',
+        };
+      }
+
+      return { success: true, polygons };
+    } catch {
+      return { success: false, polygons: [], error: 'Failed to parse KML XML file.' };
+    }
+  }
+
+  // 2. GeoJSON / JSON Parsing
+  try {
+    const parsed = JSON.parse(trimmed);
+    const polygons: ParsedUploadedPolygon[] = [];
+
+    const extractGeoJsonRing = (ring: unknown): Coordinates[] => {
+      if (!Array.isArray(ring)) return [];
+      const pts: Coordinates[] = [];
+      for (const item of ring) {
+        if (Array.isArray(item) && item.length >= 2) {
+          const lng = Number(item[0]);
+          const lat = Number(item[1]);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            pts.push({ lat, lng });
+          }
+        } else if (item && typeof item === 'object' && 'lat' in item && 'lng' in item) {
+          const lat = Number((item as { lat: unknown }).lat);
+          const lng = Number((item as { lng: unknown }).lng);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            pts.push({ lat, lng });
+          }
+        }
+      }
+      return normalizePolygonRing(pts);
+    };
+
+    const visitGeometry = (geom: any, label: string) => {
+      if (!geom || typeof geom !== 'object') return;
+      if (geom.type === 'Polygon' && Array.isArray(geom.coordinates?.[0])) {
+        const ring = extractGeoJsonRing(geom.coordinates[0]);
+        if (ring.length >= 3) {
+          polygons.push({ name: label, coordinates: ring, source: 'uploaded_geojson' });
+        }
+      } else if (geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) {
+        geom.coordinates.forEach((polyCoords: any, idx: number) => {
+          if (Array.isArray(polyCoords?.[0])) {
+            const ring = extractGeoJsonRing(polyCoords[0]);
+            if (ring.length >= 3) {
+              polygons.push({
+                name: geom.coordinates.length > 1 ? `${label} #${idx + 1}` : label,
+                coordinates: ring,
+                source: 'uploaded_geojson',
+              });
+            }
+          }
+        });
+      } else if (geom.type === 'GeometryCollection' && Array.isArray(geom.geometries)) {
+        geom.geometries.forEach((sub: any, idx: number) =>
+          visitGeometry(sub, `${label} #${idx + 1}`)
+        );
+      }
+    };
+
+    if (parsed?.type === 'FeatureCollection' && Array.isArray(parsed.features)) {
+      parsed.features.forEach((feat: any, idx: number) => {
+        const label =
+          feat?.properties?.name ||
+          feat?.properties?.title ||
+          feat?.properties?.zone ||
+          `Uploaded Zone ${idx + 1}`;
+        visitGeometry(feat?.geometry, String(label));
+      });
+    } else if (parsed?.type === 'Feature') {
+      const label =
+        parsed?.properties?.name ||
+        parsed?.properties?.title ||
+        parsed?.properties?.zone ||
+        'Uploaded Boundary';
+      visitGeometry(parsed?.geometry, String(label));
+    } else if (parsed?.type === 'Polygon' || parsed?.type === 'MultiPolygon') {
+      visitGeometry(parsed, 'Uploaded Boundary');
+    } else if (Array.isArray(parsed)) {
+      // Direct array of {lat, lng} or [lng, lat]
+      const ring = extractGeoJsonRing(parsed);
+      if (ring.length >= 3) {
+        polygons.push({ name: 'Uploaded Boundary', coordinates: ring, source: 'uploaded_geojson' });
+      }
+    } else if (Array.isArray(parsed?.coordinates)) {
+      const ring = extractGeoJsonRing(parsed.coordinates);
+      if (ring.length >= 3) {
+        polygons.push({
+          name: parsed.name || 'Uploaded Boundary',
+          coordinates: ring,
+          source: 'uploaded_geojson',
+        });
+      }
+    }
+
+    if (polygons.length === 0) {
+      return {
+        success: false,
+        polygons: [],
+        error:
+          'No valid polygon found. Upload a GeoJSON (.geojson/.json) FeatureCollection/Polygon, KML (.kml), or an array of at least 3 {lat, lng} points.',
+      };
+    }
+
+    return { success: true, polygons };
+  } catch {
+    return {
+      success: false,
+      polygons: [],
+      error: 'Invalid file format. Please upload a valid .geojson, .json, or .kml polygon map file.',
+    };
+  }
+}
+
+/**
+ * Exports store polygon boundaries as standard RFC 7946 GeoJSON FeatureCollection
+ */
+export function exportPolygonsToGeoJson(
+  storeName: string,
+  polygons: Array<{
+    id?: string;
+    name: string;
+    color?: string;
+    isActive?: boolean;
+    coordinates: Coordinates[];
+  }>
+): string {
+  const features = polygons
+    .filter((p) => p.coordinates.length >= 3)
+    .map((poly) => {
+      const ring = poly.coordinates.map((pt) => [pt.lng, pt.lat]);
+      // RFC 7946 requires closed linear rings
+      if (ring.length > 0) {
+        ring.push([ring[0][0], ring[0][1]]);
+      }
+      return {
+        type: 'Feature',
+        properties: {
+          id: poly.id,
+          name: poly.name,
+          storeName,
+          color: poly.color || '#2563eb',
+          isActive: poly.isActive !== false,
+          areaSqKm: calculatePolygonAreaSqKm(poly.coordinates),
+        },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [ring],
+        },
+      };
+    });
+
+  return JSON.stringify(
+    {
+      type: 'FeatureCollection',
+      features,
+    },
+    null,
+    2
+  );
+}
+

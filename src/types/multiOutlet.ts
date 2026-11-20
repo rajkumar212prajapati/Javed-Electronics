@@ -54,6 +54,17 @@ export interface OutletCoordinates {
   lng: number;
 }
 
+export interface DeliveryPolygonZone {
+  id: string;
+  name: string;
+  coordinates: OutletCoordinates[];
+  color?: string;
+  isActive: boolean;
+  source?: 'drawn' | 'uploaded_geojson' | 'uploaded_kml' | 'radius_converted';
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface OutletOperatingHours {
   open: string; // e.g. "09:30 AM"
   close: string; // e.g. "09:30 PM"
@@ -107,6 +118,8 @@ export interface Outlet {
   holidays: string[];
   serviceablePincodes: string[];
   deliveryRadiusKm: number;
+  deliveryBoundaryMode?: 'radius' | 'polygon';
+  deliveryPolygons?: DeliveryPolygonZone[];
   staffCount: number;
   commissionRate: number; // base percentage
   status: OutletStatus;

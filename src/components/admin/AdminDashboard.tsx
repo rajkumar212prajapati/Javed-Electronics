@@ -1114,7 +1114,7 @@ export const AdminDashboard: React.FC = () => {
         { id: 'supply_chain', label: 'HubOS (FBA & B2B Supply Chain)', group: 'logistics', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'barcodes', label: `Barcodes & GTIN (${scopedBarcodes.length})`, group: 'logistics', icon: <Scan className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'express_delivery', label: 'Express Delivery (Shiprocket)', group: 'logistics', icon: <Truck className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
-        { id: 'delivery', label: 'Local Delivery Pincodes', group: 'logistics', icon: <MapPin className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'delivery', label: 'Delivery Boundaries & Pincodes', group: 'logistics', icon: <MapPin className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'outlets', label: `Outlets & Branches (${outlets.length})`, group: 'logistics', icon: <Building2 className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'payouts', label: `Payouts & Ledger (${scopedPayoutItems.length})`, group: 'finance', icon: <CreditCard className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'gst_taxation', label: 'GST & Taxations', group: 'finance', icon: <Receipt className="w-3.5 h-3.5 shrink-0" /> },
@@ -1154,7 +1154,6 @@ export const AdminDashboard: React.FC = () => {
         { id: 'inventory', label: `Store Inventory & Stock (${scopedProducts.length})`, group: 'logistics', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'stock_transfers', label: `Stock Transfers (${scopedStockTransfers.length})`, group: 'logistics', icon: <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'supply_chain', label: 'Raise FBA Request', group: 'logistics', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
-        { id: 'delivery', label: 'Store Delivery Pincodes', group: 'logistics', icon: <MapPin className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'seo_marketing', label: 'SEO & Store Backlinks', group: 'settings', icon: <Globe className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'my_store', label: 'My Store Details', group: 'settings', icon: <Store className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'authenticator_qr', label: 'Google Authenticator QR', group: 'settings', icon: <QrCode className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
@@ -3733,8 +3732,8 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 5: LOCAL DELIVERY & COVERAGE (STORES & SUPER ADMIN ONLY) */}
-      {activeTab === 'delivery' && !isMotherHubRole && !isB2bDealerRole && (
+      {/* TAB 5: DELIVERY BOUNDARIES & COVERAGE (SUPER ADMIN ONLY) */}
+      {activeTab === 'delivery' && isSuperAdmin && (
         <DeliveryZoneManager />
       )}
 
@@ -4401,10 +4400,12 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Store Delivery Radius & Coverage Zone Map inside Settings */}
-          <div className="mt-8 pt-6 border-t border-slate-200">
-            <DeliveryRadiusMap />
-          </div>
+          {/* Store Delivery Polygon Boundaries & Radius Map inside Settings (SUPER ADMIN ONLY) */}
+          {isSuperAdmin && (
+            <div className="mt-8 pt-6 border-t border-slate-200">
+              <DeliveryRadiusMap />
+            </div>
+          )}
         </div>
       )}
 
@@ -4467,9 +4468,23 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Interactive Store Delivery Radius Configuration for Store Manager */}
+          {/* Delivery Boundary Notice (Managed exclusively by Super Admin) */}
           <div className="pt-4 border-t border-slate-200">
-            <DeliveryRadiusMap />
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-3 text-xs text-slate-600">
+              <ShieldCheck className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-slate-800">
+                  Delivery Boundaries Managed by Super Admin
+                </div>
+                <p className="mt-0.5 text-slate-500">
+                  {(myStoreOutlet.deliveryPolygons || []).filter((p) => p.isActive !== false).length > 0 &&
+                  myStoreOutlet.deliveryBoundaryMode !== 'radius'
+                    ? `Active Polygon Geofence: ${(myStoreOutlet.deliveryPolygons || []).filter((p) => p.isActive !== false).length} zone(s) configured by Super Admin.`
+                    : `Active Delivery Radius: ${myStoreOutlet.deliveryRadiusKm} km configured by Super Admin.`}{' '}
+                  Only Super Admin can create, edit, or upload delivery map boundaries.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       )}

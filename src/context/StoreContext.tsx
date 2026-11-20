@@ -2463,7 +2463,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const hasLegacyCoords = isLegacyOrInvalidCoord(out.coordinates);
           const hasLegacyCity = /lucknow|hazratganj|gomti|alambagh|indira|chowk/i.test(`${out.city || ''} ${out.name || ''}`);
           const validRadius =
-            typeof out.deliveryRadiusKm === 'number' && out.deliveryRadiusKm > 1.5
+            typeof out.deliveryRadiusKm === 'number' && out.deliveryRadiusKm >= 1
               ? out.deliveryRadiusKm
               : seedOutlet.deliveryRadiusKm || 15;
 
@@ -2472,6 +2472,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             out.orderAcceptanceConfig || seedOutlet?.orderAcceptanceConfig || getDefaultOrderAcceptanceConfig(baseStoreType);
           const baseDeliveryPromise =
             out.deliveryTimePromise || seedOutlet?.deliveryTimePromise || baseOrderAcceptanceConfig.deliveryTimePromise;
+          const preservedPolygons = Array.isArray(out.deliveryPolygons) ? out.deliveryPolygons : undefined;
+          const preservedBoundaryMode = out.deliveryBoundaryMode;
 
           if (hasLegacyCoords || hasLegacyCity) {
             return {
@@ -2494,6 +2496,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 ])
               ),
               deliveryRadiusKm: validRadius,
+              deliveryBoundaryMode: preservedBoundaryMode,
+              deliveryPolygons: preservedPolygons,
             };
           }
 
@@ -2505,6 +2509,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             orderAcceptanceConfig: baseOrderAcceptanceConfig,
             coordinates: out.coordinates || seedOutlet.coordinates,
             deliveryRadiusKm: validRadius,
+            deliveryBoundaryMode: preservedBoundaryMode,
+            deliveryPolygons: preservedPolygons,
           };
         });
 

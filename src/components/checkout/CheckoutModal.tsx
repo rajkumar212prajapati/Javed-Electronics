@@ -33,7 +33,11 @@ import {
   Info,
 } from 'lucide-react';
 import { CustomerLocationPickerMap } from './CustomerLocationPickerMap';
-import { Coordinates, POPULAR_DELIVERY_LANDMARKS } from '../../utils/geoUtils';
+import {
+  Coordinates,
+  POPULAR_DELIVERY_LANDMARKS,
+  isPointInsideDeliveryBoundary,
+} from '../../utils/geoUtils';
 import { cleanCustomerName } from '../../utils/cleaners';
 import { StorefrontSurgeBanner } from '../common/StorefrontSurgeBanner';
 
@@ -59,6 +63,8 @@ export const CheckoutModal: React.FC = () => {
     getCustomerSegment,
     updateCustomerSegment,
     pickupCounters,
+    activeOutlet,
+    outlets,
   } = useStore();
 
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('delivery');
@@ -403,6 +409,13 @@ export const CheckoutModal: React.FC = () => {
   if (activeModal !== 'checkout' || cart.length === 0) return null;
 
   const isPincodeValid = checkPincodeServiceable(pincode);
+  const activeCheckoutOutlet = activeOutlet || outlets[0];
+  const deliveryBoundaryCheck = isPointInsideDeliveryBoundary(
+    customerCoords,
+    activeCheckoutOutlet
+  );
+  const isOutsideDeliveryBoundary =
+    deliveryType === 'delivery' && !deliveryBoundaryCheck.allowed;
 
   const handleOrderSubmission = async (shouldInformHubOnWhatsApp: boolean) => {
     if (!name.trim()) {
@@ -418,8 +431,12 @@ export const CheckoutModal: React.FC = () => {
         setErrorMessage('Please enter your street address.');
         return;
       }
-      if (!isPincodeValid && deliveryDistanceKm > 25) {
-        setErrorMessage(`PIN code ${pincode} is outside our local delivery area.`);
+      if (!deliveryBoundaryCheck.allowed) {
+        setErrorMessage(deliveryBoundaryCheck.message);
+        return;
+      }
+      if (!isPincodeValid && deliveryBoundaryCheck.mode === 'radius' && deliveryDistanceKm > deliveryBoundaryCheck.radiusKm) {
+        setErrorMessage(`PIN code ${pincode} is outside our local delivery boundary.`);
         return;
       }
     }
@@ -1707,6 +1724,32 @@ export const CheckoutModal: React.FC = () => {
                   </div>
                 )}
 
+                {isOutsideDeliveryBoundary && (
+                  <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-extrabold block">
+                          Delivery Restricted Outside Admin Boundary
+                        </span>
+                        <span className="text-[11px] text-rose-800 block mt-0.5 leading-snug">
+                          {deliveryBoundaryCheck.message}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeliveryType('store_pickup');
+                        setErrorMessage(null);
+                      }}
+                      className="w-full py-1.5 px-3 rounded-lg bg-white hover:bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      Switch to Free Store Counter Pickup Instead
+                    </button>
+                  </div>
+                )}
+
                 {(() => {
                   const isJeCash = paymentMethod === 'je_cash';
                   const userBal = currentUser.rewardBalance || currentUser.jeCashBalance || 0;
@@ -1716,9 +1759,14 @@ export const CheckoutModal: React.FC = () => {
                   return (
                     <button
                       type="button"
-                      disabled={isSubmitting || isSurgeThrottleActive || (isJeCash && !hasSufficientJeCash)}
+                      disabled={
+                        isSubmitting ||
+                        isSurgeThrottleActive ||
+                        isOutsideDeliveryBoundary ||
+                        (isJeCash && !hasSufficientJeCash)
+                      }
                       onClick={() => {
-                        if (isSurgeThrottleActive) return;
+                        if (isSurgeThrottleActive || isOutsideDeliveryBoundary) return;
                         if (needsScreenshot) {
                           setErrorMessage(
                             isPartialPrepaidCodActive
@@ -1733,6 +1781,8 @@ export const CheckoutModal: React.FC = () => {
                       className={`w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl font-bold text-xs sm:text-sm shadow-sm transition-all cursor-pointer ${
                         isSurgeThrottleActive
                           ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed opacity-90'
+                          : isOutsideDeliveryBoundary
+                          ? 'bg-rose-100 text-rose-700 border border-rose-300 cursor-not-allowed'
                           : isJeCash && !hasSufficientJeCash
                           ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                           : paymentScreenshot
@@ -1744,6 +1794,11 @@ export const CheckoutModal: React.FC = () => {
                         <span>
                           Ordering Paused ({Math.floor(surgeRemainingSeconds / 60)}m {surgeRemainingSeconds % 60}s)
                         </span>
+                      ) : isOutsideDeliveryBoundary ? (
+                        <>
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                          <span>Move Delivery Pin Inside Boundary to Order</span>
+                        </>
                       ) : (
                         <>
                           <Check className="w-4 h-4 shrink-0" />

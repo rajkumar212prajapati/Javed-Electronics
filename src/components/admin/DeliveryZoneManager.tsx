@@ -23,6 +23,7 @@ import {
   RotateCcw,
   Compass,
   Layers,
+  Lock,
 } from 'lucide-react';
 import { DeliveryRadiusMap } from '../common/DeliveryRadiusMap';
 
@@ -237,6 +238,22 @@ export const DeliveryZoneManager: React.FC = () => {
     };
   }, [roleScopedZones]);
 
+  if (!isSuperAdmin) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-xs space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto">
+          <Lock className="w-6 h-6" />
+        </div>
+        <h2 className="text-base font-bold text-slate-900">
+          Super Admin Only — Delivery Boundaries & Pincode Controls
+        </h2>
+        <p className="text-xs text-slate-500 max-w-md mx-auto">
+          Delivery polygon boundaries, geofence uploads, and serviceable delivery zones can only be created or modified by Super Admin.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Top Banner & Header */}
@@ -249,19 +266,13 @@ export const DeliveryZoneManager: React.FC = () => {
               </span>
               <div>
                 <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                  <span>
-                    {isSuperAdmin
-                      ? 'Delivery Pincodes & Area Coverage Manager'
-                      : `${myStoreOutlet?.name || 'Store'} — Serviceable Delivery Pincodes`}
-                  </span>
+                  <span>Delivery Polygon Boundaries & Pincode Manager</span>
                   <span className="text-xs bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
-                    {isSuperAdmin ? 'Super Admin' : 'Store Coverage'}
+                    Super Admin Only
                   </span>
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {isSuperAdmin
-                    ? 'Configure serviceable Indian PIN codes and neighborhood coverage for Any Store (Global Platform) or specific branch outlets.'
-                    : `View local delivery PIN codes, fees, and express SLAs serviceable by ${myStoreOutlet?.name || 'your store'}.`}
+                  Create, edit, or upload polygon map boundaries (GeoJSON / KML) and manage serviceable PIN codes. Orders are strictly restricted inside active boundaries.
                 </p>
               </div>
             </div>
@@ -342,7 +353,7 @@ export const DeliveryZoneManager: React.FC = () => {
             }`}
           >
             <Compass className="w-4 h-4" />
-            <span>Map Delivery Radius & Geospatial Zone</span>
+            <span>Polygon Boundaries & Delivery Map</span>
           </button>
 
           <button
