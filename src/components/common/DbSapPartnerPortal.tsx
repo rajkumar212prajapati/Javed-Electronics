@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   ArrowLeft,
   ShieldCheck,
@@ -18,11 +18,27 @@ import {
   ArrowRight,
   PackageCheck,
   Flame,
+  Clock,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { PackerOnboardingManager } from '../wms/PackerOnboardingManager';
 import { OutletOwnershipModelType, StoreType } from '../../types/multiOutlet';
 import { INDIAN_STATES_AND_UTS } from '../../utils/indiaStates';
+import {
+  HandwrittenCaptcha,
+  generateCaptchaCode,
+  validateCaptchaInput,
+} from './HandwrittenCaptcha';
+
+// Operational Registration Session Window: 15.00 minutes = 900 seconds
+const OPERATIONAL_REG_TIMEOUT_SEC = 15 * 60;
+
+function formatRegTimerMMSS(totalSeconds: number): string {
+  const clamped = Math.max(0, totalSeconds);
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 type ActiveRegistrationModal =
   | null
@@ -40,7 +56,6 @@ export const DbSapPartnerPortal: React.FC = () => {
     setIsOperationalView,
     setIsPartnerPortalOpen,
     setActiveModal,
-    setAuthInitialMode,
     logoutUser,
     outlets,
     brandingSettings,
@@ -129,14 +144,114 @@ export const DbSapPartnerPortal: React.FC = () => {
   const [vendorState, setVendorState] = useState('Maharashtra');
   const [vendorDistrict, setVendorDistrict] = useState('');
 
+  // Operational Registration 15.00-minute Timer & Handwritten CAPTCHA
+  const [regSecondsLeft, setRegSecondsLeft] = useState<number>(OPERATIONAL_REG_TIMEOUT_SEC);
+  const [regTimeoutNotice, setRegTimeoutNotice] = useState<string | null>(null);
+  const [regCaptchaCode, setRegCaptchaCode] = useState<string>(() => generateCaptchaCode(6));
+  const [regCaptchaInput, setRegCaptchaInput] = useState('');
+  const [regCaptchaError, setRegCaptchaError] = useState<string | null>(null);
+
+  const clearAllRegistrationFormFields = useCallback(() => {
+    // Clear Rider fields
+    setRiderName('');
+    setRiderPhone('');
+    setRiderEmail('');
+    setRiderPassword('');
+    setRiderVehicleNo('');
+    setRiderState('Maharashtra');
+    setRiderDistrict('');
+    setRiderAadhar('');
+    setRiderPan('');
+    setRiderBankAcc('');
+    setRiderIfsc('');
+    // Clear Store fields
+    setStoreName('');
+    setStoreOwnerName('');
+    setStorePhone('');
+    setStoreEmail('');
+    setStorePassword('');
+    setStoreOwnership('FOFO');
+    setStoreType('electronics_superstore');
+    setStoreCity('');
+    setStoreDistrict('');
+    setStoreState('Maharashtra');
+    setStorePincode('');
+    setStoreAddress('');
+    setStoreGstin('');
+    setStorePan('');
+    // Clear HubOS fields
+    setHubName('');
+    setHubShortName('');
+    setHubCode('');
+    setHubManagerName('');
+    setHubPhone('');
+    setHubEmail('');
+    setHubPassword('');
+    setHubCity('');
+    setHubDistrict('');
+    setHubState('Maharashtra');
+    setHubPincode('');
+    setHubAddress('');
+    setHubGstin('');
+    // Clear B2B Dealer fields
+    setDealerName('');
+    setDealerShortName('');
+    setDealerCode('');
+    setDealerContact('');
+    setDealerPhone('');
+    setDealerEmail('');
+    setDealerPassword('');
+    setDealerCity('');
+    setDealerDistrict('');
+    setDealerState('Maharashtra');
+    setDealerAddress('');
+    setDealerGstin('');
+    // Clear Vendor fields
+    setVendorName('');
+    setVendorPhone('');
+    setVendorEmail('');
+    setVendorPassword('');
+    setVendorState('Maharashtra');
+    setVendorDistrict('');
+    // Reset Handwritten CAPTCHA
+    setRegCaptchaCode(generateCaptchaCode(6));
+    setRegCaptchaInput('');
+    setRegCaptchaError(null);
+  }, []);
+
+  // 15.00-minute live countdown strictly for Operational Registration modals
+  useEffect(() => {
+    if (!activeRegModal || regSuccess) return;
+    const interval = setInterval(() => {
+      setRegSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setTimeout(() => {
+            clearAllRegistrationFormFields();
+            setRegError(null);
+            setRegTimeoutNotice(
+              'Registration time limit (15:00) expired. All entered information has been cleared — please re-enter all details to continue.'
+            );
+          }, 0);
+          return OPERATIONAL_REG_TIMEOUT_SEC;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [activeRegModal, regSuccess, clearAllRegistrationFormFields]);
+
   const openStaffLoginModal = () => {
-    setAuthInitialMode('staff_login');
-    setActiveModal('auth');
+    setActiveModal('operational_login');
   };
 
   const resetRegModalState = (modal: ActiveRegistrationModal) => {
     setRegError(null);
     setRegSuccess(null);
+    setRegTimeoutNotice(null);
+    setRegSecondsLeft(OPERATIONAL_REG_TIMEOUT_SEC);
+    setRegCaptchaCode(generateCaptchaCode(6));
+    setRegCaptchaInput('');
+    setRegCaptchaError(null);
     setActiveRegModal(modal);
   };
 
@@ -144,6 +259,29 @@ export const DbSapPartnerPortal: React.FC = () => {
     setActiveRegModal(null);
     setRegError(null);
     setRegSuccess(null);
+    setRegTimeoutNotice(null);
+    setRegCaptchaError(null);
+    setRegCaptchaInput('');
+  };
+
+  const handleManualRegCaptchaRefresh = () => {
+    setRegCaptchaCode(generateCaptchaCode(6));
+    setRegCaptchaInput('');
+    setRegCaptchaError(null);
+  };
+
+  const validateRegCaptchaOrRefresh = (): boolean => {
+    setRegTimeoutNotice(null);
+    if (!validateCaptchaInput(regCaptchaInput, regCaptchaCode)) {
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
+      setRegCaptchaError(
+        'Incorrect verification text entered. A new handwritten code has been generated — please try again.'
+      );
+      return false;
+    }
+    setRegCaptchaError(null);
+    return true;
   };
 
   const handleBackToStorefront = () => {
@@ -161,6 +299,7 @@ export const DbSapPartnerPortal: React.FC = () => {
   const handleRiderSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!validateRegCaptchaOrRefresh()) return;
     const cleanState = riderState.trim();
     const cleanDistrict = riderDistrict.trim();
     const matchedOutlet =
@@ -189,6 +328,8 @@ export const DbSapPartnerPortal: React.FC = () => {
     });
     if (!res.success) {
       setRegError(res.message);
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
       return;
     }
     setRegSuccess({
@@ -207,11 +348,14 @@ export const DbSapPartnerPortal: React.FC = () => {
     setRiderPan('');
     setRiderBankAcc('');
     setRiderIfsc('');
+    setRegCaptchaCode(generateCaptchaCode(6));
+    setRegCaptchaInput('');
   };
 
   const handleStoreSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!validateRegCaptchaOrRefresh()) return;
     const cleanDistrict = storeDistrict.trim();
     const cleanCity = storeCity.trim() || cleanDistrict;
     const cleanCode = `OUT-${cleanCity.slice(0, 3).toUpperCase() || 'STR'}-${Math.floor(100 + Math.random() * 900)}`;
@@ -246,6 +390,8 @@ export const DbSapPartnerPortal: React.FC = () => {
 
     if (!outletRes.success) {
       setRegError(outletRes.message);
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
       return;
     }
 
@@ -263,6 +409,8 @@ export const DbSapPartnerPortal: React.FC = () => {
 
     if (!staffRes.success) {
       setRegError(staffRes.message);
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
       return;
     }
 
@@ -283,11 +431,14 @@ export const DbSapPartnerPortal: React.FC = () => {
     setStoreAddress('');
     setStoreGstin('');
     setStorePan('');
+    setRegCaptchaCode(generateCaptchaCode(6));
+    setRegCaptchaInput('');
   };
 
   const handleMotherHubSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!validateRegCaptchaOrRefresh()) return;
     const cleanDistrict = hubDistrict.trim();
     const cleanCity = hubCity.trim() || cleanDistrict;
     const code = hubCode.trim().toUpperCase() || `MH-${Math.floor(100 + Math.random() * 900)}`;
@@ -321,6 +472,8 @@ export const DbSapPartnerPortal: React.FC = () => {
 
     if (!hubRes.success) {
       setRegError(hubRes.message);
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
       return;
     }
 
@@ -337,6 +490,8 @@ export const DbSapPartnerPortal: React.FC = () => {
 
     if (!accRes.success) {
       setRegError(accRes.message);
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
       return;
     }
 
@@ -358,11 +513,14 @@ export const DbSapPartnerPortal: React.FC = () => {
     setHubPincode('');
     setHubAddress('');
     setHubGstin('');
+    setRegCaptchaCode(generateCaptchaCode(6));
+    setRegCaptchaInput('');
   };
 
   const handleB2bDealerSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!validateRegCaptchaOrRefresh()) return;
     const cleanDistrict = dealerDistrict.trim();
     const cleanCity = dealerCity.trim() || cleanDistrict;
     const code = dealerCode.trim().toUpperCase() || `B2B-${Math.floor(100 + Math.random() * 900)}`;
@@ -395,6 +553,8 @@ export const DbSapPartnerPortal: React.FC = () => {
 
     if (!dealerRes.success) {
       setRegError(dealerRes.message);
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
       return;
     }
 
@@ -411,6 +571,8 @@ export const DbSapPartnerPortal: React.FC = () => {
 
     if (!accRes.success) {
       setRegError(accRes.message);
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
       return;
     }
 
@@ -431,11 +593,14 @@ export const DbSapPartnerPortal: React.FC = () => {
     setDealerDistrict('');
     setDealerAddress('');
     setDealerGstin('');
+    setRegCaptchaCode(generateCaptchaCode(6));
+    setRegCaptchaInput('');
   };
 
   const handleVendorSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!validateRegCaptchaOrRefresh()) return;
     const cleanName = vendorName.trim();
     const cleanEmail = vendorEmail.trim().toLowerCase();
     const cleanPhone = vendorPhone.trim();
@@ -473,6 +638,8 @@ export const DbSapPartnerPortal: React.FC = () => {
 
     if (!sellerOutletRes.success) {
       setRegError(sellerOutletRes.message);
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
       return;
     }
 
@@ -489,6 +656,8 @@ export const DbSapPartnerPortal: React.FC = () => {
     });
     if (!res.success) {
       setRegError(res.message);
+      setRegCaptchaCode(generateCaptchaCode(6));
+      setRegCaptchaInput('');
       return;
     }
     setRegSuccess({
@@ -502,6 +671,8 @@ export const DbSapPartnerPortal: React.FC = () => {
     setVendorEmail('');
     setVendorPassword('');
     setVendorDistrict('');
+    setRegCaptchaCode(generateCaptchaCode(6));
+    setRegCaptchaInput('');
   };
 
   return (
@@ -646,18 +817,38 @@ export const DbSapPartnerPortal: React.FC = () => {
               onClick={() => setActiveModal('pos_terminal')}
               className="text-left bg-white border border-slate-200 hover:border-slate-900 rounded-2xl p-4 space-y-3 transition cursor-pointer group shadow-2xs"
             >
-              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
-                <Scan className="w-5 h-5" />
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+                  <Scan className="w-5 h-5" />
+                </div>
+                {!(
+                  isAuthenticated &&
+                  ['pos_user', 'super_admin', 'store_manager', 'outlet_owner'].includes(currentRole)
+                ) && (
+                  <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    Login Required
+                  </span>
+                )}
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">POS Counter Terminal</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Walk-in billing, counter pickup &amp; GST receipts
+                  Walk-in billing, counter pickup &amp; GST receipts (POS User Login required)
                 </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 group-hover:underline">
-                <span>Open POS Terminal</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                {isAuthenticated &&
+                ['pos_user', 'super_admin', 'store_manager', 'outlet_owner'].includes(currentRole) ? (
+                  <>
+                    <span>Open POS Terminal</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Sign In to Access POS</span>
+                  </>
+                )}
               </span>
             </button>
 
@@ -970,6 +1161,55 @@ export const DbSapPartnerPortal: React.FC = () => {
               </button>
             </div>
 
+            {/* 15.00-Minute Operational Registration Session Timer Bar */}
+            {!regSuccess && (() => {
+              const regProgressPct = Math.max(
+                0,
+                Math.min(100, (regSecondsLeft / OPERATIONAL_REG_TIMEOUT_SEC) * 100)
+              );
+              const isCriticalRegTime = regSecondsLeft <= 30;
+              const isWarningRegTime = regSecondsLeft <= 120 && regSecondsLeft > 30;
+              return (
+                <div
+                  className={`px-5 py-2.5 border-b shrink-0 transition-colors ${
+                    isCriticalRegTime
+                      ? 'bg-rose-600 text-white border-rose-700'
+                      : isWarningRegTime
+                        ? 'bg-amber-500 text-slate-950 border-amber-600'
+                        : 'bg-slate-900 text-white border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <Clock className={`w-3.5 h-3.5 ${isCriticalRegTime ? 'animate-pulse' : ''}`} />
+                      <span>Operational Registration Timer</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] opacity-80 hidden sm:inline">Max 15.00 min</span>
+                      <span className="font-mono font-black text-xs sm:text-sm px-2 py-0.5 rounded-lg bg-black/25">
+                        {formatRegTimerMMSS(regSecondsLeft)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="w-full h-1.5 bg-black/20 rounded-full overflow-hidden mt-1.5">
+                    <div
+                      className={`h-full transition-all duration-1000 ease-linear ${
+                        isCriticalRegTime
+                          ? 'bg-white'
+                          : isWarningRegTime
+                            ? 'bg-slate-950'
+                            : 'bg-emerald-400'
+                      }`}
+                      style={{ width: `${regProgressPct}%` }}
+                    />
+                  </div>
+                  <p className="text-[10px] opacity-85 mt-1">
+                    Complete registration within 15:00 minutes, otherwise all entered fields will reset.
+                  </p>
+                </div>
+              );
+            })()}
+
             <div className="p-5 overflow-y-auto flex-1">
               {regSuccess ? (
                 <div className="py-6 text-center space-y-4">
@@ -1021,6 +1261,13 @@ export const DbSapPartnerPortal: React.FC = () => {
                 </div>
               ) : (
                 <>
+                  {regTimeoutNotice && (
+                    <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-start gap-2">
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>{regTimeoutNotice}</span>
+                    </div>
+                  )}
+
                   {regError && (
                     <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -1172,6 +1419,17 @@ export const DbSapPartnerPortal: React.FC = () => {
                         </div>
                       </div>
 
+                      <HandwrittenCaptcha
+                        captchaCode={regCaptchaCode}
+                        value={regCaptchaInput}
+                        onChange={(val) => {
+                          setRegCaptchaInput(val);
+                          if (regCaptchaError) setRegCaptchaError(null);
+                        }}
+                        onRefresh={handleManualRegCaptchaRefresh}
+                        error={regCaptchaError}
+                      />
+
                       <div className="pt-2 flex justify-end gap-2">
                         <button
                           type="button"
@@ -1226,8 +1484,9 @@ export const DbSapPartnerPortal: React.FC = () => {
                             onChange={(e) => setStoreOwnership(e.target.value as OutletOwnershipModelType)}
                             className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
                           >
-                            <option value="FOFO">FOFO (Franchise Owned Franchise Operated)</option>
-                            <option value="FOCO">FOCO (Franchise Owned Company Operated)</option>
+                            <option value="FOFO">FOFO (Franchise Owned Franchise Operated — No Rider COD)</option>
+                            <option value="COFO">COFO (Company Owned Franchise Operated — No Rider COD)</option>
+                            <option value="FOCO">FOCO (Franchise Owned Company Operated — No Rider COD)</option>
                             <option value="COCO">COCO (Company Owned Company Operated)</option>
                             <option value="dealer">Authorized Dealer</option>
                           </select>
@@ -1375,6 +1634,17 @@ export const DbSapPartnerPortal: React.FC = () => {
                           />
                         </div>
                       </div>
+
+                      <HandwrittenCaptcha
+                        captchaCode={regCaptchaCode}
+                        value={regCaptchaInput}
+                        onChange={(val) => {
+                          setRegCaptchaInput(val);
+                          if (regCaptchaError) setRegCaptchaError(null);
+                        }}
+                        onRefresh={handleManualRegCaptchaRefresh}
+                        error={regCaptchaError}
+                      />
 
                       <div className="pt-2 flex justify-end gap-2">
                         <button
@@ -1559,6 +1829,17 @@ export const DbSapPartnerPortal: React.FC = () => {
                         />
                       </div>
 
+                      <HandwrittenCaptcha
+                        captchaCode={regCaptchaCode}
+                        value={regCaptchaInput}
+                        onChange={(val) => {
+                          setRegCaptchaInput(val);
+                          if (regCaptchaError) setRegCaptchaError(null);
+                        }}
+                        onRefresh={handleManualRegCaptchaRefresh}
+                        error={regCaptchaError}
+                      />
+
                       <div className="pt-2 flex justify-end gap-2">
                         <button
                           type="button"
@@ -1731,6 +2012,17 @@ export const DbSapPartnerPortal: React.FC = () => {
                         />
                       </div>
 
+                      <HandwrittenCaptcha
+                        captchaCode={regCaptchaCode}
+                        value={regCaptchaInput}
+                        onChange={(val) => {
+                          setRegCaptchaInput(val);
+                          if (regCaptchaError) setRegCaptchaError(null);
+                        }}
+                        onRefresh={handleManualRegCaptchaRefresh}
+                        error={regCaptchaError}
+                      />
+
                       <div className="pt-2 flex justify-end gap-2">
                         <button
                           type="button"
@@ -1829,6 +2121,17 @@ export const DbSapPartnerPortal: React.FC = () => {
                       <p className="text-[11px] text-slate-500">
                         You can select a HubOS facility anytime later if you choose to send inventory for FBA.
                       </p>
+                      <HandwrittenCaptcha
+                        captchaCode={regCaptchaCode}
+                        value={regCaptchaInput}
+                        onChange={(val) => {
+                          setRegCaptchaInput(val);
+                          if (regCaptchaError) setRegCaptchaError(null);
+                        }}
+                        onRefresh={handleManualRegCaptchaRefresh}
+                        error={regCaptchaError}
+                      />
+
                       <div className="pt-2 flex justify-end gap-2">
                         <button
                           type="button"

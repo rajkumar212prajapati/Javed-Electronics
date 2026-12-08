@@ -62,11 +62,21 @@ Please prioritize hub dispatch and share live tracking details. Thank you!`;
 }
 
 /**
+ * Normalize phone number for WhatsApp wa.me links (auto-prefixes 91 for 10-digit Indian numbers)
+ */
+export function normalizeIndianWhatsAppPhone(phoneInput: string): string {
+  const digits = (phoneInput || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`;
+  return digits;
+}
+
+/**
  * Create WhatsApp click-to-chat URL
  */
 export function getWhatsAppClickToChatUrl(phoneInternational: string, message: string): string {
-  // Strip non-digit characters
-  const cleanPhone = phoneInternational.replace(/\D/g, '');
+  const cleanPhone = normalizeIndianWhatsAppPhone(phoneInternational);
   const encodedText = encodeURIComponent(message);
   return `https://wa.me/${cleanPhone}?text=${encodedText}`;
 }
@@ -87,3 +97,36 @@ Price: ${formatINR(price)}
 
 Is this currently available in stock for same-day delivery or store pickup?`;
 }
+
+/**
+ * Pre-made WhatsApp message for Chat Executive to follow up on abandoned cart customers
+ */
+export function generateAbandonedCartWhatsAppMessage(params: {
+  customerName: string;
+  storeName?: string;
+  items: Array<{ productName: string; sku: string; quantity: number; unitPrice: number }>;
+  cartTotal: number;
+  supportPhone?: string;
+}): string {
+  const brand = params.storeName || 'Javed Electronics';
+  const itemLines =
+    params.items.length > 0
+      ? params.items
+          .map(
+            (it) =>
+              `• *${it.productName}* (SKU: ${it.sku}) × ${it.quantity} — ${formatINR(it.unitPrice * it.quantity)}`
+          )
+          .join('\n')
+      : '• Items currently waiting in your shopping cart';
+
+  return `Hi ${params.customerName || 'Valued Customer'} 👋,
+
+This is the Customer Care Executive from *${brand}*. We noticed you added the following item(s) to your cart a little while ago and didn't get a chance to complete your checkout:
+
+${itemLines}
+
+*Cart Total:* ${formatINR(params.cartTotal)}
+
+Your items are still reserved in stock right now! Reply here if you have any questions about delivery, warranty, payment options, or store pickup — I'll be happy to help you complete your order quickly.${params.supportPhone ? `\n\nDirect Support Desk: ${params.supportPhone}` : ''}`;
+}
+

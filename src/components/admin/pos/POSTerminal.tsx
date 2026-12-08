@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '../../../context/StoreContext';
-import { Product, ProductCategory, Order } from '../../../types';
+import { Product, ProductCategory, Order, Role, UserAccount } from '../../../types';
 import {
   POSCartItem,
   POSCustomer,
@@ -20,6 +20,7 @@ import { POSShiftModal } from './POSShiftModal';
 import { POSDashboardView } from './POSDashboardView';
 import { POSReturnsModal } from './POSReturnsModal';
 import { POSReturnRecord, POSQuotation, POSHardwareStatus } from '../../../types/pos';
+import { getProductStockInOutlet } from '../../../utils/settlementCalculator';
 import {
   Scan,
   Search,
@@ -64,7 +65,15 @@ import {
   Smartphone,
   Cpu,
   Package,
+  Lock,
+  LogIn,
+  LogOut,
+  Eye,
+  EyeOff,
+  KeyRound,
 } from 'lucide-react';
+
+const ALLOWED_POS_ROLES: Role[] = ['pos_user', 'super_admin', 'store_manager', 'outlet_owner'];
 
 interface POSTerminalProps {
   onClose?: () => void;
@@ -81,14 +90,41 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     settings,
     currentUser,
     currentRole,
+    isAuthenticated,
+    accounts,
+    loginUser,
+    verifyAdminOtpAndLogin,
+    logoutUser,
+    setActiveModal,
     brandingSettings,
     createOrder,
     adjustStock,
     barcodeRecords,
     orders,
     categories,
+    wmsWarehouses,
+    wmsBins,
+    checkPermission,
+    logRbacAudit,
   } = useStore();
+
+  const isPosAuthorized = isAuthenticated && ALLOWED_POS_ROLES.includes(currentRole);
   const isSuperAdmin = currentRole === 'super_admin';
+  const effectiveStoreId = isSuperAdmin
+    ? activeOutletId
+    : currentUser?.storeId || activeOutletId;
+  const effectiveStoreOutlet = useMemo(
+    () => outlets.find((o) => o.id === effectiveStoreId) || activeOutlet,
+    [outlets, effectiveStoreId, activeOutlet]
+  );
+
+  // POS Account Login Gate State (enforces login before POS access)
+  const [posLoginId, setPosLoginId] = useState('');
+  const [posLoginPassword, setPosLoginPassword] = useState('');
+  const [showPosPassword, setShowPosPassword] = useState(false);
+  const [posLoginError, setPosLoginError] = useState<string | null>(null);
+  const [posPendingOtpAccount, setPosPendingOtpAccount] = useState<UserAccount | null>(null);
+  const [posOtpCode, setPosOtpCode] = useState('');
 
   // POS State
   const [cartItems, setCartItems] = useState<POSCartItem[]>([]);
@@ -311,9 +347,34 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
 
-  // Filter products by category and search
+  // Clear active POS cart if store outlet changes so cross-store items cannot mix on one POS bill
+  const prevStoreIdRef = useRef<string>(effectiveStoreId);
+  useEffect(() => {
+    if (prevStoreIdRef.current !== effectiveStoreId) {
+      setCartItems([]);
+      prevStoreIdRef.current = effectiveStoreId;
+    }
+  }, [effectiveStoreId]);
+
+  // Strict Store-Only Inventory: POS can ONLY view and bill products belonging to this store's inventory
+  const storeStockMap = useMemo(() => {
+    const map = new Map<string, { belongsToStore: boolean; onHand: number; reserved: number; available: number }>();
+    products.forEach((p) => {
+      map.set(
+        p.id,
+        getProductStockInOutlet(p, effectiveStoreId, wmsWarehouses, wmsBins, barcodeRecords)
+      );
+    });
+    return map;
+  }, [products, effectiveStoreId, wmsWarehouses, wmsBins, barcodeRecords]);
+
+  const storeInventoryProducts = useMemo(() => {
+    return products.filter((p) => storeStockMap.get(p.id)?.belongsToStore === true);
+  }, [products, storeStockMap]);
+
+  // Filter store-only products by category and search
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
+    return storeInventoryProducts.filter((p) => {
       if (selectedCategory !== 'all' && p.categoryId !== selectedCategory) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -325,7 +386,7 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
       }
       return true;
     });
-  }, [products, selectedCategory, searchQuery]);
+  }, [storeInventoryProducts, selectedCategory, searchQuery]);
 
   // Suggested customers from order history
   const suggestedCustomers = useMemo(() => {
@@ -523,14 +584,14 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     playBeepSound('success');
   };
 
-  // Barcode scanner trigger
+  // Barcode scanner trigger (strictly scoped to active store inventory)
   const handleBarcodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const code = barcodeInput.trim();
     if (!code) return;
 
-    // Search by product EAN(s), barcode, sku, or gtin
-    const match = products.find(
+    // Search ONLY within this store's inventory
+    const match = storeInventoryProducts.find(
       (p) =>
         matchesProductEan(p, code) ||
         p.barcode.toLowerCase() === code.toLowerCase() ||
@@ -538,13 +599,19 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     );
 
     if (match) {
+      const st = storeStockMap.get(match.id);
+      if (st && st.available <= 0) {
+        playBeepSound('error');
+        showNotification(`"${match.name}" is out of stock at ${effectiveStoreOutlet?.name || 'this store'}.`, 'error');
+        return;
+      }
       addProductToCart(match);
       setBarcodeInput('');
     } else {
-      // Check barcode registry
+      // Check barcode registry strictly within this store's inventory
       const regRecord = barcodeRecords.find((b) => b.barcodeValue === code);
       if (regRecord) {
-        const pMatch = products.find((p) => p.id === regRecord.productId);
+        const pMatch = storeInventoryProducts.find((p) => p.id === regRecord.productId);
         if (pMatch) {
           addProductToCart(pMatch);
           setBarcodeInput('');
@@ -552,8 +619,22 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
         }
       }
 
+      // Check if it exists in another store to give an informative error
+      const otherStoreMatch = products.find(
+        (p) =>
+          matchesProductEan(p, code) ||
+          p.barcode.toLowerCase() === code.toLowerCase() ||
+          p.sku.toLowerCase() === code.toLowerCase()
+      );
       playBeepSound('error');
-      showNotification(`Barcode "${code}" not found in current inventory.`, 'error');
+      if (otherStoreMatch) {
+        showNotification(
+          `"${otherStoreMatch.name}" is NOT in ${effectiveStoreOutlet?.name || 'your store'}'s inventory. POS only allows billing your own store stock.`,
+          'error'
+        );
+      } else {
+        showNotification(`Barcode "${code}" not found in ${effectiveStoreOutlet?.name || 'store'} inventory.`, 'error');
+      }
     }
   };
 
@@ -839,6 +920,263 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     }
   };
 
+  const handlePosGateLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPosLoginError(null);
+
+    const cleanId = posLoginId.trim();
+    const cleanPass = posLoginPassword.trim();
+    if (!cleanId || !cleanPass) {
+      setPosLoginError('Please enter your POS User Login ID / Email and password.');
+      return;
+    }
+
+    const lowerId = cleanId.toLowerCase();
+    const normalizedPhone = cleanId.replace(/[^0-9]/g, '');
+    const matchedAccount = accounts.find((acc) => {
+      const emailMatch = acc.email.toLowerCase() === lowerId;
+      const prefixMatch = acc.email.toLowerCase().split('@')[0] === lowerId;
+      const idMatch = acc.id.toLowerCase() === lowerId;
+      const phoneMatch =
+        normalizedPhone.length >= 6 && acc.phone.replace(/[^0-9]/g, '') === normalizedPhone;
+      return emailMatch || prefixMatch || idMatch || phoneMatch;
+    });
+
+    if (matchedAccount && !ALLOWED_POS_ROLES.includes(matchedAccount.role)) {
+      setPosLoginError(
+        `Access denied: "${matchedAccount.role.replace(/_/g, ' ').toUpperCase()}" accounts are not authorized for POS. Please sign in with a POS User account created by Super Admin.`
+      );
+      return;
+    }
+
+    const res = loginUser(cleanId, cleanPass);
+    if (res.requires2FA && res.account) {
+      if (!ALLOWED_POS_ROLES.includes(res.account.role)) {
+        setPosLoginError('This account is not authorized to access the POS Terminal.');
+        return;
+      }
+      setPosPendingOtpAccount(res.account);
+      setPosOtpCode('');
+      return;
+    }
+
+    if (res.success) {
+      setPosLoginId('');
+      setPosLoginPassword('');
+      setPosLoginError(null);
+      setPosPendingOtpAccount(null);
+      setPosOtpCode('');
+      if (res.user?.role === 'pos_user') {
+        setActiveModal(null);
+      }
+    } else {
+      setPosLoginError(res.message || 'Invalid POS User credentials. Please verify and try again.');
+    }
+  };
+
+  const handlePosGateOtpSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!posPendingOtpAccount) return;
+    setPosLoginError(null);
+    const cleanOtp = posOtpCode.replace(/[^0-9]/g, '');
+    if (cleanOtp.length !== 6) {
+      setPosLoginError('Please enter a valid 6-digit OTP.');
+      return;
+    }
+    const res = verifyAdminOtpAndLogin(posPendingOtpAccount.id, cleanOtp);
+    if (res.success) {
+      setPosPendingOtpAccount(null);
+      setPosOtpCode('');
+      setPosLoginId('');
+      setPosLoginPassword('');
+      if (res.user?.role === 'pos_user') {
+        setActiveModal(null);
+      }
+    } else {
+      setPosLoginError(res.message || 'Invalid OTP code. Please try again.');
+    }
+  };
+
+  // HARD AUTHENTICATION GATE: Without an authorized account login, POS cannot be accessed.
+  if (!isPosAuthorized) {
+    return (
+      <div
+        className={`bg-slate-950/95 text-slate-900 flex items-center justify-center p-4 font-sans ${
+          isFullScreen ? 'fixed inset-0 z-50 overflow-y-auto' : 'rounded-2xl border border-slate-200 min-h-[640px]'
+        }`}
+      >
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+          <div className="bg-slate-900 text-white px-6 py-5 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-xl bg-teal-500/20 border border-teal-400/40 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5 text-teal-300" />
+              </div>
+              <div>
+                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-200 border border-teal-400/30">
+                  POS Terminal Locked
+                </span>
+                <h2 className="text-lg font-black mt-1 tracking-tight">POS User Login Required</h2>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Account login is required to access store billing &amp; inventory.
+                </p>
+              </div>
+            </div>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="p-6 space-y-4">
+            {isAuthenticated && !ALLOWED_POS_ROLES.includes(currentRole) && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Current account cannot access POS</p>
+                  <p className="mt-0.5 text-amber-800">
+                    Signed in as <strong>{currentUser.name}</strong> ({currentRole.replace(/_/g, ' ').toUpperCase()}). Sign in below with an Admin-created POS User account to unlock POS.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {posLoginError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{posLoginError}</span>
+              </div>
+            )}
+
+            {!posPendingOtpAccount ? (
+              <form onSubmit={handlePosGateLogin} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    POS User Email / Login ID / Mobile *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    value={posLoginId}
+                    onChange={(e) => setPosLoginId(e.target.value)}
+                    placeholder="e.g. pos.hazratganj@javed-electronics.in"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-mono text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Password *</label>
+                  <div className="relative">
+                    <input
+                      type={showPosPassword ? 'text' : 'password'}
+                      required
+                      value={posLoginPassword}
+                      onChange={(e) => setPosLoginPassword(e.target.value)}
+                      placeholder="Enter POS user password"
+                      className="w-full px-3.5 py-2.5 pr-10 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPosPassword((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      aria-label={showPosPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPosPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Sign In &amp; Unlock POS Terminal</span>
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handlePosGateOtpSubmit} className="space-y-3.5">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
+                  <p className="font-bold text-slate-900">2-Step Verification Required</p>
+                  <p className="mt-0.5">
+                    Enter your 6-digit OTP to unlock POS for <strong>{posPendingOtpAccount.name}</strong>.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">6-Digit OTP *</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    autoFocus
+                    value={posOtpCode}
+                    onChange={(e) => setPosOtpCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                    placeholder="Enter 6-digit OTP"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-center text-lg font-mono font-black tracking-[0.35em] text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPosPendingOtpAccount(null);
+                      setPosOtpCode('');
+                      setPosLoginError(null);
+                    }}
+                    className="px-4 py-2.5 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 px-4 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    <span>Verify OTP &amp; Open POS</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                POS User accounts are created by Super Admin under <strong>Admin → Staff &amp; Users → Create POS User</strong> and are locked to their assigned store inventory.
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('operational_login')}
+                  className="text-xs font-bold text-blue-700 hover:underline cursor-pointer flex items-center gap-1"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Go to Operational Login</span>
+                </button>
+                {onClose && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                  >
+                    Cancel &amp; Go Back
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`bg-slate-50 text-slate-900 flex flex-col font-sans select-none ${
@@ -857,12 +1195,15 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
                 Store POS Terminal
               </span>
               <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-sky-100 text-sky-950 border-2 border-yellow-300">
-                {shiftSession.registerId}
+                {currentUser.posCounterCode || shiftSession.registerId}
+              </span>
+              <span className="hidden sm:inline-flex text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                {currentRole === 'pos_user' ? 'POS User' : currentRole.replace(/_/g, ' ')}
               </span>
             </div>
             <div className="text-[11px] text-slate-600 flex items-center gap-1.5 truncate">
               <Store className="w-3 h-3 text-emerald-600 shrink-0" />
-              <span>{activeOutlet?.name || 'Hazratganj Flagship'}</span>
+              <span>{effectiveStoreOutlet?.name || 'Assigned Store'}</span>
               <span>•</span>
               <span className="text-slate-700">Cashier: {currentUser.name || 'Store Staff'}</span>
             </div>
@@ -886,7 +1227,7 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
           ) : (
             <div className="hidden md:flex items-center gap-1.5 bg-sky-50 text-sky-950 text-xs font-bold px-2.5 py-1.5 rounded-lg border-2 border-yellow-300">
               <Store className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{activeOutlet?.name || 'Assigned Store'}</span>
+              <span>{effectiveStoreOutlet?.name || 'Assigned Store'}</span>
             </div>
           )}
 
@@ -927,8 +1268,21 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
             {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
 
-          {/* Close button if provided */}
-          {onClose && (
+          {/* Lock / Sign Out POS (especially for dedicated POS Users) */}
+          <button
+            onClick={() => {
+              logoutUser();
+              setActiveModal(null);
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition-all cursor-pointer"
+            title="Lock & Sign Out POS Account"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sign Out</span>
+          </button>
+
+          {/* Close button if provided (for Admin/Manager returning to dashboard) */}
+          {onClose && currentRole !== 'pos_user' && (
             <button
               onClick={onClose}
               className="p-1.5 text-sky-950 bg-sky-100 hover:bg-sky-200 border-2 border-yellow-300 rounded-lg transition-all cursor-pointer shadow-2xs"
@@ -1078,6 +1432,18 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
             <div className={`${activePane === 'catalog' ? 'flex' : 'hidden lg:flex'} flex-1 flex-col min-w-0 border-b lg:border-b-0 lg:border-r border-slate-200 overflow-hidden bg-slate-50 h-full`}>
               {/* Top Barcode & Search Controls */}
               <div className="p-3 sm:p-4 border-b border-slate-200 bg-white space-y-2.5 shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px]">
+                  <span className="font-bold text-indigo-950 flex items-center gap-1.5">
+                    <Store className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>
+                      Store Inventory Lock:{' '}
+                      <strong className="text-indigo-700">{effectiveStoreOutlet?.name || 'Active Store'}</strong>
+                    </span>
+                  </span>
+                  <span className="font-mono font-bold text-indigo-800 bg-white px-2 py-0.5 rounded border border-indigo-200">
+                    {storeInventoryProducts.length} Store SKUs Only
+                  </span>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                   {/* Barcode Scanner Input with Camera Toggle */}
                   <form onSubmit={handleBarcodeSubmit} className="relative sm:col-span-7">
@@ -1189,8 +1555,10 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
                     {filteredProducts.map((p) => {
-                      const price = p.dealPrice || p.regularPrice;
-                      const isOutOfStock = p.stock.onHand <= 0;
+                      const storeListing = p.sellerListings?.find((sl) => sl.outletId === effectiveStoreId);
+                      const price = storeListing?.salePrice || storeListing?.sellingPrice || p.dealPrice || p.regularPrice;
+                      const storeStock = storeStockMap.get(p.id) || { belongsToStore: false, onHand: 0, reserved: 0, available: 0 };
+                      const isOutOfStock = storeStock.available <= 0;
 
                       return (
                         <button
@@ -1216,14 +1584,14 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
                               />
                               <span
                                 className={`absolute bottom-1 right-1 px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                                  p.stock.onHand > 5
+                                  storeStock.available > 5
                                     ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                    : p.stock.onHand > 0
+                                    : storeStock.available > 0
                                     ? 'bg-amber-100 text-amber-800 border border-amber-200'
                                     : 'bg-rose-100 text-rose-800 border border-rose-200'
                                 }`}
                               >
-                                Stock: {p.stock.onHand}
+                                Store Stock: {storeStock.available}
                               </span>
                             </div>
 
@@ -2907,16 +3275,41 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
               <button
                 type="button"
                 onClick={() => {
-                  if (managerPinInput === '1234' || currentUser.role === 'super_admin' || currentUser.role === 'store_manager') {
+                  const posApprove = checkPermission('pos', 'approve');
+                  const matchedSupervisor = accounts.find(
+                    (acc) =>
+                      acc.isActive !== false &&
+                      acc.accountStatus !== 'suspended' &&
+                      acc.accountStatus !== 'terminated' &&
+                      ['super_admin', 'store_manager', 'outlet_owner'].includes(acc.role) &&
+                      acc.password &&
+                      acc.password === managerPinInput.trim()
+                  );
+                  if (posApprove.allowed || Boolean(matchedSupervisor)) {
                     setShowManagerPinModal(false);
                     if (managerPinPendingAction) {
                       managerPinPendingAction();
                     }
+                    logRbacAudit({
+                      eventType: 'approval_action',
+                      action: 'pos.manager_override',
+                      module: 'pos',
+                      recordRef: matchedSupervisor ? `Supervisor: ${matchedSupervisor.name}` : currentUser.name,
+                      status: 'success',
+                      detail: 'POS supervisor override verified via RBAC permission or supervisor credentials.',
+                    });
                     showNotification('Manager authorization granted.', 'success');
                     setManagerPinInput('');
                     setManagerPinPendingAction(null);
                   } else {
-                    setManagerPinError('Invalid Manager PIN. Contact store supervisor.');
+                    logRbacAudit({
+                      eventType: 'unauthorized_access',
+                      action: 'pos.manager_override_denied',
+                      module: 'pos',
+                      status: 'denied',
+                      detail: 'Invalid supervisor authorization credentials at POS terminal.',
+                    });
+                    setManagerPinError('Unauthorized: Enter a valid Store Manager / Super Admin password or sign in with pos.approve permission.');
                     playBeepSound('error');
                   }
                 }}

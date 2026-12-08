@@ -1,10 +1,19 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
-import { DeliveryType, PaymentMethod, PaymentGatewayProviderType, CustomerSegment, CUSTOMER_SEGMENT_CONFIGS } from '../../types';
+import { DeliveryType, PaymentMethod, PaymentGatewayProviderType, CustomerSegment, CUSTOMER_SEGMENT_CONFIGS, ItemPickupAssignment } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { generateWhatsAppOrderMessage, getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
-import { buildUpiPaymentUri, generateQrDataUrl } from '../../utils/qrcode';
+import { generateQrDataUrl, isSafeUpiLaunchUri } from '../../utils/qrcode';
+import {
+  createServerUpiIntent,
+  fetchServerUpiIntent,
+  submitServerUpiUtr,
+  detectUpiPlatform,
+  ServerUpiIntentRecord,
+} from '../../services/paymentService';
 import { validateGSTIN } from '../../utils/gstTaxEngine';
+import { isNoRiderCodModel, resolveProductPickupStores } from '../../utils/settlementCalculator';
+import { isValidUtrFormat, normalizeUtr } from '../../utils/fraudGuards';
 import {
   X,
   ArrowLeft,
@@ -31,6 +40,9 @@ import {
   ExternalLink,
   ShieldCheck,
   Info,
+  Lock,
+  Clock,
+  RefreshCw,
 } from 'lucide-react';
 import { CustomerLocationPickerMap } from './CustomerLocationPickerMap';
 import {
@@ -41,11 +53,22 @@ import {
 import { cleanCustomerName } from '../../utils/cleaners';
 import { StorefrontSurgeBanner } from '../common/StorefrontSurgeBanner';
 
+const ACTIVE_UPI_SESSION_KEY = 'je_active_upi_intent_v1';
+
+interface ActiveUpiPaymentStep {
+  orderId: string;
+  intent: ServerUpiIntentRecord;
+  shouldInformHubOnWhatsApp: boolean;
+  isPartialPrepaidCod: boolean;
+  codBalanceOnDelivery: number;
+}
+
 export const CheckoutModal: React.FC = () => {
   const {
     activeModal,
     setActiveModal,
     cart,
+    orders,
     currentUser,
     settings,
     cartSubtotal,
@@ -55,6 +78,8 @@ export const CheckoutModal: React.FC = () => {
     cartGstCalculation,
     cartFinalTotal,
     createOrder,
+    attachUpiIntentToOrder,
+    submitOrderUpiUtr,
     setSelectedOrderForModal,
     checkPincodeServiceable,
     paymentGateways,
@@ -65,6 +90,10 @@ export const CheckoutModal: React.FC = () => {
     pickupCounters,
     activeOutlet,
     outlets,
+    wmsWarehouses,
+    wmsBins,
+    barcodeRecords,
+    openPolicyModal,
   } = useStore();
 
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('delivery');
@@ -139,12 +168,26 @@ export const CheckoutModal: React.FC = () => {
   const [optInPartialCod, setOptInPartialCod] = useState<boolean>(false);
   const [partialCodSplitMode, setPartialCodSplitMode] = useState<'token_20' | 'excess_above_limit'>('token_20');
   const [partialPrepaidMethod, setPartialPrepaidMethod] = useState<'upi_qr' | 'razorpay' | 'phonepe' | 'je_cash'>('upi_qr');
-  const [partialUpiQrDataUrl, setPartialUpiQrDataUrl] = useState<string>('');
-  const [informHubAfterPayment, setInformHubAfterPayment] = useState<boolean>(true);
+  // CCPA Dark Patterns & DPDP Act 2023 Compliance: optional WhatsApp share & legal consents must NEVER be pre-checked
+  const [informHubAfterPayment, setInformHubAfterPayment] = useState<boolean>(false);
+  const [acceptedCheckoutTerms, setAcceptedCheckoutTerms] = useState<boolean>(false);
 
-  // Dynamic UPI QR code preview state & Customer Proof Upload
-  const [upiQrDataUrl, setUpiQrDataUrl] = useState<string>('');
-  const [upiDeepLink, setUpiDeepLink] = useState<string>('');
+  // Direct UPI App Payment (Step 2) & Proof Upload State
+  const [activeUpiStep, setActiveUpiStep] = useState<ActiveUpiPaymentStep | null>(null);
+  const [upiStepQrUrl, setUpiStepQrUrl] = useState<string>('');
+  const [selectedUpiApp, setSelectedUpiApp] = useState<string>('');
+  const [returnedFromUpiApp, setReturnedFromUpiApp] = useState<boolean>(false);
+  const [appNotInstalledWarning, setAppNotInstalledWarning] = useState<string | null>(null);
+  const [customerUpiOutcome, setCustomerUpiOutcome] = useState<'completed' | 'failed' | 'cancelled' | 'unknown' | null>(null);
+  const [upiStepSubmitting, setUpiStepSubmitting] = useState<boolean>(false);
+  const [upiStepError, setUpiStepError] = useState<string | null>(null);
+  const [upiStepFeedback, setUpiStepFeedback] = useState<string | null>(null);
+  const [upiRemainingSeconds, setUpiRemainingSeconds] = useState<number>(900);
+  const upiPlatform = useMemo(() => detectUpiPlatform(), []);
+  const appLaunchPendingRef = useRef<boolean>(false);
+  const appLaunchTimerRef = useRef<number | null>(null);
+  const utrInputRef = useRef<HTMLInputElement | null>(null);
+
   const [paymentScreenshot, setPaymentScreenshot] = useState<string | null>(null);
   const [screenshotFileName, setScreenshotFileName] = useState<string>('');
   const [upiUtrInput, setUpiUtrInput] = useState<string>('');
@@ -174,8 +217,152 @@ export const CheckoutModal: React.FC = () => {
     );
   }, [availableGateways, paymentMethod]);
 
-  // Auto-sync paymentMethod if currently selected gateway is deactivated by Admin or delivery type changes
+  // Resolve available pickup stores per cart item (for multi-store item-wise pickup & store policy checks)
+  const cartItemPickupOptions = useMemo(() => {
+    return cart.map((item) => {
+      const candidateOutlets = resolveProductPickupStores(
+        item.product,
+        outlets,
+        wmsWarehouses,
+        wmsBins,
+        barcodeRecords
+      );
+      return {
+        item,
+        outlets: candidateOutlets,
+      };
+    });
+  }, [cart, outlets, wmsWarehouses, wmsBins, barcodeRecords]);
+
+  // Customer's chosen pickup store per productId
+  const [itemPickupSelections, setItemPickupSelections] = useState<Record<string, string>>({});
+
   useEffect(() => {
+    setItemPickupSelections((prev) => {
+      const next: Record<string, string> = { ...prev };
+      let changed = false;
+      cartItemPickupOptions.forEach(({ item, outlets: itemOutlets }) => {
+        const currentChoice = next[item.product.id];
+        if (!currentChoice || !itemOutlets.some((o) => o.id === currentChoice)) {
+          const preferred =
+            itemOutlets.find((o) => o.id === activeOutlet?.id) || itemOutlets[0];
+          if (preferred) {
+            next[item.product.id] = preferred.id;
+            changed = true;
+          }
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [cartItemPickupOptions, activeOutlet?.id]);
+
+  // Resolved Item-Wise Pickup Assignments
+  const resolvedItemPickupLocations: ItemPickupAssignment[] = useMemo(() => {
+    return cartItemPickupOptions.map(({ item, outlets: itemOutlets }) => {
+      const chosenId = itemPickupSelections[item.product.id];
+      const chosenOutlet =
+        itemOutlets.find((o) => o.id === chosenId) ||
+        itemOutlets[0] ||
+        activeOutlet ||
+        outlets[0];
+      const hoursText = chosenOutlet?.operatingHours
+        ? `${chosenOutlet.operatingHours.open} - ${chosenOutlet.operatingHours.close} (${chosenOutlet.operatingHours.daysOpen})`
+        : '10:00 AM - 9:00 PM';
+      return {
+        productId: item.product.id,
+        productName: item.product.name,
+        sku: item.product.sku,
+        quantity: item.quantity,
+        outletId: chosenOutlet?.id || 'out_hazratganj',
+        outletName: chosenOutlet?.name || 'Flagship Store',
+        outletAddress: chosenOutlet
+          ? `${chosenOutlet.address}, ${chosenOutlet.city} - ${chosenOutlet.pincode}`
+          : settings.address,
+        outletCity: chosenOutlet?.city || settings.city,
+        outletPincode: chosenOutlet?.pincode || settings.pincode,
+        outletPhone: chosenOutlet?.managerPhone || chosenOutlet?.ownerPhone || settings.phone,
+        operatingHours: hoursText,
+        outletHours: hoursText,
+        ownershipModel: chosenOutlet?.ownershipModel,
+      };
+    });
+  }, [cartItemPickupOptions, itemPickupSelections, activeOutlet, outlets, settings.address, settings.city, settings.pincode, settings.phone]);
+
+  const distinctPickupStoreCount = useMemo(() => {
+    return new Set(resolvedItemPickupLocations.map((loc) => loc.outletId)).size;
+  }, [resolvedItemPickupLocations]);
+
+  const hasMultiStorePickup =
+    cart.length > 1 &&
+    (distinctPickupStoreCount > 1 ||
+      resolvedItemPickupLocations.some((loc) => activeOutlet && loc.outletId !== activeOutlet.id));
+
+  // FOFO / COFO / FOCO Store Policy: Strictly NO Rider COD for Home Delivery
+  const fulfillingOutletsForOrder = useMemo(() => {
+    const ids = new Set<string>();
+    resolvedItemPickupLocations.forEach((loc) => ids.add(loc.outletId));
+    if (ids.size === 0 && activeOutlet) ids.add(activeOutlet.id);
+    return outlets.filter((o) => ids.has(o.id));
+  }, [resolvedItemPickupLocations, activeOutlet, outlets]);
+
+  const noRiderCodOutlets = useMemo(() => {
+    return fulfillingOutletsForOrder.filter((o) => isNoRiderCodModel(o.ownershipModel));
+  }, [fulfillingOutletsForOrder]);
+
+  const isRiderCodBlockedByStoreModel =
+    deliveryType === 'delivery' && noRiderCodOutlets.length > 0;
+
+  // Store Minimum Order Value (MOV) for Home Delivery (non-FBA store items only — encourages FBA adoption)
+  const storeMovViolations = useMemo(() => {
+    if (deliveryType !== 'delivery') return [];
+    const byStore = new Map<string, { outlet: (typeof outlets)[0]; subtotal: number; items: string[] }>();
+    cart.forEach((cartItem) => {
+      if (cartItem.product.isFbaFulfilled) return; // FBA-fulfilled items bypass store self-delivery MOV
+      const assignment = resolvedItemPickupLocations.find((l) => l.productId === cartItem.product.id);
+      const outlet =
+        outlets.find((o) => o.id === assignment?.outletId) || activeOutlet || outlets[0];
+      if (!outlet) return;
+      const unitPrice = cartItem.product.dealPrice || cartItem.product.regularPrice;
+      const entry = byStore.get(outlet.id) || { outlet, subtotal: 0, items: [] };
+      entry.subtotal += unitPrice * cartItem.quantity;
+      entry.items.push(cartItem.product.name);
+      byStore.set(outlet.id, entry);
+    });
+
+    const violations: Array<{
+      outletId: string;
+      outletName: string;
+      minOrderValue: number;
+      currentSubtotal: number;
+      shortfall: number;
+      items: string[];
+    }> = [];
+
+    byStore.forEach(({ outlet, subtotal, items }) => {
+      const mov = Number(outlet.minHomeDeliveryOrderValue || 0);
+      if (mov > 0 && subtotal < mov) {
+        violations.push({
+          outletId: outlet.id,
+          outletName: outlet.name,
+          minOrderValue: mov,
+          currentSubtotal: subtotal,
+          shortfall: mov - subtotal,
+          items,
+        });
+      }
+    });
+    return violations;
+  }, [deliveryType, cart, resolvedItemPickupLocations, outlets, activeOutlet]);
+
+  // Auto-sync paymentMethod if currently selected gateway is deactivated by Admin, delivery type changes, or FOFO/COFO/FOCO blocks Rider COD
+  useEffect(() => {
+    if (isRiderCodBlockedByStoreModel && paymentMethod === 'cod') {
+      const nonCodGw = availableGateways.find((gw) => gw.provider !== 'cod');
+      if (nonCodGw) {
+        setPaymentMethod(nonCodGw.provider as PaymentMethod);
+        return;
+      }
+    }
     if (availableGateways.length > 0) {
       const isStillAvailable = availableGateways.some(
         (gw) => gw.provider === paymentMethod || gw.id === paymentMethod
@@ -188,10 +375,13 @@ export const CheckoutModal: React.FC = () => {
             return;
           }
         }
-        setPaymentMethod(availableGateways[0].provider as PaymentMethod);
+        const fallbackGw = availableGateways.find(
+          (gw) => !(isRiderCodBlockedByStoreModel && gw.provider === 'cod')
+        );
+        setPaymentMethod((fallbackGw || availableGateways[0]).provider as PaymentMethod);
       }
     }
-  }, [availableGateways, paymentMethod, deliveryType]);
+  }, [availableGateways, paymentMethod, deliveryType, isRiderCodBlockedByStoreModel]);
 
   // Base payable amount before payment-method-specific discount or COD charge
   const basePayable =
@@ -302,10 +492,17 @@ export const CheckoutModal: React.FC = () => {
     (deliveryType === 'store_pickup' && (activeGateway?.provider === 'store_pickup_pay' || paymentMethod === 'store_pickup_pay'));
   const isJeCashSelected = paymentMethod === 'je_cash';
 
-  // Payment screenshot is ONLY mandatory for online transfers (UPI QR) or Partial COD advance deposits.
-  // Store counter pickup, pure COD, and JE Cash wallet NEVER require a screenshot.
+  const isDirectUpiSelected =
+    paymentMethod === 'upi_qr' ||
+    (isPartialPrepaidCodActive && partialPrepaidMethod === 'upi_qr');
+
+  // Direct UPI App Payment uses Step 2 (backend-locked intent + UPI app launcher + UTR submission)
+  // after order creation; Store counter pickup, pure COD, and JE Cash never require upfront proof.
   const requiresMandatoryScreenshot =
-    !isPureCodSelected && !isPayOnCounterSelected && !isJeCashSelected;
+    !isPureCodSelected &&
+    !isPayOnCounterSelected &&
+    !isJeCashSelected &&
+    !isDirectUpiSelected;
 
   const { partialPrepaidAmount, codBalanceOnDelivery } = useMemo(() => {
     if (!isOrderAboveCodLimit && !optInPartialCod && !isSegmentDCodBlocked) {
@@ -324,48 +521,118 @@ export const CheckoutModal: React.FC = () => {
       partialPrepaidAmount: token20Pct,
       codBalanceOnDelivery: payableAmount - token20Pct,
     };
-  }, [isOrderAboveCodLimit, optInPartialCod, payableAmount, codMaxLimit, partialCodSplitMode]);
+  }, [isOrderAboveCodLimit, optInPartialCod, payableAmount, codMaxLimit, partialCodSplitMode, isSegmentDCodBlocked]);
 
-  // Generate UPI QR code for upi_qr gateway
+  // Render Dynamic QR from backend-locked UPI Intent URI whenever Step 2 is active
   useEffect(() => {
-    if (paymentMethod === 'upi_qr') {
-      const tempRef = `JE-TEMP-${Date.now().toString().slice(-6)}`;
-      const targetUpiVpa = activeGateway?.upiVpa || settings.upiId;
-      const upiString = buildUpiPaymentUri({
-        upiId: targetUpiVpa,
-        payeeName: settings.upiName || 'Javed Electronics',
-        amount: payableAmount,
-        transactionRef: tempRef,
-        note: 'Javed Electronics Order',
-      });
-      setUpiDeepLink(upiString);
-      generateQrDataUrl(upiString, { width: 220 }).then(setUpiQrDataUrl);
+    if (activeUpiStep?.intent?.upiUri) {
+      generateQrDataUrl(activeUpiStep.intent.upiUri, { width: 240 })
+        .then(setUpiStepQrUrl)
+        .catch(() => setUpiStepQrUrl(''));
+    } else {
+      setUpiStepQrUrl('');
     }
-  }, [paymentMethod, deliveryType, payableAmount, activeGateway, settings.upiId, settings.upiName]);
+  }, [activeUpiStep?.intent?.upiUri]);
 
-  // Generate UPI QR code for Partial Prepaid COD when UPI QR is selected
+  // Countdown timer for backend-locked UPI intent expiry (15 minutes)
   useEffect(() => {
-    if (isPartialPrepaidCodActive && partialPrepaidMethod === 'upi_qr' && partialPrepaidAmount > 0) {
-      const tempRef = `JE-PARTIAL-${Date.now().toString().slice(-6)}`;
-      const upiGw = availableGateways.find((g) => g.provider === 'upi_qr');
-      const targetUpiVpa = upiGw?.upiVpa || settings.upiId;
-      const upiString = buildUpiPaymentUri({
-        upiId: targetUpiVpa,
-        payeeName: settings.upiName || 'Javed Electronics',
-        amount: partialPrepaidAmount,
-        transactionRef: tempRef,
-        note: 'Partial Prepaid COD Order',
+    if (!activeUpiStep?.intent?.expiresAt) return;
+    const updateTimer = () => {
+      const diffSec = Math.max(
+        0,
+        Math.floor((new Date(activeUpiStep.intent.expiresAt).getTime() - Date.now()) / 1000)
+      );
+      setUpiRemainingSeconds(diffSec);
+    };
+    updateTimer();
+    const interval = window.setInterval(updateTimer, 1000);
+    return () => window.clearInterval(interval);
+  }, [activeUpiStep?.intent?.expiresAt]);
+
+  // Detect return from external UPI app via visibilitychange / focus (NEVER auto-confirms payment)
+  useEffect(() => {
+    if (!activeUpiStep) return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && appLaunchPendingRef.current) {
+        if (appLaunchTimerRef.current) {
+          window.clearTimeout(appLaunchTimerRef.current);
+          appLaunchTimerRef.current = null;
+        }
+        setAppNotInstalledWarning(null);
+      } else if (document.visibilityState === 'visible' && appLaunchPendingRef.current) {
+        appLaunchPendingRef.current = false;
+        setReturnedFromUpiApp(true);
+      }
+    };
+
+    const handleWindowBlur = () => {
+      if (appLaunchPendingRef.current && appLaunchTimerRef.current) {
+        window.clearTimeout(appLaunchTimerRef.current);
+        appLaunchTimerRef.current = null;
+        setAppNotInstalledWarning(null);
+      }
+    };
+
+    const handleWindowFocus = () => {
+      if (appLaunchPendingRef.current) {
+        appLaunchPendingRef.current = false;
+        setReturnedFromUpiApp(true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
+      if (appLaunchTimerRef.current) {
+        window.clearTimeout(appLaunchTimerRef.current);
+        appLaunchTimerRef.current = null;
+      }
+    };
+  }, [activeUpiStep]);
+
+  // Recover pending Direct UPI Step 2 if mobile browser reloaded while switching to GPay/PhonePe/Paytm/BHIM
+  useEffect(() => {
+    if (activeModal !== 'checkout' || activeUpiStep) return;
+    try {
+      const raw = sessionStorage.getItem(ACTIVE_UPI_SESSION_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as {
+        orderId?: string;
+        intentId?: string;
+        intentToken?: string;
+        shouldInformHubOnWhatsApp?: boolean;
+        isPartialPrepaidCod?: boolean;
+        codBalanceOnDelivery?: number;
+      };
+      if (!saved.orderId || !saved.intentId || !saved.intentToken) return;
+      const existingOrder = orders.find((o) => o.id === saved.orderId);
+      if (!existingOrder || existingOrder.paymentStatus === 'paid' || existingOrder.orderStatus === 'payment_verifying') {
+        sessionStorage.removeItem(ACTIVE_UPI_SESSION_KEY);
+        return;
+      }
+      fetchServerUpiIntent(saved.intentId, saved.intentToken).then((res) => {
+        if (res.ok && res.intent && res.intent.status === 'pending') {
+          setActiveUpiStep({
+            orderId: saved.orderId!,
+            intent: { ...res.intent, intentToken: saved.intentToken },
+            shouldInformHubOnWhatsApp: !!saved.shouldInformHubOnWhatsApp,
+            isPartialPrepaidCod: !!saved.isPartialPrepaidCod,
+            codBalanceOnDelivery: Number(saved.codBalanceOnDelivery || 0),
+          });
+          setReturnedFromUpiApp(true);
+        } else {
+          sessionStorage.removeItem(ACTIVE_UPI_SESSION_KEY);
+        }
       });
-      generateQrDataUrl(upiString, { width: 180 }).then(setPartialUpiQrDataUrl);
+    } catch {
+      // ignore sessionStorage parse errors
     }
-  }, [
-    isPartialPrepaidCodActive,
-    partialPrepaidMethod,
-    partialPrepaidAmount,
-    availableGateways,
-    settings.upiId,
-    settings.upiName,
-  ]);
+  }, [activeModal, activeUpiStep, orders]);
 
   const handleCopyUpi = (vpa: string) => {
     if (navigator?.clipboard) {
@@ -381,6 +648,7 @@ export const CheckoutModal: React.FC = () => {
 
     if (file.size > 8 * 1024 * 1024) {
       setErrorMessage('Screenshot image must be under 8MB.');
+      setUpiStepError('Screenshot image must be under 8MB.');
       return;
     }
 
@@ -391,11 +659,13 @@ export const CheckoutModal: React.FC = () => {
       if (typeof reader.result === 'string') {
         setPaymentScreenshot(reader.result);
         setErrorMessage(null);
+        setUpiStepError(null);
       }
       setIsUploadingScreenshot(false);
     };
     reader.onerror = () => {
       setErrorMessage('Failed to read image file.');
+      setUpiStepError('Failed to read image file.');
       setIsUploadingScreenshot(false);
     };
     reader.readAsDataURL(file);
@@ -406,7 +676,189 @@ export const CheckoutModal: React.FC = () => {
     setScreenshotFileName('');
   };
 
-  if (activeModal !== 'checkout' || cart.length === 0) return null;
+  // Launch installed UPI app via server-signed safe intent URI (no editable amount, no window.open)
+  const handleLaunchUpiApp = (appLabel: string, uri: string) => {
+    if (!activeUpiStep) return;
+    if (upiRemainingSeconds <= 0) {
+      setUpiStepError('This payment intent has expired. Please open your order from My Orders or place a fresh order.');
+      return;
+    }
+    if (!isSafeUpiLaunchUri(uri)) {
+      setUpiStepError('Blocked invalid payment link. Please scan the Dynamic QR or copy the Merchant UPI ID.');
+      return;
+    }
+
+    setSelectedUpiApp(appLabel);
+    setAppNotInstalledWarning(null);
+    setUpiStepError(null);
+    setUpiStepFeedback(null);
+    appLaunchPendingRef.current = true;
+
+    if (appLaunchTimerRef.current) {
+      window.clearTimeout(appLaunchTimerRef.current);
+    }
+    appLaunchTimerRef.current = window.setTimeout(() => {
+      if (appLaunchPendingRef.current && document.visibilityState === 'visible') {
+        appLaunchPendingRef.current = false;
+        setAppNotInstalledWarning(
+          `${appLabel} did not open automatically on this device. It may not be installed or your browser blocked the app switch. Try "Other Installed UPI Apps" or scan the Dynamic QR / copy the Merchant UPI ID below.`
+        );
+      }
+    }, 2500);
+
+    try {
+      const a = document.createElement('a');
+      a.href = uri;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      appLaunchPendingRef.current = false;
+      setAppNotInstalledWarning(
+        `Unable to open ${appLabel}. Please scan the Dynamic QR or pay the exact locked amount to the Merchant UPI ID below.`
+      );
+    }
+  };
+
+  // Record non-completion outcomes (failed / cancelled / unknown) without confirming payment
+  const handleRecordUpiOutcome = async (outcome: 'completed' | 'failed' | 'cancelled' | 'unknown') => {
+    setCustomerUpiOutcome(outcome);
+    setUpiStepError(null);
+
+    if (outcome === 'completed') {
+      setUpiStepFeedback(
+        'Enter the 12-digit UPI UTR / Transaction Reference from your UPI app below to submit for manual bank verification.'
+      );
+      setTimeout(() => utrInputRef.current?.focus(), 100);
+      return;
+    }
+
+    if (activeUpiStep?.intent?.intentId && activeUpiStep.intent.intentToken) {
+      await submitServerUpiUtr({
+        intentId: activeUpiStep.intent.intentId,
+        intentToken: activeUpiStep.intent.intentToken,
+        customerOutcome: outcome,
+        upiAppSelected: selectedUpiApp || (upiPlatform === 'desktop' ? 'Desktop QR' : 'UPI App'),
+      });
+    }
+
+    if (outcome === 'failed' || outcome === 'cancelled') {
+      setUpiStepFeedback(
+        'No worries — your order is still saved as Pending Payment. You can retry with any UPI app above or scan the Dynamic QR.'
+      );
+    } else {
+      setUpiStepFeedback(
+        'Before retrying, please check your UPI app history or bank SMS to confirm whether money was debited. If debited, submit the 12-digit UTR below.'
+      );
+    }
+  };
+
+  // Submit 12-digit UTR (and optional screenshot) to backend + StoreContext for manual Finance verification
+  const handleSubmitDirectUpiUtr = async () => {
+    if (!activeUpiStep) return;
+    if (!isValidUtrFormat(upiUtrInput)) {
+      setUpiStepError(
+        'Please enter a valid 10–24 character UPI UTR / Bank Reference number (at least 6 digits, no dummy repeating digits).'
+      );
+      return;
+    }
+
+    const cleanedUtr = normalizeUtr(upiUtrInput);
+    setUpiStepSubmitting(true);
+    setUpiStepError(null);
+
+    try {
+      // 1. Submit to backend API for global duplicate-UTR & server-side lock validation
+      if (activeUpiStep.intent.intentId && activeUpiStep.intent.intentToken) {
+        const apiRes = await submitServerUpiUtr({
+          intentId: activeUpiStep.intent.intentId,
+          intentToken: activeUpiStep.intent.intentToken,
+          utrNumber: cleanedUtr,
+          upiAppSelected: selectedUpiApp || (upiPlatform === 'desktop' ? 'Desktop QR' : 'UPI App'),
+          customerOutcome: 'completed',
+          screenshotAttached: Boolean(paymentScreenshot),
+        });
+        if (!apiRes.ok) {
+          setUpiStepError(apiRes.error || 'Could not submit UTR. Please verify the reference number and retry.');
+          setUpiStepSubmitting(false);
+          return;
+        }
+      }
+
+      // 2. Sync to StoreContext order (transitions order to payment_verifying — NEVER paid)
+      const localRes = submitOrderUpiUtr(activeUpiStep.orderId, {
+        utrNumber: cleanedUtr,
+        screenshotUrl: paymentScreenshot || undefined,
+        upiAppSelected: selectedUpiApp || (upiPlatform === 'desktop' ? 'Desktop QR' : 'UPI App'),
+      });
+      if (!localRes.success) {
+        setUpiStepError(localRes.message || 'Could not save UTR on order.');
+        setUpiStepSubmitting(false);
+        return;
+      }
+
+      const targetOrder = orders.find((o) => o.id === activeUpiStep.orderId);
+      const shouldNotifyWhatsApp = activeUpiStep.shouldInformHubOnWhatsApp;
+
+      try {
+        sessionStorage.removeItem(ACTIVE_UPI_SESSION_KEY);
+      } catch {}
+
+      setActiveUpiStep(null);
+      setPaymentScreenshot(null);
+      setScreenshotFileName('');
+      setUpiUtrInput('');
+      setSelectedUpiApp('');
+      setReturnedFromUpiApp(false);
+      setCustomerUpiOutcome(null);
+      setUpiStepFeedback(null);
+      setActiveModal('order_confirmation');
+
+      if (shouldNotifyWhatsApp && targetOrder) {
+        const msg = generateWhatsAppOrderMessage({
+          ...targetOrder,
+          paymentDetails: {
+            ...targetOrder.paymentDetails,
+            utrNumber: cleanedUtr,
+          },
+        });
+        const url = getWhatsAppClickToChatUrl(settings.whatsappNumber, msg);
+        try {
+          const a = document.createElement('a');
+          a.href = url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.click();
+        } catch {}
+      }
+    } catch (err: any) {
+      setUpiStepError(err?.message || 'Unexpected error while submitting UTR.');
+    } finally {
+      setUpiStepSubmitting(false);
+    }
+  };
+
+  // Allow customer to leave Step 2 while keeping order in Pending Payment (can submit UTR later)
+  const handleExitUpiStepAsPending = () => {
+    if (!activeUpiStep) return;
+    try {
+      sessionStorage.removeItem(ACTIVE_UPI_SESSION_KEY);
+    } catch {}
+    const existing = orders.find((o) => o.id === activeUpiStep.orderId);
+    if (existing) {
+      setSelectedOrderForModal(existing);
+    }
+    setActiveUpiStep(null);
+    setReturnedFromUpiApp(false);
+    setAppNotInstalledWarning(null);
+    setCustomerUpiOutcome(null);
+    setUpiStepError(null);
+    setUpiStepFeedback(null);
+    setActiveModal('order_confirmation');
+  };
+
+  if (activeModal !== 'checkout' || (cart.length === 0 && !activeUpiStep)) return null;
 
   const isPincodeValid = checkPincodeServiceable(pincode);
   const activeCheckoutOutlet = activeOutlet || outlets[0];
@@ -427,6 +879,13 @@ export const CheckoutModal: React.FC = () => {
       return;
     }
     if (deliveryType === 'delivery') {
+      if (storeMovViolations.length > 0) {
+        const v = storeMovViolations[0];
+        setErrorMessage(
+          `Minimum Home Delivery Order Value for ${v.outletName} is ${formatINR(v.minOrderValue)} (current non-FBA items: ${formatINR(v.currentSubtotal)}). Add ${formatINR(v.shortfall)} more, switch to Store Pickup, or select FBA-fulfilled products.`
+        );
+        return;
+      }
       if (!addressLine.trim()) {
         setErrorMessage('Please enter your street address.');
         return;
@@ -479,6 +938,15 @@ export const CheckoutModal: React.FC = () => {
         }
       }
 
+      if (isRiderCodBlockedByStoreModel && chosenPaymentMethod === 'cod') {
+        const models = Array.from(new Set(noRiderCodOutlets.map((o) => o.ownershipModel))).join(' / ');
+        setErrorMessage(
+          `Rider Cash on Delivery (COD) is not permitted for ${models} franchise/partner stores. Please select UPI / Online Prepaid or switch to Store Pickup.`
+        );
+        setIsSubmitting(false);
+        return;
+      }
+
       const isPartialCodOrder = chosenPaymentMethod === 'cod' && (isOrderAboveCodLimit || optInPartialCod || isSegmentDCodBlocked);
       const isPureCodOrder = chosenPaymentMethod === 'cod' && !isPartialCodOrder && !isSegmentDCodBlocked;
 
@@ -503,7 +971,19 @@ export const CheckoutModal: React.FC = () => {
 
       const isPayOnCounterOrder = chosenPaymentMethod === 'store_pickup_pay';
       const isJeCashOrder = chosenPaymentMethod === 'je_cash';
-      const orderNeedsScreenshot = !isPureCodOrder && !isPayOnCounterOrder && !isJeCashOrder;
+      const isDirectUpiOrder =
+        chosenPaymentMethod === 'upi_qr' ||
+        (isPartialCodOrder && partialPrepaidMethod === 'upi_qr');
+      const orderNeedsScreenshot =
+        !isPureCodOrder && !isPayOnCounterOrder && !isJeCashOrder && !isDirectUpiOrder;
+
+      if (!acceptedCheckoutTerms) {
+        setErrorMessage(
+          'Please tick the mandatory consent box below to confirm you have reviewed the itemized total, Terms & Conditions, Privacy Policy, and Returns & Cancellation Policy.'
+        );
+        setIsSubmitting(false);
+        return;
+      }
 
       if (orderNeedsScreenshot && !paymentScreenshot) {
         setErrorMessage(
@@ -514,6 +994,23 @@ export const CheckoutModal: React.FC = () => {
         setIsSubmitting(false);
         return;
       }
+
+      if (orderNeedsScreenshot && !isValidUtrFormat(upiUtrInput)) {
+        setErrorMessage(
+          'A valid 10–24 character UPI UTR / Bank Reference number (at least 6 digits, no dummy repeating digits) is required to verify your payment.'
+        );
+        setIsSubmitting(false);
+        return;
+      }
+
+      // Snapshot cart & pricing before createOrder clears the cart (used to create backend-locked UPI intent)
+      const cartItemsSnapshot = cart.map((item) => ({
+        productId: item.productId,
+        unitPrice: item.product.dealPrice || item.product.regularPrice,
+        quantity: item.quantity,
+      }));
+      const effectiveDeliveryFee = deliveryType === 'store_pickup' ? 0 : cartDeliveryFee;
+      const expectedUpiPayableAmount = isPartialCodOrder ? partialPrepaidAmount : payableAmount;
 
       const order = await createOrder({
         customer: {
@@ -551,14 +1048,91 @@ export const CheckoutModal: React.FC = () => {
         partialPrepaidMethod: isPartialCodOrder ? partialPrepaidMethod : undefined,
         prepaidDiscount: gatewayDiscount > 0 ? gatewayDiscount : undefined,
         codExtraCharge: codExtraCharge > 0 ? codExtraCharge : undefined,
-        paymentProof: paymentScreenshot
-          ? {
-              screenshotUrl: paymentScreenshot,
-              utrNumber: upiUtrInput.trim() || undefined,
-            }
-          : undefined,
+        deferPaymentProof: isDirectUpiOrder,
+        paymentProof:
+          !isDirectUpiOrder && paymentScreenshot
+            ? {
+                screenshotUrl: paymentScreenshot,
+                utrNumber: normalizeUtr(upiUtrInput) || undefined,
+              }
+            : undefined,
         pickupCounterId: deliveryType === 'store_pickup' ? activeSelectedCounter?.id : undefined,
+        itemPickupLocations:
+          deliveryType === 'store_pickup' ? resolvedItemPickupLocations : undefined,
       });
+
+      // Direct UPI App Payment: request backend-locked intent & launch Step 2 inside CheckoutModal
+      if (isDirectUpiOrder) {
+        const intentRes = await createServerUpiIntent({
+          orderId: order.id,
+          items: cartItemsSnapshot,
+          deliveryFee: effectiveDeliveryFee,
+          couponDiscount: cartCouponDiscount,
+          bulkDiscount: cartBulkDiscount.discountAmount,
+          prepaidDiscount: gatewayDiscount,
+          codExtraCharge: codExtraCharge,
+          isPartialPrepaid: isPartialCodOrder,
+          partialAmount: isPartialCodOrder ? partialPrepaidAmount : undefined,
+          clientPayableAmount: expectedUpiPayableAmount,
+          customerId: currentUser.id,
+          customerName: name.trim(),
+          customerPhone: phone.trim(),
+        });
+
+        setPaymentScreenshot(null);
+        setScreenshotFileName('');
+        setUpiUtrInput('');
+        setSelectedOrderForModal(order);
+
+        if (intentRes.ok && intentRes.intent) {
+          attachUpiIntentToOrder(order.id, {
+            upiIntentId: intentRes.intent.intentId,
+            upiIntentToken: intentRes.intent.intentToken || '',
+            upiTxnRef: intentRes.intent.txnRef,
+            merchantVpa: intentRes.intent.merchantVpa,
+            merchantName: intentRes.intent.merchantName,
+            expectedAmount: intentRes.intent.expectedAmount,
+            upiIntentExpiresAt: intentRes.intent.expiresAt,
+            upiUri: intentRes.intent.upiUri,
+          });
+
+          const stepData: ActiveUpiPaymentStep = {
+            orderId: order.id,
+            intent: intentRes.intent,
+            shouldInformHubOnWhatsApp,
+            isPartialPrepaidCod: isPartialCodOrder,
+            codBalanceOnDelivery: isPartialCodOrder ? codBalanceOnDelivery : 0,
+          };
+          setActiveUpiStep(stepData);
+          setReturnedFromUpiApp(false);
+          setAppNotInstalledWarning(null);
+          setCustomerUpiOutcome(null);
+          setUpiStepError(null);
+          setUpiStepFeedback(null);
+
+          try {
+            sessionStorage.setItem(
+              ACTIVE_UPI_SESSION_KEY,
+              JSON.stringify({
+                orderId: order.id,
+                intentId: intentRes.intent.intentId,
+                intentToken: intentRes.intent.intentToken || '',
+                shouldInformHubOnWhatsApp,
+                isPartialPrepaidCod: isPartialCodOrder,
+                codBalanceOnDelivery: isPartialCodOrder ? codBalanceOnDelivery : 0,
+              })
+            );
+          } catch {}
+        } else {
+          // Order is safely created as Pending Payment; route to confirmation where customer can view/retry
+          setErrorMessage(
+            intentRes.error ||
+              'Your order was saved as Pending Payment, but the UPI payment link could not be generated.'
+          );
+          setActiveModal('order_confirmation');
+        }
+        return;
+      }
 
       setPaymentScreenshot(null);
       setScreenshotFileName('');
@@ -615,7 +1189,7 @@ export const CheckoutModal: React.FC = () => {
       case 'je_cash':
         return 'JE Cash';
       case 'upi_qr':
-        return 'UPI / QR Code';
+        return 'Direct UPI App Payment (GPay, PhonePe, Paytm, BHIM)';
       case 'razorpay':
         return 'Cards, UPI & NetBanking (Razorpay)';
       case 'phonepe':
@@ -634,6 +1208,480 @@ export const CheckoutModal: React.FC = () => {
         return gw.shortName || gw.name;
     }
   };
+
+  // =========================================================================
+  // STEP 2: DIRECT UPI APP PAYMENT LAUNCHER & MANUAL UTR SUBMISSION VIEW
+  // =========================================================================
+  if (activeUpiStep) {
+    const { intent, orderId, isPartialPrepaidCod, codBalanceOnDelivery: stepCodBalance } = activeUpiStep;
+    const minsLeft = Math.floor(upiRemainingSeconds / 60);
+    const secsLeft = upiRemainingSeconds % 60;
+    const isExpired = upiRemainingSeconds <= 0;
+
+    const upiAppOptions =
+      upiPlatform === 'android'
+        ? [
+            {
+              id: 'gpay',
+              label: 'Google Pay',
+              sub: 'Open GPay App',
+              accent: 'border-blue-200 hover:border-blue-500 hover:bg-blue-50/70',
+              badgeBg: 'bg-blue-600 text-white',
+              badgeText: 'GPay',
+              uri: intent.appIntents.androidIntentGpay || intent.appIntents.gpay,
+            },
+            {
+              id: 'phonepe',
+              label: 'PhonePe',
+              sub: 'Open PhonePe App',
+              accent: 'border-violet-200 hover:border-violet-500 hover:bg-violet-50/70',
+              badgeBg: 'bg-violet-700 text-white',
+              badgeText: 'Pe',
+              uri: intent.appIntents.androidIntentPhonepe || intent.appIntents.phonepe,
+            },
+            {
+              id: 'paytm',
+              label: 'Paytm',
+              sub: 'Open Paytm App',
+              accent: 'border-sky-200 hover:border-sky-500 hover:bg-sky-50/70',
+              badgeBg: 'bg-sky-600 text-white',
+              badgeText: 'Paytm',
+              uri: intent.appIntents.androidIntentPaytm || intent.appIntents.paytm,
+            },
+            {
+              id: 'bhim',
+              label: 'BHIM UPI',
+              sub: 'Open BHIM App',
+              accent: 'border-emerald-200 hover:border-emerald-500 hover:bg-emerald-50/70',
+              badgeBg: 'bg-emerald-700 text-white',
+              badgeText: 'BHIM',
+              uri: intent.appIntents.androidIntentBhim || intent.appIntents.bhim,
+            },
+          ]
+        : [
+            {
+              id: 'gpay',
+              label: 'Google Pay',
+              sub: 'Open GPay',
+              accent: 'border-blue-200 hover:border-blue-500 hover:bg-blue-50/70',
+              badgeBg: 'bg-blue-600 text-white',
+              badgeText: 'GPay',
+              uri: intent.appIntents.gpay,
+            },
+            {
+              id: 'phonepe',
+              label: 'PhonePe',
+              sub: 'Open PhonePe',
+              accent: 'border-violet-200 hover:border-violet-500 hover:bg-violet-50/70',
+              badgeBg: 'bg-violet-700 text-white',
+              badgeText: 'Pe',
+              uri: intent.appIntents.phonepe,
+            },
+            {
+              id: 'paytm',
+              label: 'Paytm',
+              sub: 'Open Paytm',
+              accent: 'border-sky-200 hover:border-sky-500 hover:bg-sky-50/70',
+              badgeBg: 'bg-sky-600 text-white',
+              badgeText: 'Paytm',
+              uri: intent.appIntents.paytm,
+            },
+            {
+              id: 'bhim',
+              label: 'BHIM UPI',
+              sub: 'Open BHIM',
+              accent: 'border-emerald-200 hover:border-emerald-500 hover:bg-emerald-50/70',
+              badgeBg: 'bg-emerald-700 text-white',
+              badgeText: 'BHIM',
+              uri: intent.appIntents.bhim,
+            },
+          ];
+
+    return (
+      <div className="fixed inset-0 z-[70] bg-slate-50 w-screen h-screen flex flex-col overflow-hidden">
+        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 shrink-0">
+          <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                <Smartphone className="w-4 h-4" />
+              </div>
+              <div>
+                <h1 className="text-sm sm:text-base font-bold text-slate-900">
+                  Complete Direct UPI Payment
+                </h1>
+                <p className="text-[11px] text-slate-500">
+                  Order <span className="font-mono font-bold text-slate-700">{orderId}</span> • Status:{' '}
+                  <span className="font-bold text-amber-700">PENDING PAYMENT</span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleExitUpiStepAsPending}
+              className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer transition-colors"
+            >
+              View Pending Order
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+          <div className="max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Left: Locked Amount + UPI App Launcher / Desktop QR */}
+            <div className="lg:col-span-7 space-y-4">
+              {/* Backend-Locked Non-Editable Amount Banner */}
+              <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-300 uppercase tracking-wider">
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Backend-Locked Exact Payable Amount</span>
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-mono font-extrabold tracking-tight mt-1">
+                      {formatINR(intent.expectedAmount)}
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-1">
+                      Pay this exact amount only. Amount cannot be edited — any altered amount will fail Finance verification.
+                    </p>
+                  </div>
+                  <div
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 shrink-0 ${
+                      isExpired
+                        ? 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
+                        : 'bg-white/10 text-amber-200 border border-white/15'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>
+                      {isExpired
+                        ? 'Expired'
+                        : `${String(minsLeft).padStart(2, '0')}:${String(secsLeft).padStart(2, '0')}`}
+                    </span>
+                  </div>
+                </div>
+
+                {isPartialPrepaidCod && (
+                  <div className="mt-3 pt-3 border-t border-white/15 flex items-center justify-between text-xs text-slate-200">
+                    <span>Partial Advance Now: {formatINR(intent.expectedAmount)}</span>
+                    <span className="font-semibold text-amber-300">
+                      COD Balance on Delivery: {formatINR(stepCodBalance)}
+                    </span>
+                  </div>
+                )}
+
+                <div className="mt-3 pt-3 border-t border-white/15 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                  <div className="bg-white/5 rounded-lg px-2.5 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-slate-400 block text-[10px] uppercase">Merchant UPI ID</span>
+                      <span className="font-mono font-bold text-white break-all">{intent.merchantVpa}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyUpi(intent.merchantVpa)}
+                      className="px-2 py-1 bg-white/15 hover:bg-white/25 text-white rounded text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>{copiedUpi ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <div className="bg-white/5 rounded-lg px-2.5 py-2">
+                    <span className="text-slate-400 block text-[10px] uppercase">Unique Ref (tr)</span>
+                    <span className="font-mono font-bold text-emerald-300 break-all">{intent.txnRef}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Mobile UPI App Launcher (Android & iOS) */}
+              {upiPlatform !== 'desktop' && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <Smartphone className="w-4 h-4 text-blue-600" />
+                      <span>Pay Directly via Installed UPI App</span>
+                    </h2>
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      {upiPlatform === 'android' ? 'Android Direct Intent' : 'iOS App Link'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {upiAppOptions.map((app) => (
+                      <button
+                        key={app.id}
+                        type="button"
+                        disabled={isExpired}
+                        onClick={() => handleLaunchUpiApp(app.label, app.uri)}
+                        className={`p-3 rounded-xl border bg-white text-left flex items-center gap-2.5 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${app.accent} ${
+                          selectedUpiApp === app.label ? 'ring-2 ring-blue-600 border-blue-600' : ''
+                        }`}
+                      >
+                        <span
+                          className={`w-9 h-9 rounded-lg font-extrabold text-[11px] flex items-center justify-center shrink-0 ${app.badgeBg}`}
+                        >
+                          {app.badgeText}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">{app.label}</div>
+                          <div className="text-[10px] text-slate-500 truncate">{app.sub}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {upiPlatform === 'android' && (
+                    <button
+                      type="button"
+                      disabled={isExpired}
+                      onClick={() =>
+                        handleLaunchUpiApp('Other UPI App', intent.appIntents.genericChooser)
+                      }
+                      className="w-full py-2.5 px-3 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-50"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Other Installed UPI Apps (Open System Chooser)</span>
+                    </button>
+                  )}
+
+                  {appNotInstalledWarning && (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>{appNotInstalledWarning}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Dynamic UPI QR Fallback (Primary on Desktop, Always Available on Mobile) */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <QrCode className="w-4 h-4 text-blue-600" />
+                    <span>
+                      {upiPlatform === 'desktop'
+                        ? 'Scan Dynamic UPI QR with Your Phone'
+                        : 'Or Scan Dynamic QR / Pay from Another Phone'}
+                    </span>
+                  </h2>
+                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                    Amount Pre-filled
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center gap-4">
+                  <div className="p-2.5 bg-white border-2 border-slate-200 rounded-2xl shadow-2xs shrink-0">
+                    {upiStepQrUrl ? (
+                      <img
+                        src={upiStepQrUrl}
+                        alt="Backend-Locked Dynamic UPI QR"
+                        className="w-44 h-44 object-contain"
+                      />
+                    ) : (
+                      <div className="w-44 h-44 bg-slate-100 rounded-xl flex items-center justify-center text-xs text-slate-400">
+                        Generating QR...
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-2 text-xs text-slate-600 flex-1">
+                    <p className="font-semibold text-slate-800">
+                      Open Google Pay, PhonePe, Paytm, BHIM, or any UPI app on your phone and scan this QR code.
+                    </p>
+                    <ul className="space-y-1 text-[11px] text-slate-600 list-disc pl-4">
+                      <li>
+                        Payee: <strong className="text-slate-900">{intent.merchantName}</strong>
+                      </li>
+                      <li>
+                        Exact Payable Amount:{' '}
+                        <strong className="font-mono text-slate-900">
+                          {formatINR(intent.expectedAmount)}
+                        </strong>
+                      </li>
+                      <li>
+                        Some third-party UPI apps allow editing the prefilled amount — do <strong>not</strong> change it, as mismatched payments are rejected during verification.
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Return Outcome & Mandatory Manual UTR Verification Form */}
+            <div className="lg:col-span-5">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 lg:sticky lg:top-5">
+                {returnedFromUpiApp && (
+                  <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start gap-2">
+                    <RefreshCw className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold block">
+                        Welcome back{selectedUpiApp ? ` from ${selectedUpiApp}` : ''}!
+                      </span>
+                      <span className="text-[11px] text-blue-800 block mt-0.5">
+                        Returning from a UPI app does not auto-confirm payment. Select your payment outcome below.
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <span className="text-xs font-extrabold text-slate-900 uppercase tracking-wider block">
+                    Step 2: Confirm Payment Outcome
+                  </span>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleRecordUpiOutcome('completed')}
+                      className={`px-3 py-2 rounded-xl border text-left text-xs font-bold flex items-center justify-between cursor-pointer transition ${
+                        customerUpiOutcome === 'completed'
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-600'
+                          : 'border-slate-200 hover:bg-slate-50 text-slate-800'
+                      }`}
+                    >
+                      <span>I Completed Payment (Submit UTR)</span>
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    </button>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleRecordUpiOutcome('failed')}
+                        className={`px-2.5 py-2 rounded-xl border text-left text-[11px] font-semibold cursor-pointer transition ${
+                          customerUpiOutcome === 'failed' || customerUpiOutcome === 'cancelled'
+                            ? 'border-amber-500 bg-amber-50 text-amber-950'
+                            : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        Failed / Cancelled
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRecordUpiOutcome('unknown')}
+                        className={`px-2.5 py-2 rounded-xl border text-left text-[11px] font-semibold cursor-pointer transition ${
+                          customerUpiOutcome === 'unknown'
+                            ? 'border-blue-500 bg-blue-50 text-blue-950'
+                            : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        Processing / Unsure
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {upiStepFeedback && (
+                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-700">
+                    {upiStepFeedback}
+                  </div>
+                )}
+
+                {/* Mandatory 12-Digit UTR Input */}
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <label className="text-xs font-bold text-slate-900 block">
+                    12-Digit UPI UTR / Transaction Reference *
+                  </label>
+                  <input
+                    ref={utrInputRef}
+                    type="text"
+                    placeholder="e.g., 434018293456"
+                    value={upiUtrInput}
+                    onChange={(e) => {
+                      setUpiUtrInput(e.target.value);
+                      if (upiStepError) setUpiStepError(null);
+                    }}
+                    className={`w-full px-3 py-2.5 text-sm border rounded-xl bg-white font-mono placeholder:font-sans focus:outline-none focus:ring-2 ${
+                      upiUtrInput.trim().length === 0
+                        ? 'border-slate-300 focus:ring-blue-500'
+                        : isValidUtrFormat(upiUtrInput)
+                        ? 'border-emerald-500 focus:ring-emerald-500'
+                        : 'border-rose-400 focus:ring-rose-500'
+                    }`}
+                  />
+                  <p className="text-[10px] text-slate-500 leading-snug">
+                    Find the 12-digit UTR / UPI Ref ID in your Google Pay, PhonePe, Paytm, or BHIM receipt. Duplicate UTRs are automatically blocked.
+                  </p>
+                </div>
+
+                {/* Optional Screenshot Upload */}
+                <div className="space-y-1.5">
+                  <input
+                    ref={screenshotInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleScreenshotUpload}
+                    className="hidden"
+                  />
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-slate-700">
+                      Payment Screenshot (Optional)
+                    </span>
+                    {paymentScreenshot && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveScreenshot}
+                        className="text-rose-600 font-semibold hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  {paymentScreenshot ? (
+                    <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2.5 text-xs">
+                      <img
+                        src={paymentScreenshot}
+                        alt="UPI Proof"
+                        className="w-10 h-10 object-cover rounded-lg border border-emerald-300 shrink-0"
+                      />
+                      <span className="font-semibold text-emerald-900 truncate flex-1">
+                        {screenshotFileName || 'upi-receipt.jpg'}
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => screenshotInputRef.current?.click()}
+                      className="w-full py-2 px-3 border border-dashed border-slate-300 hover:border-blue-500 rounded-xl text-xs font-semibold text-slate-700 hover:text-blue-700 flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {isUploadingScreenshot ? 'Attaching...' : 'Attach Payment Receipt (Optional)'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {upiStepError && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{upiStepError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={upiStepSubmitting || isExpired}
+                  onClick={handleSubmitDirectUpiUtr}
+                  className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition shadow-sm"
+                >
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>
+                    {upiStepSubmitting
+                      ? 'Submitting UTR...'
+                      : `Submit UTR for Manual Verification (${formatINR(intent.expectedAmount)})`}
+                  </span>
+                </button>
+
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Manual Verification Policy:</strong> Your order stays{' '}
+                    <strong>Pending Verification</strong> until our Finance team confirms the exact credit of{' '}
+                    <strong>{formatINR(intent.expectedAmount)}</strong> in our bank statement.
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[70] bg-slate-50 w-screen h-screen flex flex-col overflow-hidden">
@@ -731,11 +1779,129 @@ export const CheckoutModal: React.FC = () => {
                 </button>
               </div>
 
+              {/* Home Delivery Store Minimum Order Value (MOV) Enforcement Banner */}
+              {deliveryType === 'delivery' && storeMovViolations.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-300 space-y-2 text-xs">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="space-y-1 flex-1">
+                      <p className="font-extrabold text-amber-950">
+                        Store Minimum Order Value (MOV) Required for Home Delivery
+                      </p>
+                      {storeMovViolations.map((v) => (
+                        <p key={v.outletId} className="text-[11px] text-amber-900 leading-relaxed">
+                          <strong>{v.outletName}</strong> requires a minimum Home Delivery order of{' '}
+                          <strong className="font-mono">{formatINR(v.minOrderValue)}</strong> for non-FBA self-delivery items (Current:{' '}
+                          <span className="font-mono font-bold">{formatINR(v.currentSubtotal)}</span> — Shortfall:{' '}
+                          <strong className="font-mono text-rose-700">{formatINR(v.shortfall)}</strong>).
+                        </p>
+                      ))}
+                      <p className="text-[10px] text-amber-800">
+                        Add more items, choose <strong>FREE Store Pickup</strong>, or select <strong>FBA-Fulfilled</strong> products (no store MOV).
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeliveryType('store_pickup');
+                          setPaymentMethod('store_pickup_pay');
+                        }}
+                        className="mt-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer transition-colors"
+                      >
+                        Switch to Free Store Pickup →
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Multi-Store Item-Wise Pickup Locations (when cart items belong to >1 different store) */}
+              {deliveryType === 'store_pickup' && hasMultiStorePickup && (
+                <div className="p-3.5 rounded-xl bg-indigo-50/90 border-2 border-indigo-300 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <Store className="w-4 h-4 text-indigo-700 shrink-0" />
+                      <span className="font-extrabold text-indigo-950 uppercase tracking-wider text-[10px]">
+                        Item-Wise Store Pickup Locations ({distinctPickupStoreCount} Different Stores)
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-bold text-[10px]">
+                      Multi-Store Inventory Split
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-indigo-900 leading-snug">
+                    Your selected items are stocked across different store inventories. Please review each item&apos;s exact pickup store location below:
+                  </p>
+                  <div className="space-y-2">
+                    {cartItemPickupOptions.map(({ item, outlets: itemOutlets }) => {
+                      const assigned = resolvedItemPickupLocations.find(
+                        (loc) => loc.productId === item.product.id
+                      );
+                      if (!assigned) return null;
+                      return (
+                        <div
+                          key={item.product.id}
+                          className="bg-white p-2.5 rounded-lg border border-indigo-200 space-y-1.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-900 text-xs truncate">
+                                {item.product.name}
+                              </p>
+                              <p className="text-[10px] font-mono text-slate-500">
+                                SKU: {item.product.sku} • Qty: {item.quantity}
+                              </p>
+                            </div>
+                            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px] shrink-0">
+                              {assigned.outletName}
+                            </span>
+                          </div>
+
+                          {itemOutlets.length > 1 && (
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                                Available in {itemOutlets.length} stores — select pickup store for this item:
+                              </label>
+                              <select
+                                value={assigned.outletId}
+                                onChange={(e) =>
+                                  setItemPickupSelections((prev) => ({
+                                    ...prev,
+                                    [item.product.id]: e.target.value,
+                                  }))
+                                }
+                                className="w-full px-2 py-1 rounded border border-indigo-200 bg-indigo-50/40 text-[11px] font-bold text-slate-900"
+                              >
+                                {itemOutlets.map((o) => (
+                                  <option key={o.id} value={o.id}>
+                                    {o.name} ({o.city} - {o.pincode})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          <div className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded border border-slate-100 space-y-0.5">
+                            <p>
+                              <strong className="text-slate-800">Pickup Address:</strong>{' '}
+                              {assigned.outletAddress}
+                            </p>
+                            <p>
+                              <strong className="text-slate-800">Contact &amp; Timings:</strong>{' '}
+                              <span className="font-mono">{assigned.outletPhone}</span> • {assigned.outletHours}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {deliveryType === 'store_pickup' && activeSelectedCounter && (
                 <div className="p-3.5 rounded-xl bg-emerald-50/90 border border-emerald-200 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-extrabold text-emerald-950 uppercase tracking-wider text-[10px]">
-                      🏪 Store Counter Pickup Details
+                      🏪 {hasMultiStorePickup ? 'Primary Counter Reference' : 'Store Counter Pickup Details'}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px] font-extrabold">
                       {activeSelectedCounter.counterNumber}
@@ -1031,7 +2197,8 @@ export const CheckoutModal: React.FC = () => {
                     ? false
                     : Boolean(gw.maxOrderValue && basePayable > gw.maxOrderValue);
                   const isBelowMin = Boolean(gw.minOrderValue && basePayable < gw.minOrderValue);
-                  const isDisabled = Boolean(isExceedingMax || isBelowMin);
+                  const isCodBlockedForStoreModel = isCodGateway && isRiderCodBlockedByStoreModel;
+                  const isDisabled = Boolean(isExceedingMax || isBelowMin || isCodBlockedForStoreModel);
                   const gwPrepaidDisc = getGatewayPrepaidDiscount(gw);
                   const gwCodExtra = getGatewayCodCharge(gw);
 
@@ -1040,7 +2207,7 @@ export const CheckoutModal: React.FC = () => {
                       key={gw.id}
                       className={`block p-3 rounded-xl border transition-all cursor-pointer ${
                         isDisabled
-                          ? 'opacity-50 bg-slate-50 border-slate-200 cursor-not-allowed'
+                          ? 'opacity-60 bg-slate-50 border-slate-200 cursor-not-allowed'
                           : isSelected
                           ? 'border-blue-600 bg-white ring-1 ring-blue-600'
                           : 'border-slate-200 bg-white hover:bg-slate-50'
@@ -1052,7 +2219,9 @@ export const CheckoutModal: React.FC = () => {
                           name="payment_gateway"
                           disabled={isDisabled}
                           checked={isSelected}
-                          onChange={() => setPaymentMethod(gw.provider as PaymentMethod)}
+                          onChange={() => {
+                            if (!isDisabled) setPaymentMethod(gw.provider as PaymentMethod);
+                          }}
                           className="mt-0.5 text-blue-600 cursor-pointer shrink-0"
                         />
 
@@ -1076,13 +2245,19 @@ export const CheckoutModal: React.FC = () => {
                                 </span>
                               )}
 
-                              {gwCodExtra > 0 && !isSegmentDCodBlocked && (
+                              {isCodBlockedForStoreModel && (
+                                <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md whitespace-nowrap">
+                                  Rider COD Disabled (FOFO/COFO/FOCO)
+                                </span>
+                              )}
+
+                              {gwCodExtra > 0 && !isSegmentDCodBlocked && !isCodBlockedForStoreModel && (
                                 <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md whitespace-nowrap">
                                   +{formatINR(gwCodExtra)} COD Fee
                                 </span>
                               )}
 
-                              {isCodGateway && isSegmentDCodBlocked && (
+                              {isCodGateway && isSegmentDCodBlocked && !isCodBlockedForStoreModel && (
                                 <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md whitespace-nowrap flex items-center gap-1">
                                   <Info className="w-2.5 h-2.5 text-amber-600" />
                                   Partial Advance Available
@@ -1091,6 +2266,13 @@ export const CheckoutModal: React.FC = () => {
                             </div>
                           </div>
 
+                          {isCodBlockedForStoreModel && (
+                            <p className="text-[11px] text-rose-700 mt-1 font-medium">
+                              Rider Cash on Delivery is strictly prohibited for{' '}
+                              {Array.from(new Set(noRiderCodOutlets.map((o) => o.ownershipModel))).join(' / ')}{' '}
+                              stores ({noRiderCodOutlets.map((o) => o.name).join(', ')}). Please pay via Online Prepaid or select Store Pickup.
+                            </p>
+                          )}
                           {isExceedingMax && (
                             <p className="text-[11px] text-rose-600 mt-1">
                               Max limit: {formatINR(gw.maxOrderValue || 0)}
@@ -1134,96 +2316,52 @@ export const CheckoutModal: React.FC = () => {
                                 );
                               })()}
 
-                              {/* Dynamic UPI QR with Live Amount & Screenshot Proof */}
+                              {/* Direct UPI App Payment Info Card (Step 2 launches backend-locked intent) */}
                               {gw.provider === 'upi_qr' && (
-                                <div className="space-y-3 pt-1">
-                                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 sm:p-4">
-                                    {/* Top Row: Amount & Auto-Amount Indicator */}
-                                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200 text-xs">
-                                      <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-                                        <QrCode className="w-4 h-4 text-blue-600" />
-                                        <span>Dynamic QR</span>
-                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                          Exact Amount Pre-filled
-                                        </span>
+                                <div className="space-y-2.5 pt-1">
+                                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 text-xs">
+                                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                                        <Smartphone className="w-4 h-4 text-blue-600 shrink-0" />
+                                        <span>Direct UPI App Payment</span>
                                       </div>
-                                      <div className="text-right">
-                                        <span className="font-mono font-bold text-sm text-slate-900">
-                                          {formatINR(payableAmount)}
-                                        </span>
-                                      </div>
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                        <Lock className="w-2.5 h-2.5" />
+                                        Exact Amount Locked
+                                      </span>
                                     </div>
 
-                                    {/* Middle: QR Code + Payee Details */}
-                                    <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3.5 pt-3">
-                                      <div className="flex flex-col items-center shrink-0">
-                                        <div className="p-2 bg-white rounded-xl border border-slate-200 shadow-2xs">
-                                          {upiQrDataUrl ? (
-                                            <img
-                                              src={upiQrDataUrl}
-                                              alt="Dynamic UPI QR"
-                                              className="w-32 h-32 object-contain rounded"
-                                            />
-                                          ) : (
-                                            <div className="w-32 h-32 bg-slate-100 rounded flex items-center justify-center text-xs text-slate-400">
-                                              Loading QR...
-                                            </div>
-                                          )}
-                                        </div>
-                                        <span className="text-[10px] text-slate-500 mt-1 text-center">
-                                          Scan with GPay, PhonePe, Paytm, or BHIM
-                                        </span>
-                                      </div>
-
-                                      <div className="flex-1 space-y-2.5 text-xs w-full">
-                                        <div>
-                                          <div className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">
-                                            Payee UPI ID
-                                          </div>
-                                          <div className="flex items-center gap-1.5 mt-0.5">
-                                            <span className="font-mono font-bold text-slate-900 bg-white px-2.5 py-1 rounded-md border border-slate-200 text-xs select-all break-all">
-                                              {gw.upiVpa || settings.upiId}
-                                            </span>
-                                            <button
-                                              type="button"
-                                              onClick={(e) => {
-                                                e.preventDefault();
-                                                handleCopyUpi(gw.upiVpa || settings.upiId);
-                                              }}
-                                              className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-md text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                                            >
-                                              <Copy className="w-3 h-3" />
-                                              <span>{copiedUpi ? 'Copied' : 'Copy'}</span>
-                                            </button>
-                                          </div>
-                                        </div>
-
-                                        {upiDeepLink && (
-                                          <a
-                                            href={upiDeepLink}
-                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700"
-                                          >
-                                            <ExternalLink className="w-3 h-3" />
-                                            <span>Open UPI App on phone</span>
-                                          </a>
-                                        )}
-
-                                        {/* Scan & Pay Note */}
-                                        <div className="pt-2 border-t border-slate-200 text-xs text-blue-900 bg-blue-50/80 p-2.5 rounded-lg flex items-center gap-2">
-                                          <Camera className="w-4 h-4 text-blue-600 shrink-0" />
-                                          <span className="text-[11px] leading-snug">
-                                            Scan &amp; pay via any UPI app, then attach your payment screenshot in the verification box below.
-                                          </span>
-                                        </div>
-                                      </div>
+                                    <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                                      <span className="px-2 py-1 rounded-lg bg-white border border-blue-200 text-blue-700">
+                                        Google Pay
+                                      </span>
+                                      <span className="px-2 py-1 rounded-lg bg-white border border-violet-200 text-violet-700">
+                                        PhonePe
+                                      </span>
+                                      <span className="px-2 py-1 rounded-lg bg-white border border-sky-200 text-sky-700">
+                                        Paytm
+                                      </span>
+                                      <span className="px-2 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700">
+                                        BHIM
+                                      </span>
+                                      <span className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-700">
+                                        Other UPI Apps &amp; QR
+                                      </span>
                                     </div>
 
-                                    {/* Process indicator */}
-                                    <div className="mt-2.5 pt-2 border-t border-slate-200 text-[10px] text-slate-500 flex items-start gap-1">
-                                      <ShieldCheck className="w-3 h-3 text-blue-600 shrink-0 mt-0.5" />
+                                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                                      On the next step, our server generates a locked payment link for{' '}
+                                      <strong className="font-mono text-slate-900">
+                                        {formatINR(payableAmount)}
+                                      </strong>{' '}
+                                      (zero gateway fees). Open your installed UPI app or scan the Dynamic QR, then submit your 12-digit UTR for manual verification.
+                                    </p>
+
+                                    <div className="pt-2 border-t border-slate-200 text-[10px] text-slate-500 flex items-start gap-1.5">
+                                      <ShieldCheck className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
                                       <span>
-                                        Order enters <strong>Verifying Payment</strong> status on submission. Admin will review proof and move order to <strong>In Progress</strong>.
+                                        Order starts in <strong>Pending Payment</strong> and moves to{' '}
+                                        <strong>In Progress</strong> only after our Finance team manually verifies exact credit in the bank statement.
                                       </span>
                                     </div>
                                   </div>
@@ -1442,20 +2580,14 @@ export const CheckoutModal: React.FC = () => {
                                       ))}
                                     </div>
 
-                                    {partialPrepaidMethod === 'upi_qr' && partialUpiQrDataUrl && (
-                                      <div className="flex items-center gap-3 pt-1">
-                                        <img
-                                          src={partialUpiQrDataUrl}
-                                          alt="Partial Prepaid UPI QR"
-                                          className="w-20 h-20 rounded-lg border border-slate-200 bg-white shrink-0"
-                                        />
-                                        <div className="text-xs text-slate-600 space-y-0.5">
-                                          <div className="font-bold text-slate-900">
-                                            Pay Now: {formatINR(partialPrepaidAmount)}
-                                          </div>
-                                          <div>
-                                            Rider Collects on Delivery: {formatINR(codBalanceOnDelivery)}
-                                          </div>
+                                    {partialPrepaidMethod === 'upi_qr' && (
+                                      <div className="p-2.5 bg-blue-50/80 border border-blue-200 rounded-lg text-xs text-blue-900 space-y-0.5">
+                                        <div className="font-bold flex items-center gap-1.5">
+                                          <Lock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                          <span>Direct UPI Advance Now: {formatINR(partialPrepaidAmount)}</span>
+                                        </div>
+                                        <div className="text-[11px] text-blue-800">
+                                          Backend-locked UPI app link &amp; QR opens on the next step. Rider collects {formatINR(codBalanceOnDelivery)} on delivery.
                                         </div>
                                       </div>
                                     )}
@@ -1660,13 +2792,44 @@ export const CheckoutModal: React.FC = () => {
                       </button>
                     )}
 
-                    <input
-                      type="text"
-                      placeholder="UTR / UPI Ref Number (Optional)"
-                      value={upiUtrInput}
-                      onChange={(e) => setUpiUtrInput(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono placeholder:font-sans focus:outline-none focus:ring-1 focus:ring-blue-600"
-                    />
+                    <div className="space-y-1">
+                      <input
+                        type="text"
+                        required
+                        placeholder="12-Digit UPI UTR / Bank Ref Number (Required) *"
+                        value={upiUtrInput}
+                        onChange={(e) => setUpiUtrInput(e.target.value)}
+                        className={`w-full px-2.5 py-1.5 text-xs border rounded-lg bg-white font-mono placeholder:font-sans focus:outline-none focus:ring-1 ${
+                          upiUtrInput.trim().length === 0
+                            ? 'border-amber-400 focus:ring-amber-500'
+                            : isValidUtrFormat(upiUtrInput)
+                            ? 'border-emerald-400 focus:ring-emerald-500'
+                            : 'border-rose-400 focus:ring-rose-500'
+                        }`}
+                      />
+                      <p className="text-[10px] text-slate-500 flex items-center gap-1">
+                        <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                        <span>
+                          Required: Enter the unique 12-digit UPI UTR / Bank Ref from your payment app (duplicate UTRs are automatically blocked).
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                ) : isDirectUpiSelected ? (
+                  <div className="p-3 bg-blue-50/90 border border-blue-200 rounded-xl flex items-start gap-2.5 text-xs">
+                    <Smartphone className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-extrabold text-blue-950 block">
+                        Direct UPI App Payment — Next Step
+                      </span>
+                      <span className="text-[11px] text-blue-800 leading-snug block mt-0.5">
+                        Click below to lock the exact amount (
+                        <strong>
+                          {formatINR(isPartialPrepaidCodActive ? partialPrepaidAmount : payableAmount)}
+                        </strong>
+                        ) on our server, launch Google Pay, PhonePe, Paytm, BHIM, or QR, and submit your 12-digit UTR for manual verification.
+                      </span>
+                    </div>
                   </div>
                 ) : isPayOnCounterSelected ? (
                   <div className="p-3 bg-blue-50/90 border border-blue-200 rounded-xl flex items-start gap-2.5 text-xs">
@@ -1706,17 +2869,58 @@ export const CheckoutModal: React.FC = () => {
                   </div>
                 )}
 
-                <label className="flex items-center gap-2 cursor-pointer">
+                <label className="flex items-start gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={informHubAfterPayment}
                     onChange={(e) => setInformHubAfterPayment(e.target.checked)}
-                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer shrink-0"
+                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer shrink-0 mt-0.5"
                   />
                   <span className="text-xs text-slate-700">
-                    After placing order, inform Hub for faster dispatch
+                    Optional: Share order confirmation with Hub on WhatsApp for faster dispatch
                   </span>
                 </label>
+
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={acceptedCheckoutTerms}
+                      onChange={(e) => {
+                        setAcceptedCheckoutTerms(e.target.checked);
+                        if (e.target.checked) setErrorMessage(null);
+                      }}
+                      className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer shrink-0 mt-0.5"
+                    />
+                    <span className="text-[11px] text-slate-700 leading-snug">
+                      <strong className="text-slate-900">Mandatory Consent *:</strong> I have reviewed the full itemized total (inclusive of GST &amp; any disclosed delivery/COD charges) and agree to the{' '}
+                      <button
+                        type="button"
+                        onClick={() => openPolicyModal('terms')}
+                        className="text-blue-700 font-bold underline hover:text-blue-900 cursor-pointer"
+                      >
+                        Terms &amp; Conditions
+                      </button>
+                      ,{' '}
+                      <button
+                        type="button"
+                        onClick={() => openPolicyModal('privacy')}
+                        className="text-blue-700 font-bold underline hover:text-blue-900 cursor-pointer"
+                      >
+                        Privacy Policy (DPDP Act 2023)
+                      </button>
+                      , and{' '}
+                      <button
+                        type="button"
+                        onClick={() => openPolicyModal('returns')}
+                        className="text-blue-700 font-bold underline hover:text-blue-900 cursor-pointer"
+                      >
+                        Returns &amp; Cancellation Policy
+                      </button>
+                      .
+                    </span>
+                  </label>
+                </div>
 
                 {isSurgeThrottleActive && (
                   <div className="my-2">
@@ -1811,6 +3015,10 @@ export const CheckoutModal: React.FC = () => {
                               ? `Place Store Pickup Order (Pay ${formatINR(payableAmount)} at Counter)`
                               : isPureCodSelected
                               ? `Place Cash on Delivery Order (${formatINR(payableAmount)})`
+                              : isDirectUpiSelected && isPartialPrepaidCodActive
+                              ? `Proceed to Direct UPI Advance (${formatINR(partialPrepaidAmount)}) + COD`
+                              : isDirectUpiSelected
+                              ? `Proceed to Direct UPI Payment (${formatINR(payableAmount)})`
                               : isPartialPrepaidCodActive
                               ? `Confirm Partial Prepaid (${formatINR(partialPrepaidAmount)}) + COD (${formatINR(codBalanceOnDelivery)})`
                               : `Confirm & Place Order (${formatINR(payableAmount)})`}

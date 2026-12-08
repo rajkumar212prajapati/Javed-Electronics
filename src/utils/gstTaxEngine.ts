@@ -53,18 +53,34 @@ export const STATE_NAME_TO_GST_CODE: Record<string, string> = Object.entries(GST
   {} as Record<string, string>
 );
 
-export function getGstCodeForState(stateName: string): string {
-  if (!stateName) return '09'; // Default to Uttar Pradesh
+export function getGstCodeForState(stateName: string, fallbackStateCode = '27'): string {
+  if (!stateName) return fallbackStateCode;
   const clean = stateName.trim().toLowerCase();
   if (STATE_NAME_TO_GST_CODE[clean]) return STATE_NAME_TO_GST_CODE[clean];
-  if (clean.includes('uttar pradesh') || clean.includes('up') || clean.includes('lucknow')) return '09';
+  if (
+    clean.includes('maharashtra') ||
+    clean.includes('mumbai') ||
+    clean.includes('palghar') ||
+    clean.includes('nalasopara') ||
+    clean.includes('vasai') ||
+    clean.includes('virar') ||
+    clean.includes('thane') ||
+    clean.includes('pune')
+  ) {
+    return '27';
+  }
+  if (clean.includes('uttar pradesh') || clean === 'up' || clean.includes('lucknow') || clean.includes('noida')) return '09';
   if (clean.includes('delhi')) return '07';
-  if (clean.includes('maharashtra') || clean.includes('mumbai')) return '27';
+  if (clean.includes('gujarat') || clean.includes('surat') || clean.includes('ahmedabad')) return '24';
   if (clean.includes('bihar')) return '10';
-  if (clean.includes('karnataka') || clean.includes('bangalore')) return '29';
-  if (clean.includes('haryana')) return '06';
+  if (clean.includes('karnataka') || clean.includes('bangalore') || clean.includes('bengaluru')) return '29';
+  if (clean.includes('tamil nadu') || clean.includes('chennai')) return '33';
+  if (clean.includes('telangana') || clean.includes('hyderabad')) return '36';
+  if (clean.includes('west bengal') || clean.includes('kolkata')) return '19';
+  if (clean.includes('haryana') || clean.includes('gurgaon') || clean.includes('gurugram')) return '06';
   if (clean.includes('punjab')) return '03';
-  return '09';
+  if (clean.includes('rajasthan') || clean.includes('jaipur')) return '08';
+  return fallbackStateCode;
 }
 
 /**
@@ -255,10 +271,13 @@ export function calculateOrderGstBreakdown(params: {
   customerState?: string;
   supplierStateCode?: string;
 }): DetailedTaxCalculation {
-  const supplierGstCode = params.supplierStateCode || '09'; // Default: UP (09)
-  const customerGstCode = getGstCodeForState(params.customerState || 'Uttar Pradesh');
+  const supplierGstCode = params.supplierStateCode && GST_STATE_CODES[params.supplierStateCode]
+    ? params.supplierStateCode
+    : '27'; // Default: Maharashtra (27)
+  const supplierStateName = GST_STATE_CODES[supplierGstCode] || 'Maharashtra';
+  const customerGstCode = getGstCodeForState(params.customerState || supplierStateName, supplierGstCode);
   const isInterState = supplierGstCode !== customerGstCode;
-  const placeOfSupply = `${customerGstCode} - ${GST_STATE_CODES[customerGstCode] || 'Uttar Pradesh'}`;
+  const placeOfSupply = `${customerGstCode} - ${GST_STATE_CODES[customerGstCode] || supplierStateName}`;
 
   const grossItemsSum = params.items.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0);
 
@@ -283,7 +302,7 @@ export function calculateOrderGstBreakdown(params: {
     let igstAmount = 0;
 
     if (isInterState) {
-      igRate: igstRate = gstRate;
+      igstRate = gstRate;
       igstAmount = itemTax;
     } else {
       cgstRate = gstRate / 2;
@@ -550,11 +569,19 @@ export function generateGstr1Summary(orders: Order[], settings: StoreSettings) {
     }
   });
 
+  const derivedCode =
+    settings.gstin && GST_STATE_CODES[settings.gstin.trim().slice(0, 2)]
+      ? settings.gstin.trim().slice(0, 2)
+      : settings.gstStateCode && GST_STATE_CODES[settings.gstStateCode]
+      ? settings.gstStateCode
+      : '27';
+  const derivedStateName = GST_STATE_CODES[derivedCode] || 'Maharashtra';
+
   return {
     period: new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
     gstin: settings.gstin,
     legalName: settings.gstLegalBusinessName || 'JAVED ELECTRONICS PRIVATE LIMITED',
-    stateCode: '09 (Uttar Pradesh)',
+    stateCode: `${derivedCode} (${derivedStateName})`,
     totalGrossSales: Math.round(totalGross),
     totalTaxableSales: Math.round(totalTaxable),
     totalTaxCollected: Math.round(totalCgst + totalSgst + totalIgst),
@@ -641,7 +668,11 @@ export function exportB2bInvoicesCsv(orders: Order[], settings: StoreSettings): 
     const gstin = o.b2bGstin || o.customer.gstin || '';
     const name = o.b2bBusinessName || o.customer.businessName || o.customer.name;
     const invDate = new Date(o.createdAt).toLocaleDateString('en-GB'); // DD/MM/YYYY
-    const pos = o.placeOfSupply || '09-Uttar Pradesh';
+    const fallbackCode =
+      settings.gstin && GST_STATE_CODES[settings.gstin.trim().slice(0, 2)]
+        ? settings.gstin.trim().slice(0, 2)
+        : settings.gstStateCode || '27';
+    const pos = o.placeOfSupply || `${fallbackCode}-${GST_STATE_CODES[fallbackCode] || 'Maharashtra'}`;
     const taxable = o.taxableAmount || (o.finalTotal - o.taxAmount);
 
     return [

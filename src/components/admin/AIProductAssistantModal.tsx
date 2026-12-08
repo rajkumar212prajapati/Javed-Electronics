@@ -12,6 +12,7 @@ import { calculateVolumetricMetrics } from '../../utils/volumetricWeight';
 import { normalizeEanNumbers } from '../../utils/ean';
 import { EanNumbersInputSection } from './EanNumbersInputSection';
 import { VolumetricWeightCalculatorModal } from '../common/VolumetricWeightCalculatorModal';
+import { getAdminAuthHeaders } from '../../utils/adminServerAuth';
 import {
   Sparkles,
   Upload,
@@ -42,7 +43,20 @@ import {
   ArrowLeft,
   Copy,
   Building2,
+  Video,
 } from 'lucide-react';
+import { AutoplaySilentVideo, readVideoFileAsMediaUrl } from '../common/AutoplaySilentVideo';
+import { ProductSettlementPreviewCard } from '../common/ProductSettlementPreviewCard';
+import { WarrantyPolicyFormSection } from './WarrantyPolicyFormSection';
+import {
+  WarrantyPolicyState,
+  resolveProductWarrantyPolicy,
+  validateWarrantyPolicy,
+  mergeWarrantyIntoDescription,
+  parseTimeFrameToMonths,
+  formatWarrantyProvidedByLabel,
+  formatWarrantyClaimTypeLabel,
+} from '../../utils/warrantyPolicy';
 
 interface AIProductAssistantModalProps {
   isOpen: boolean;
@@ -74,6 +88,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
     mapSellerToExistingProduct,
     findMatchingCatalogueProducts,
     getFormatForCategory,
+    storeChargeSettings,
   } = useStore();
 
   const isSuperAdmin = currentRole === 'super_admin';
@@ -125,10 +140,15 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
   const [shortDescription, setShortDescription] = useState('');
   const [aboutProduct, setAboutProduct] = useState('');
 
-  // 3. Tax & Compliance (GST & HSN)
+  // 3. Tax & Compliance (GST & HSN) & Warranty / Return Policy
   const [gstRate, setGstRate] = useState<number>(18);
   const [hsnCode, setHsnCode] = useState<string>('8517');
   const [warrantyMonths, setWarrantyMonths] = useState<number>(12);
+  const [warrantyPolicy, setWarrantyPolicy] = useState<WarrantyPolicyState>(() =>
+    resolveProductWarrantyPolicy(null)
+  );
+  const [warrantyError, setWarrantyError] = useState<string | null>(null);
+  const [autoSyncWarrantyDesc, setAutoSyncWarrantyDesc] = useState<boolean>(true);
 
   // 4. Physical Dimensions & Weight
   const [lengthCm, setLengthCm] = useState<number>(18);
@@ -137,10 +157,15 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
   const [deadWeightKg, setDeadWeightKg] = useState<number>(0.35);
   const [showVolumetricModal, setShowVolumetricModal] = useState<boolean>(false);
 
-  // 5. Multi-Image Gallery (2 to 4 Images)
+  // 5. Multi-Image Gallery (2 to 4 Images) + JE Verified Front/Main Autoplay Video
   const [images, setImages] = useState<string[]>([]);
   const [imageUrlInput, setImageUrlInput] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isJeAssured, setIsJeAssured] = useState<boolean>(false);
+  const [mainVideoUrl, setMainVideoUrl] = useState<string>('');
+  const [useVideoAsBanner, setUseVideoAsBanner] = useState<boolean>(false);
+  const [videoUploadMsg, setVideoUploadMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // 6. Model, Series, EAN Numbers & Variants
   const [modelNumber, setModelNumber] = useState<string>('');
@@ -192,7 +217,14 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       setAboutProduct(productToEdit.description);
       setGstRate(productToEdit.gstRate ?? 18);
       setHsnCode(productToEdit.hsnCode || '8517');
-      setWarrantyMonths(productToEdit.warrantyMonths || 12);
+      const resolvedPol = resolveProductWarrantyPolicy(productToEdit);
+      setWarrantyPolicy(resolvedPol);
+      setWarrantyError(null);
+      setWarrantyMonths(
+        resolvedPol.isWarrantyApplicable
+          ? parseTimeFrameToMonths(resolvedPol.warrantyTimeFrame, productToEdit.warrantyMonths || 12)
+          : 0
+      );
       setLengthCm(productToEdit.lengthCm || 18);
       setWidthCm(productToEdit.widthCm || 14);
       setHeightCm(productToEdit.heightCm || 8);
@@ -204,6 +236,10 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       setEanError(null);
       setStockOnHand(productToEdit.stock.onHand);
       setImages(productToEdit.images && productToEdit.images.length > 0 ? productToEdit.images : []);
+      setIsJeAssured(Boolean(productToEdit.isJeAssured));
+      setMainVideoUrl(productToEdit.mainVideoUrl || '');
+      setUseVideoAsBanner(Boolean(productToEdit.useVideoAsBanner));
+      setVideoUploadMsg(null);
 
       const specs = Object.entries(productToEdit.specifications || {}).map(([key, value]) => ({
         key,
@@ -254,6 +290,19 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       setGstRate(fmt.defaultGstRate || 18);
       setHsnCode(fmt.defaultHsnCode || '8528');
       setWarrantyMonths(12);
+      setWarrantyPolicy({
+        isWarrantyApplicable: true,
+        warrantyTimeFrame: '1 Year',
+        warrantyProvidedBy: 'brand',
+        warrantyProviderName: '',
+        warrantyClaimType: 'visit_service_center',
+        serviceCenterAddress: '',
+        serviceCenterContact: '',
+        isReturnable: true,
+        returnEligibleDays: 7,
+        openBoxDeliveryEnabled: false,
+      });
+      setWarrantyError(null);
       setLengthCm(18);
       setWidthCm(14);
       setHeightCm(8);
@@ -264,6 +313,10 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       setEanError(null);
       setStockOnHand(canAdjustInventory ? 10 : 0);
       setImages([]);
+      setIsJeAssured(false);
+      setMainVideoUrl('');
+      setUseVideoAsBanner(false);
+      setVideoUploadMsg(null);
       setSpecifications([]);
       setMatchingProducts([]);
       setPricingRationale('');
@@ -442,7 +495,10 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
     try {
       const response = await fetch('/api/ai/product-assistant', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAdminAuthHeaders(),
+        },
         body: JSON.stringify({
           rawTitle: title,
           brand,
@@ -454,7 +510,14 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
         }),
       });
 
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
+      if (response.status === 401 || response.status === 403) {
+        setAnalysisError(
+          result.error ||
+            'Server authentication or catalogue.create permission is required to use the AI Product Assistant. Please re-authenticate.'
+        );
+        return;
+      }
       if (result.success && result.data) {
         const d = result.data;
         if (d.name) setTitle(d.name);
@@ -901,13 +964,72 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
     }
     setEanError(null);
 
+    // Enforce mandatory Warranty & Return Policy validations
+    const polErr = validateWarrantyPolicy(warrantyPolicy);
+    if (polErr) {
+      setWarrantyError(polErr);
+      setAnalysisError(polErr);
+      return;
+    }
+    setWarrantyError(null);
+
     const finalPrice = sellingPrice ? Number(sellingPrice) : mrp ? Math.round(Number(mrp) * 0.8) : 999;
     const finalMrp = mrp ? Number(mrp) : Math.round(finalPrice * 1.25);
     const finalCost = purchaseCost ? Number(purchaseCost) : Math.round(finalPrice * 0.75);
 
+    const finalTitle = (title || formatFieldValues['product_name'] || '').trim();
+    const finalBrand = (brand || formatFieldValues['brand'] || 'Javed Select').trim();
+    const finalPartNo = (modelNumber || formatFieldValues['part_number'] || '').trim();
+    const finalModule = (moduleName || formatFieldValues['module'] || '').trim();
+
+    const effectiveProvidedBy =
+      warrantyPolicy.openBoxDeliveryEnabled && warrantyPolicy.isWarrantyApplicable
+        ? 'brand'
+        : warrantyPolicy.warrantyProvidedBy;
+    const effectiveWarrantyMonths = warrantyPolicy.isWarrantyApplicable
+      ? parseTimeFrameToMonths(warrantyPolicy.warrantyTimeFrame, warrantyMonths || 12)
+      : 0;
+    const effectiveReturnable = warrantyPolicy.openBoxDeliveryEnabled
+      ? false
+      : warrantyPolicy.isReturnable;
+    const effectiveReturnDays = effectiveReturnable
+      ? Math.max(1, warrantyPolicy.returnEligibleDays || 7)
+      : 0;
+
+    const finalWarrantyInfo = warrantyPolicy.isWarrantyApplicable
+      ? `${warrantyPolicy.warrantyTimeFrame.trim()} — ${formatWarrantyProvidedByLabel(
+          effectiveProvidedBy,
+          warrantyPolicy.warrantyProviderName,
+          finalBrand
+        )} (${formatWarrantyClaimTypeLabel(warrantyPolicy.warrantyClaimType)})`
+      : 'Non-Warranty Product';
+
     // Build specs from both Category Format fields and custom specifications
     const specsObj: Record<string, string> = {
       'EAN Number(s)': validEans.join(', '),
+      'Warranty Status': warrantyPolicy.isWarrantyApplicable ? 'Warranty' : 'Non-Warranty',
+      ...(warrantyPolicy.isWarrantyApplicable
+        ? {
+            'Warranty Time Frame': warrantyPolicy.warrantyTimeFrame.trim(),
+            'Warranty Provided By': formatWarrantyProvidedByLabel(
+              effectiveProvidedBy,
+              warrantyPolicy.warrantyProviderName,
+              finalBrand
+            ),
+            'Warranty Claim Type': formatWarrantyClaimTypeLabel(warrantyPolicy.warrantyClaimType),
+            ...(warrantyPolicy.serviceCenterAddress.trim()
+              ? { 'Service Center Address': warrantyPolicy.serviceCenterAddress.trim() }
+              : {}),
+            ...(warrantyPolicy.serviceCenterContact.trim()
+              ? { 'Service Center Contact': warrantyPolicy.serviceCenterContact.trim() }
+              : {}),
+          }
+        : {}),
+      'Return Policy': warrantyPolicy.openBoxDeliveryEnabled
+        ? 'Non-Returnable (Open-Box Delivery — Return/Replacement Auto-Closed; Brand Warranty Only)'
+        : effectiveReturnable
+        ? `Returnable (${effectiveReturnDays} Days)`
+        : 'Non-Returnable',
     };
     activeCategoryFormat.fields.forEach((f) => {
       if (f.key === 'ean_number') return;
@@ -920,13 +1042,18 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       specsObj[s.key] = s.value;
     });
 
-    const finalTitle = (title || formatFieldValues['product_name'] || '').trim();
-    const finalBrand = (brand || formatFieldValues['brand'] || 'Javed Select').trim();
-    const finalPartNo = (modelNumber || formatFieldValues['part_number'] || '').trim();
-    const finalModule = (moduleName || formatFieldValues['module'] || '').trim();
-    const finalWarrantyInfo = (formatFieldValues['warranty_info'] || `${warrantyMonths} Months Brand Warranty`).trim();
     const finalManufacturer = (formatFieldValues['manufacturer_name'] || '').trim();
     const finalPacker = (formatFieldValues['packer_name'] || '').trim();
+    const baseAbout =
+      aboutProduct.trim() ||
+      (productToEdit
+        ? productToEdit.description
+        : `${finalTitle} available at Javed Electronics.`);
+    const finalMergedDescription = mergeWarrantyIntoDescription(
+      baseAbout,
+      warrantyPolicy,
+      finalBrand
+    );
 
     const outlet = resolvedOutlet;
 
@@ -961,7 +1088,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
         name: finalTitle,
         brand: finalBrand,
         categoryId: category,
-        description: aboutProduct.trim() || productToEdit.description,
+        description: finalMergedDescription,
         shortDescription: shortDescription.trim() || undefined,
         mrp: finalMrp,
         regularPrice: finalPrice,
@@ -969,8 +1096,44 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
         purchaseCost: finalCost,
         hsnCode: hsnCode.trim() || '8517',
         gstRate,
-        warrantyMonths,
+        warrantyMonths: effectiveWarrantyMonths,
+        returnEligibleDays: effectiveReturnDays,
+        isWarrantyApplicable: warrantyPolicy.isWarrantyApplicable,
+        warrantyTimeFrame: warrantyPolicy.isWarrantyApplicable
+          ? warrantyPolicy.warrantyTimeFrame.trim()
+          : undefined,
+        warrantyProvidedBy: warrantyPolicy.isWarrantyApplicable ? effectiveProvidedBy : undefined,
+        warrantyProviderName:
+          warrantyPolicy.isWarrantyApplicable && warrantyPolicy.warrantyProviderName.trim()
+            ? warrantyPolicy.warrantyProviderName.trim()
+            : undefined,
+        warrantyClaimType: warrantyPolicy.isWarrantyApplicable
+          ? warrantyPolicy.warrantyClaimType
+          : undefined,
+        serviceCenterAddress:
+          warrantyPolicy.isWarrantyApplicable && warrantyPolicy.serviceCenterAddress.trim()
+            ? warrantyPolicy.serviceCenterAddress.trim()
+            : undefined,
+        serviceCenterContact:
+          warrantyPolicy.isWarrantyApplicable && warrantyPolicy.serviceCenterContact.trim()
+            ? warrantyPolicy.serviceCenterContact.trim()
+            : undefined,
+        isReturnable: effectiveReturnable,
+        openBoxDeliveryEnabled: warrantyPolicy.openBoxDeliveryEnabled,
         images: finalImages,
+        isJeAssured: isCatalogueOrAdmin ? isJeAssured : productToEdit.isJeAssured,
+        mainVideoUrl:
+          isCatalogueOrAdmin && isJeAssured && mainVideoUrl.trim()
+            ? mainVideoUrl.trim()
+            : isCatalogueOrAdmin
+              ? undefined
+              : productToEdit.mainVideoUrl,
+        useVideoAsBanner:
+          isCatalogueOrAdmin && isJeAssured && Boolean(mainVideoUrl.trim())
+            ? useVideoAsBanner
+            : isCatalogueOrAdmin
+              ? false
+              : productToEdit.useVideoAsBanner,
         specifications: specsObj,
         stock: {
           ...productToEdit.stock,
@@ -1008,7 +1171,16 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       subCategoryId: subCategoryId || undefined,
       subCategoryName: subCategoryName || undefined,
       images: finalImages,
-      description: aboutProduct.trim() || `${finalTitle} available at Javed Electronics with official brand warranty.`,
+      isJeAssured: isCatalogueOrAdmin ? isJeAssured : false,
+      mainVideoUrl:
+        isCatalogueOrAdmin && isJeAssured && mainVideoUrl.trim()
+          ? mainVideoUrl.trim()
+          : undefined,
+      useVideoAsBanner:
+        isCatalogueOrAdmin && isJeAssured && Boolean(mainVideoUrl.trim())
+          ? useVideoAsBanner
+          : false,
+      description: finalMergedDescription,
       shortDescription: shortDescription.trim() || undefined,
       specifications: specsObj,
       mrp: finalMrp,
@@ -1023,8 +1195,30 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
         reserved: 0,
         minStockLevel: 3,
       },
-      warrantyMonths,
-      returnEligibleDays: 7,
+      warrantyMonths: effectiveWarrantyMonths,
+      returnEligibleDays: effectiveReturnDays,
+      isWarrantyApplicable: warrantyPolicy.isWarrantyApplicable,
+      warrantyTimeFrame: warrantyPolicy.isWarrantyApplicable
+        ? warrantyPolicy.warrantyTimeFrame.trim()
+        : undefined,
+      warrantyProvidedBy: warrantyPolicy.isWarrantyApplicable ? effectiveProvidedBy : undefined,
+      warrantyProviderName:
+        warrantyPolicy.isWarrantyApplicable && warrantyPolicy.warrantyProviderName.trim()
+          ? warrantyPolicy.warrantyProviderName.trim()
+          : undefined,
+      warrantyClaimType: warrantyPolicy.isWarrantyApplicable
+        ? warrantyPolicy.warrantyClaimType
+        : undefined,
+      serviceCenterAddress:
+        warrantyPolicy.isWarrantyApplicable && warrantyPolicy.serviceCenterAddress.trim()
+          ? warrantyPolicy.serviceCenterAddress.trim()
+          : undefined,
+      serviceCenterContact:
+        warrantyPolicy.isWarrantyApplicable && warrantyPolicy.serviceCenterContact.trim()
+          ? warrantyPolicy.serviceCenterContact.trim()
+          : undefined,
+      isReturnable: effectiveReturnable,
+      openBoxDeliveryEnabled: warrantyPolicy.openBoxDeliveryEnabled,
       lengthCm,
       widthCm,
       heightCm,
@@ -1547,6 +1741,26 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
                   </div>
                 </div>
 
+                {/* Live Seller Commission & Final Settlement Breakdown */}
+                <ProductSettlementPreviewCard
+                  salePrice={Number(relistSellingPrice) || 0}
+                  regularPrice={Number(relistMrp) || Number(relistSellingPrice) || 0}
+                  isPromoOrSalePrice={Boolean(
+                    selectedRelistProduct?.isFestiveDeal || selectedRelistProduct?.isMahaSaleActive
+                  )}
+                  promoLabel={
+                    selectedRelistProduct?.isMahaSaleActive
+                      ? 'Maha Sale Price'
+                      : selectedRelistProduct?.isFestiveDeal
+                      ? 'Festive Deal Price'
+                      : undefined
+                  }
+                  categoryId={selectedRelistProduct?.categoryId}
+                  outletCommissionRate={resolvedOutlet?.commissionRate}
+                  chargeSettings={storeChargeSettings}
+                  compact
+                />
+
                 {/* Short Description */}
                 <div>
                   <label className="font-bold text-slate-800 block mb-1">
@@ -1943,6 +2157,146 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
               Add URL
             </button>
           </div>
+
+          {/* JE Verified Front / Main Autoplay Video (Catalogue Manager & Super Admin) */}
+          {isCatalogueOrAdmin && (
+            <div className="mt-4 pt-4 border-t border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <Video className="w-4 h-4 text-indigo-600" />
+                    <span>JE Verified Front / Main Video (Autoplay Loop, No Controls)</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Plays continuously without pause, forward, or playback buttons. Clicking the video redirects to the product page.
+                  </p>
+                </div>
+
+                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isJeAssured}
+                    onChange={(e) => setIsJeAssured(e.target.checked)}
+                    className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                  />
+                  <span className="text-xs font-bold text-amber-900 flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                    <span>JE Verified (JE Assured)</span>
+                  </span>
+                </label>
+              </div>
+
+              {isJeAssured ? (
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start bg-indigo-50/50 border border-indigo-200 rounded-2xl p-3.5">
+                  <div className="md:col-span-8 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={videoFileInputRef}
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/*"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const res = await readVideoFileAsMediaUrl(file);
+                            setMainVideoUrl(res.url);
+                            setVideoUploadMsg({
+                              type: 'success',
+                              text:
+                                res.mode === 'data_url'
+                                  ? `Uploaded "${res.fileName}" (${res.sizeMb} MB) — saved permanently.`
+                                  : `Loaded "${res.fileName}" (${res.sizeMb} MB) for live session playback.`,
+                            });
+                          } catch (err) {
+                            setVideoUploadMsg({
+                              type: 'error',
+                              text: err instanceof Error ? err.message : 'Failed to upload video.',
+                            });
+                          }
+                        }}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => videoFileInputRef.current?.click()}
+                        className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Upload Video (MP4 / WebM)</span>
+                      </button>
+                      {mainVideoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMainVideoUrl('');
+                            setUseVideoAsBanner(false);
+                            setVideoUploadMsg(null);
+                          }}
+                          className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold cursor-pointer"
+                        >
+                          Remove Video
+                        </button>
+                      )}
+                    </div>
+
+                    <input
+                      type="url"
+                      value={mainVideoUrl}
+                      onChange={(e) => setMainVideoUrl(e.target.value)}
+                      placeholder="Or paste direct video URL (https://.../video.mp4)"
+                      className="w-full px-3 py-1.5 bg-white border border-indigo-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+
+                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useVideoAsBanner}
+                        disabled={!mainVideoUrl.trim()}
+                        onChange={(e) => setUseVideoAsBanner(e.target.checked)}
+                        className="rounded border-indigo-400 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>Also feature this video as Homepage Banner (clicking banner opens this product page)</span>
+                    </label>
+
+                    {videoUploadMsg && (
+                      <div
+                        className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-lg ${
+                          videoUploadMsg.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                        }`}
+                      >
+                        {videoUploadMsg.text}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-4 flex justify-center md:justify-end">
+                    <div className="w-28 aspect-[4/5] rounded-xl overflow-hidden bg-slate-900 border border-indigo-200 flex items-center justify-center">
+                      {mainVideoUrl.trim() ? (
+                        <AutoplaySilentVideo
+                          src={mainVideoUrl.trim()}
+                          poster={images[0]}
+                          alt={title || 'Product video preview'}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="text-center p-2 text-slate-400">
+                          <Video className="w-5 h-5 mx-auto mb-1 opacity-60" />
+                          <span className="text-[10px] font-semibold block">Video Preview</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-[11px] text-amber-900">
+                  Enable <strong>JE Verified (JE Assured)</strong> above to upload an autoplaying front/main video for this product.
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* SECTION 2B: CATEGORY-BASED PRODUCT LISTING FORMAT FIELDS */}
@@ -2017,6 +2371,30 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
             ))}
           </div>
         </section>
+
+        {/* SECTION 2C: WARRANTY, RETURN POLICY & OPEN-BOX DELIVERY RULES */}
+        <WarrantyPolicyFormSection
+          value={warrantyPolicy}
+          brandName={brand}
+          error={warrantyError}
+          autoSyncDescription={autoSyncWarrantyDesc}
+          onToggleAutoSyncDescription={setAutoSyncWarrantyDesc}
+          onSyncNowToDescription={() => {
+            setAboutProduct((prev) => mergeWarrantyIntoDescription(prev, warrantyPolicy, brand));
+          }}
+          onChange={(nextPol) => {
+            setWarrantyPolicy(nextPol);
+            setWarrantyError(null);
+            setWarrantyMonths(
+              nextPol.isWarrantyApplicable
+                ? parseTimeFrameToMonths(nextPol.warrantyTimeFrame, 12)
+                : 0
+            );
+            if (autoSyncWarrantyDesc) {
+              setAboutProduct((prev) => mergeWarrantyIntoDescription(prev, nextPol, brand));
+            }
+          }}
+        />
 
         {/* SECTION 3: SHORT DESCRIPTION & ABOUT PRODUCT */}
         <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
@@ -2122,6 +2500,27 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
             </div>
           </div>
 
+          {/* Live Commission & Final Settlement Amount Preview */}
+          <ProductSettlementPreviewCard
+            salePrice={Number(sellingPrice) || 0}
+            regularPrice={Number(mrp) || Number(sellingPrice) || 0}
+            isPromoOrSalePrice={Boolean(
+              productToEdit?.isFestiveDeal ||
+                productToEdit?.isMahaSaleActive ||
+                (mrp && sellingPrice && Number(sellingPrice) < Number(mrp) && productToEdit?.dealPrice)
+            )}
+            promoLabel={
+              productToEdit?.isMahaSaleActive
+                ? 'Maha Sale Promo Price'
+                : productToEdit?.isFestiveDeal
+                ? 'Festive Sale Price'
+                : undefined
+            }
+            categoryId={category}
+            outletCommissionRate={resolvedOutlet?.commissionRate}
+            chargeSettings={storeChargeSettings}
+          />
+
           {/* GST Rate, HSN Code, Warranty */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2 text-xs">
             {/* GST Rate */}
@@ -2156,16 +2555,14 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
               />
             </div>
 
-            {/* Warranty Months */}
+            {/* Warranty Summary Indicator (Configured in Warranty Section Above) */}
             <div>
-              <label className="font-semibold text-slate-800 block mb-1">Brand Warranty (Months) *</label>
-              <input
-                type="number"
-                value={warrantyMonths}
-                onChange={(e) => setWarrantyMonths(Number(e.target.value))}
-                placeholder="12"
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-mono text-slate-900 focus:outline-none"
-              />
+              <label className="font-semibold text-slate-800 block mb-1">Warranty Status (Auto-Synced)</label>
+              <div className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs">
+                {warrantyPolicy.isWarrantyApplicable
+                  ? `Warranty • ${warrantyPolicy.warrantyTimeFrame || `${warrantyMonths} Months`}`
+                  : 'Non-Warranty Product'}
+              </div>
             </div>
           </div>
         </section>

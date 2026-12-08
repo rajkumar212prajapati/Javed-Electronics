@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
 import { formatINR } from '../../utils/currency';
+import { getSafeExternalUrl, openSafeExternalUrl } from '../../utils/safeUrl';
 import {
   MessageSquare,
   X,
@@ -30,7 +31,7 @@ import { CustomerExecutiveChatTopic } from '../../types';
 
 interface ChatMessageAction {
   label: string;
-  actionType?: 'order_tracking' | 'pincode_check' | 'whatsapp' | 'promotional_page' | 'connect_executive';
+  actionType?: 'order_tracking' | 'pincode_check' | 'whatsapp' | 'promotional_page' | 'connect_executive' | 'open_cart' | 'open_checkout';
   orderId?: string;
   actionTarget?: string;
   url?: string;
@@ -63,6 +64,8 @@ export const CustomerSupportChatbot: React.FC = () => {
     customerChatSessions,
     escalateChatToExecutive,
     sendCustomerChatMessage,
+    abandonedCartTracker,
+    markCustomerRespondedToBot,
   } = useStore();
 
   const [activeLiveSessionId, setActiveLiveSessionId] = useState<string | null>(() => {
@@ -137,6 +140,8 @@ export const CustomerSupportChatbot: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const [escalationCountdownSec, setEscalationCountdownSec] = useState<number | null>(null);
+
   // Listen for global open event (e.g. from Header, Footer, Hero)
   useEffect(() => {
     const handleOpenEvent = () => {
@@ -146,6 +151,89 @@ export const CustomerSupportChatbot: React.FC = () => {
     window.addEventListener('open-customer-support-chat', handleOpenEvent);
     return () => window.removeEventListener('open-customer-support-chat', handleOpenEvent);
   }, []);
+
+  // Listen for 1-hour Abandoned Cart Chatbot Nudge
+  useEffect(() => {
+    const handleCartBotNudge = (e: Event) => {
+      const detail = (e as CustomEvent).detail as {
+        items: Array<{ productName: string; sku: string; quantity: number; unitPrice: number }>;
+        total: number;
+      };
+      if (!detail || !Array.isArray(detail.items) || detail.items.length === 0) return;
+
+      const itemsSummary = detail.items
+        .map((it) => `• **${it.productName}** (SKU: ${it.sku}) × ${it.quantity} — ${formatINR(it.unitPrice * it.quantity)}`)
+        .join('\n');
+
+      const nudgeMsg: ChatMessage = {
+        id: `msg_abandoned_${Date.now()}`,
+        sender: 'bot',
+        text: `Hi ${currentUser?.name ? currentUser.name.split(' ')[0] : 'there'}! 👋 You added the following item(s) to your cart over **1 hour ago** and haven't checked out yet:\n\n${itemsSummary}\n\n• **Cart Total:** ${formatINR(detail.total)}\n\nDo you need any help with delivery, payment, or offers? Reply right here! (If you don't reply within **5 minutes**, I'll automatically connect a live Chat Executive to assist you.)`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        actionButtons: [
+          {
+            label: 'Proceed to Checkout Now',
+            actionType: 'open_checkout',
+            iconType: 'package',
+          },
+          {
+            label: 'View My Cart',
+            actionType: 'open_cart',
+            iconType: 'link',
+          },
+          {
+            label: 'Connect to Chat Executive',
+            actionType: 'connect_executive',
+            actionTarget: 'abandoned_cart',
+            iconType: 'executive',
+          },
+        ],
+      };
+
+      setMessages((prev) => [...prev, nudgeMsg]);
+      setHasUnread(true);
+      setShowTooltip(true);
+    };
+
+    const handleCartEscalated = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { sessionId?: string };
+      if (detail?.sessionId) {
+        setActiveLiveSessionId(detail.sessionId);
+        setHasUnread(true);
+        setShowTooltip(true);
+      }
+    };
+
+    window.addEventListener('abandoned-cart-bot-nudge', handleCartBotNudge);
+    window.addEventListener('abandoned-cart-executive-connected', handleCartEscalated);
+    return () => {
+      window.removeEventListener('abandoned-cart-bot-nudge', handleCartBotNudge);
+      window.removeEventListener('abandoned-cart-executive-connected', handleCartEscalated);
+    };
+  }, [currentUser?.name]);
+
+  // Live 5-minute countdown until automatic executive escalation if customer hasn't replied to cart bot nudge
+  useEffect(() => {
+    if (
+      !abandonedCartTracker.botReminderSentAt ||
+      abandonedCartTracker.customerRespondedAfterBot ||
+      abandonedCartTracker.escalatedToExecutiveAt ||
+      cart.length === 0
+    ) {
+      setEscalationCountdownSec(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const sentMs = new Date(abandonedCartTracker.botReminderSentAt!).getTime();
+      const targetMs = sentMs + 5 * 60 * 1000;
+      const rem = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+      setEscalationCountdownSec(rem);
+    };
+    updateRemaining();
+    const timer = setInterval(updateRemaining, 1000);
+    return () => clearInterval(timer);
+  }, [abandonedCartTracker, cart.length]);
 
   // Auto-scroll on new messages
   useEffect(() => {
@@ -223,6 +311,9 @@ export const CustomerSupportChatbot: React.FC = () => {
   const handleSendMessage = async (customText?: string) => {
     const textToSend = (customText || inputText).trim();
     if (!textToSend || isLoading) return;
+
+    // Customer replied — cancel pending 5-minute no-response abandoned-cart auto-escalation
+    markCustomerRespondedToBot();
 
     // If connected to an active StudioOS Customer Executive live session, route straight there
     if (activeLiveSession && activeLiveSession.status !== 'resolved') {
@@ -500,16 +591,22 @@ export const CustomerSupportChatbot: React.FC = () => {
       setActiveModal('order_tracking');
     } else if (btn.actionType === 'pincode_check') {
       setActiveModal('pincode_check');
+    } else if (btn.actionType === 'open_cart') {
+      setActiveModal('cart');
+      setIsOpen(false);
+    } else if (btn.actionType === 'open_checkout') {
+      setActiveModal('checkout');
+      setIsOpen(false);
     } else if (btn.actionType === 'connect_executive') {
       handleEscalateNow((btn.actionTarget as CustomerExecutiveChatTopic) || 'general');
     } else if (btn.actionType === 'whatsapp') {
       const waUrl =
-        btn.url ||
+        getSafeExternalUrl(btn.url) ||
         getWhatsAppClickToChatUrl(
           chatbotAiSettings?.fallbackWhatsapp || brandingSettings.supportWhatsApp || settings.whatsappNumber,
           'Hello Javed Electronics support!'
         );
-      window.open(waUrl, '_blank');
+      openSafeExternalUrl(waUrl);
     } else if (btn.actionType === 'promotional_page') {
       openPromotionalPageBySlug(btn.actionTarget || 'weekend-flash-hours');
     }
@@ -696,7 +793,7 @@ export const CustomerSupportChatbot: React.FC = () => {
                     ? `Live Executive: ${activeLiveSession.assignedExecutiveName}`
                     : activeLiveSession.status === 'resolved'
                     ? `Ticket ${activeLiveSession.id} Resolved`
-                    : `Ticket ${activeLiveSession.id} · Connecting StudioOS Executive...`}
+                    : `Ticket ${activeLiveSession.id} · Connecting Chat Executive...`}
                 </span>
               </span>
               {activeLiveSession.status === 'resolved' && (
@@ -708,6 +805,29 @@ export const CustomerSupportChatbot: React.FC = () => {
                   Switch to AI
                 </button>
               )}
+            </div>
+          )}
+
+          {/* 5-Minute No-Response Auto-Escalation Countdown Banner */}
+          {!activeLiveSession && escalationCountdownSec !== null && (
+            <div className="px-3 py-2 bg-amber-50 border-b border-amber-200 text-[11px] text-amber-950 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span className="font-semibold truncate">
+                  Reply or connect to Chat Executive in{' '}
+                  <strong className="font-mono">
+                    {Math.floor(escalationCountdownSec / 60)}:
+                    {String(escalationCountdownSec % 60).padStart(2, '0')}
+                  </strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleEscalateNow('abandoned_cart', 'Customer requested executive help for cart items')}
+                className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold shrink-0 cursor-pointer"
+              >
+                Connect Now
+              </button>
             </div>
           )}
 
@@ -790,11 +910,12 @@ export const CustomerSupportChatbot: React.FC = () => {
                     {/* Optional Contextual Action Buttons */}
                     {msg.actionButtons && msg.actionButtons.length > 0 && (
                       <div className="pt-1 flex flex-col gap-1.5">
-                        {msg.actionButtons.map((btn, btnIdx) =>
-                          btn.url ? (
+                        {msg.actionButtons.map((btn, btnIdx) => {
+                          const safeBtnUrl = getSafeExternalUrl(btn.url);
+                          return safeBtnUrl ? (
                             <a
                               key={btnIdx}
-                              href={btn.url}
+                              href={safeBtnUrl}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 hover:border-emerald-400 rounded-xl text-xs font-semibold shadow-2xs transition-all text-left"
@@ -813,8 +934,8 @@ export const CustomerSupportChatbot: React.FC = () => {
                               <span>{btn.label}</span>
                               <ExternalLink className="w-3 h-3 ml-auto text-blue-400" />
                             </button>
-                          )
-                        )}
+                          );
+                        })}
                       </div>
                     )}
 

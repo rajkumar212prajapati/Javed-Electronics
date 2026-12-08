@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Participant, PayoutItem, PayoutStatus, FinancialLedgerEntry, ParticipantType } from '../../types';
 import { formatINR } from '../../utils/currency';
+import { StorePayoutSettlementManager } from './StorePayoutSettlementManager';
 import {
   CreditCard,
   DollarSign,
@@ -56,7 +57,7 @@ export const PayoutsLedgerManager: React.FC = () => {
     return participants.filter((p) => (p.linkedOutletId || 'out_hazratganj') === myStoreId);
   }, [participants, myStoreId]);
 
-  const [activeSubTab, setActiveSubTab] = useState<'payouts' | 'ledger' | 'participants'>('payouts');
+  const [activeSubTab, setActiveSubTab] = useState<'store_payouts' | 'payouts' | 'ledger' | 'participants'>('store_payouts');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -248,8 +249,16 @@ export const PayoutsLedgerManager: React.FC = () => {
       </div>
 
       {/* Subtab Navigation */}
-      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setActiveSubTab('store_payouts')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+              activeSubTab === 'store_payouts' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            Store Payouts (D+7) &amp; Charges
+          </button>
           <button
             onClick={() => setActiveSubTab('payouts')}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
@@ -295,6 +304,9 @@ export const PayoutsLedgerManager: React.FC = () => {
           </button>
         )}
       </div>
+
+      {/* TAB 0: STORE PAYOUTS (DELIVERY + 7 DAYS), WEEKLY SCHEDULE & ADMIN CHARGE SETTINGS */}
+      {activeSubTab === 'store_payouts' && <StorePayoutSettlementManager />}
 
       {/* TAB 1: PAYOUTS LIST */}
       {activeSubTab === 'payouts' && (

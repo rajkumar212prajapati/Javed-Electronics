@@ -1,14 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  Map,
-  AdvancedMarker,
-  useMap,
-  MapMouseEvent,
-} from '@vis.gl/react-google-maps';
-import {
-  MapPin,
-  Store,
-  Check,
   Navigation,
   Sliders,
   Layers,
@@ -33,6 +24,14 @@ import {
   Sparkles,
   AlertCircle,
   Target,
+  Search,
+  Globe,
+  MapPin,
+  Square,
+  Hexagon,
+  Loader2,
+  Check,
+  XCircle,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { DeliveryPolygonZone, Outlet } from '../../types';
@@ -44,9 +43,26 @@ import {
   createCirclePolygonVertices,
   parseUploadedPolygonFile,
   exportPolygonsToGeoJson,
+  isPointInsideDeliveryBoundary,
+  findNearestDeliveryLandmark,
 } from '../../utils/geoUtils';
-
-const getGoogleMaps = (): any => (typeof window !== 'undefined' ? (window as any).google?.maps : null);
+import {
+  INDIA_CENTER,
+  INDIA_QUICK_JUMP_CITIES,
+  IndiaGeoPlace,
+  searchIndiaDirectoryOffline,
+  searchIndiaOsmZeroApi,
+  calculatePolygonPerimeterKm,
+  createRectanglePolygonVertices,
+  createHexagonPolygonVertices,
+} from '../../utils/indiaGeoDirectory';
+import {
+  MapplsMapCanvas,
+  MapplsMarkerItem,
+  MapplsPolygonItem,
+  MapplsPolylineItem,
+  MapplsCircleItem,
+} from './MapplsMapCanvas';
 
 const POLYGON_COLORS = [
   { label: 'Royal Blue', hex: '#2563eb' },
@@ -57,313 +73,21 @@ const POLYGON_COLORS = [
   { label: 'Teal', hex: '#0d9488' },
 ];
 
+const escapeHtml = (text: string) =>
+  text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
 interface DeliveryRadiusMapProps {
   selectedOutlet?: Outlet | null;
   height?: string;
 }
 
-/**
- * Renders an interactive Google Maps Circle using useMap() hook
- */
-const GoogleMapCircle: React.FC<{
-  center: Coordinates;
-  radiusMeters: number;
-  editable?: boolean;
-  onRadiusChange?: (newRadiusMeters: number) => void;
-  onCenterChange?: (newCenter: Coordinates) => void;
-}> = ({ center, radiusMeters, editable = false, onRadiusChange, onCenterChange }) => {
-  const map = useMap();
-  const circleRef = useRef<any>(null);
-
-  useEffect(() => {
-    const gMaps = getGoogleMaps();
-    if (!map || !gMaps) return;
-
-    const circle = new gMaps.Circle({
-      map,
-      center,
-      radius: radiusMeters,
-      editable,
-      draggable: false,
-      fillColor: '#2563eb',
-      fillOpacity: 0.14,
-      strokeColor: '#1d4ed8',
-      strokeOpacity: 0.85,
-      strokeWeight: 2,
-      clickable: false,
-    });
-
-    circleRef.current = circle;
-
-    const radiusListener = circle.addListener('radius_changed', () => {
-      if (onRadiusChange) {
-        const nextRadius = circle.getRadius();
-        if (Math.abs(nextRadius - radiusMeters) > 50) {
-          onRadiusChange(nextRadius);
-        }
-      }
-    });
-
-    const centerListener = circle.addListener('center_changed', () => {
-      if (onCenterChange) {
-        const c = circle.getCenter();
-        if (c) {
-          onCenterChange({ lat: c.lat(), lng: c.lng() });
-        }
-      }
-    });
-
-    return () => {
-      radiusListener.remove();
-      centerListener.remove();
-      circle.setMap(null);
-      circleRef.current = null;
-    };
-  }, [map, editable]);
-
-  useEffect(() => {
-    if (!circleRef.current) return;
-    const currentCenter = circleRef.current.getCenter();
-    if (
-      !currentCenter ||
-      Math.abs(currentCenter.lat() - center.lat) > 0.0001 ||
-      Math.abs(currentCenter.lng() - center.lng) > 0.0001
-    ) {
-      circleRef.current.setCenter(center);
-    }
-    if (Math.abs(circleRef.current.getRadius() - radiusMeters) > 25) {
-      circleRef.current.setRadius(radiusMeters);
-    }
-  }, [center.lat, center.lng, radiusMeters]);
-
-  return null;
-};
-
-/**
- * Renders a Google Maps Polygon using useMap() hook (Zero deprecated Drawing Library)
- * Supports native interactive vertex dragging & midpoint insertion when editable=true.
- */
-const GoogleMapPolygon: React.FC<{
-  paths: Coordinates[];
-  color?: string;
-  fillOpacity?: number;
-  strokeWeight?: number;
-  editable?: boolean;
-  clickable?: boolean;
-  zIndex?: number;
-  onPathChange?: (nextCoords: Coordinates[]) => void;
-  onClick?: (e: any) => void;
-}> = ({
-  paths,
-  color = '#2563eb',
-  fillOpacity = 0.2,
-  strokeWeight = 2.5,
-  editable = false,
-  clickable = true,
-  zIndex = 10,
-  onPathChange,
-  onClick,
-}) => {
-  const map = useMap();
-  const polygonRef = useRef<any>(null);
-  const onPathChangeRef = useRef(onPathChange);
-  const onClickRef = useRef(onClick);
-  const internalUpdateRef = useRef(false);
-
-  onPathChangeRef.current = onPathChange;
-  onClickRef.current = onClick;
-
-  useEffect(() => {
-    const gMaps = getGoogleMaps();
-    if (!map || !gMaps) return;
-
-    const polygon = new gMaps.Polygon({
-      map,
-      paths,
-      editable,
-      draggable: false,
-      clickable,
-      strokeColor: color,
-      strokeOpacity: 0.95,
-      strokeWeight,
-      fillColor: color,
-      fillOpacity,
-      zIndex,
-    });
-
-    polygonRef.current = polygon;
-
-    const listeners: Array<{ remove: () => void }> = [];
-
-    const emitPath = () => {
-      if (!onPathChangeRef.current) return;
-      const path = polygon.getPath();
-      const next: Coordinates[] = [];
-      for (let i = 0; i < path.getLength(); i++) {
-        const pt = path.getAt(i);
-        next.push({
-          lat: Number(pt.lat().toFixed(6)),
-          lng: Number(pt.lng().toFixed(6)),
-        });
-      }
-      internalUpdateRef.current = true;
-      onPathChangeRef.current(next);
-    };
-
-    const bindPathListeners = () => {
-      const path = polygon.getPath();
-      listeners.push(path.addListener('set_at', emitPath));
-      listeners.push(path.addListener('insert_at', emitPath));
-      listeners.push(path.addListener('remove_at', emitPath));
-    };
-
-    if (editable) {
-      bindPathListeners();
-    }
-
-    if (clickable) {
-      listeners.push(
-        polygon.addListener('click', (e: any) => {
-          if (onClickRef.current) onClickRef.current(e);
-        })
-      );
-    }
-
-    return () => {
-      listeners.forEach((l) => l.remove());
-      polygon.setMap(null);
-      polygonRef.current = null;
-    };
-  }, [map, editable, clickable]);
-
-  // Update visual styling without tearing down polygon instance
-  useEffect(() => {
-    if (!polygonRef.current) return;
-    polygonRef.current.setOptions({
-      strokeColor: color,
-      fillColor: color,
-      fillOpacity,
-      strokeWeight,
-      zIndex,
-    });
-  }, [color, fillOpacity, strokeWeight, zIndex]);
-
-  // Sync external path updates (e.g. clicking map to add vertex or Undo)
-  useEffect(() => {
-    if (!polygonRef.current) return;
-    if (internalUpdateRef.current) {
-      internalUpdateRef.current = false;
-      return;
-    }
-
-    const currentPath = polygonRef.current.getPath();
-    let changed = currentPath.getLength() !== paths.length;
-    if (!changed) {
-      for (let i = 0; i < paths.length; i++) {
-        const pt = currentPath.getAt(i);
-        if (
-          Math.abs(pt.lat() - paths[i].lat) > 1e-6 ||
-          Math.abs(pt.lng() - paths[i].lng) > 1e-6
-        ) {
-          changed = true;
-          break;
-        }
-      }
-    }
-
-    if (changed) {
-      polygonRef.current.setPath(paths);
-      // Re-attach listeners if editable since setPath creates a new MVCArray
-      if (editable && onPathChangeRef.current) {
-        const newPath = polygonRef.current.getPath();
-        const emitPath = () => {
-          if (!onPathChangeRef.current || !polygonRef.current) return;
-          const p = polygonRef.current.getPath();
-          const next: Coordinates[] = [];
-          for (let i = 0; i < p.getLength(); i++) {
-            const pt = p.getAt(i);
-            next.push({
-              lat: Number(pt.lat().toFixed(6)),
-              lng: Number(pt.lng().toFixed(6)),
-            });
-          }
-          internalUpdateRef.current = true;
-          onPathChangeRef.current(next);
-        };
-        const l1 = newPath.addListener('set_at', emitPath);
-        const l2 = newPath.addListener('insert_at', emitPath);
-        const l3 = newPath.addListener('remove_at', emitPath);
-        return () => {
-          l1.remove();
-          l2.remove();
-          l3.remove();
-        };
-      }
-    }
-  }, [paths, editable]);
-
-  return null;
-};
-
-/**
- * Renders live drawing polyline when fewer than 3 vertices are placed
- */
-const GoogleMapDraftPolyline: React.FC<{
-  path: Coordinates[];
-  color?: string;
-}> = ({ path, color = '#2563eb' }) => {
-  const map = useMap();
-
-  useEffect(() => {
-    const gMaps = getGoogleMaps();
-    if (!map || !gMaps || path.length < 2) return;
-    const line = new gMaps.Polyline({
-      map,
-      path,
-      strokeColor: color,
-      strokeOpacity: 0.9,
-      strokeWeight: 3,
-      clickable: false,
-      zIndex: 25,
-    });
-    return () => {
-      line.setMap(null);
-    };
-  }, [map, path, color]);
-
-  return null;
-};
-
-/**
- * Smooth viewport pan & fitBounds controller
- */
-const MapViewportController: React.FC<{
-  center: Coordinates;
-  fitPoints?: Coordinates[] | null;
-  fitTrigger: number;
-  zoom?: number;
-}> = ({ center, fitPoints, fitTrigger, zoom }) => {
-  const map = useMap();
-
-  useEffect(() => {
-    const gMaps = getGoogleMaps();
-    if (!map || !gMaps) return;
-    if (fitPoints && fitPoints.length >= 2) {
-      const bounds = new gMaps.LatLngBounds();
-      fitPoints.forEach((pt) => bounds.extend(pt));
-      map.fitBounds(bounds, 48);
-    } else if (center) {
-      map.panTo(center);
-      if (zoom) map.setZoom(zoom);
-    }
-  }, [map, fitTrigger]);
-
-  return null;
-};
-
 export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
   selectedOutlet,
-  height = '440px',
+  height = '470px',
 }) => {
   const { outlets, updateOutlet, activeOutletId, currentRole } = useStore();
   const isSuperAdmin = currentRole === 'super_admin';
@@ -395,12 +119,28 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     () => currentOutlet?.deliveryPolygons || []
   );
 
-  // Interactive Drawing & Editing State
-  const [interactionMode, setInteractionMode] = useState<'view' | 'draw' | 'edit'>('view');
+  // Interactive Drawing, Editing & Point-in-Polygon Testing State
+  const [interactionMode, setInteractionMode] = useState<'view' | 'draw' | 'edit' | 'test_pin'>('view');
   const [editingPolygonId, setEditingPolygonId] = useState<string | null>(null);
   const [draftPoints, setDraftPoints] = useState<Coordinates[]>([]);
   const [draftName, setDraftName] = useState<string>('');
   const [draftColor, setDraftColor] = useState<string>(POLYGON_COLORS[0].hex);
+
+  // Test Pin Simulator State
+  const [testPinCoords, setTestPinCoords] = useState<Coordinates | null>(null);
+  const [testPinLabel, setTestPinLabel] = useState<string>('');
+
+  // Zero-API India Location / Pincode Search State
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchResults, setSearchResults] = useState<IndiaGeoPlace[]>([]);
+  const [isSearchingOsm, setIsSearchingOsm] = useState<boolean>(false);
+  const [showSearchDropdown, setShowSearchDropdown] = useState<boolean>(false);
+  const [panTarget, setPanTarget] = useState<{
+    coords: Coordinates;
+    zoom?: number;
+    seq: number;
+  } | null>(null);
+  const [lastFocusedCenter, setLastFocusedCenter] = useState<Coordinates>(initialCoords);
 
   // Upload & Paste GeoJSON/KML State
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -428,6 +168,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     const activeCount = outletPolygons.filter((p) => p.isActive !== false).length;
 
     setStoreCoords(coords);
+    setLastFocusedCenter(coords);
     setRadiusKm(rad);
     setPolygons(outletPolygons);
     setBoundaryMode(
@@ -436,6 +177,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     setInteractionMode('view');
     setEditingPolygonId(null);
     setDraftPoints([]);
+    setTestPinCoords(null);
     setShowVertexList(false);
 
     if (outletPolygons.length > 0) {
@@ -446,6 +188,31 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     }
     setFitTrigger((n) => n + 1);
   }, [currentOutlet?.id]);
+
+  // Instant offline search when typing an Indian city, locality, pincode, or lat,lng
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      return;
+    }
+    const localMatches = searchIndiaDirectoryOffline(trimmed, 8);
+    setSearchResults(localMatches);
+  }, [searchQuery]);
+
+  // Evaluate test pin against current active polygons / radius
+  const testPinEvaluation = useMemo(() => {
+    if (!testPinCoords) return null;
+    const result = isPointInsideDeliveryBoundary(testPinCoords, {
+      name: currentOutlet?.name,
+      coordinates: storeCoords,
+      deliveryRadiusKm: radiusKm,
+      deliveryBoundaryMode: boundaryMode,
+      deliveryPolygons: polygons,
+    });
+    const nearest = findNearestDeliveryLandmark(testPinCoords);
+    return { ...result, nearest };
+  }, [testPinCoords, currentOutlet?.name, storeCoords, radiusKm, boundaryMode, polygons]);
 
   // Strict Admin-Only Guard: Store managers, vendors, and all other users have zero access
   if (!isSuperAdmin) {
@@ -470,6 +237,61 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       window.setTimeout(() => {
         setStatusMessage((prev) => (prev?.text === text ? null : prev));
       }, 4500);
+    }
+  };
+
+  const panMapTo = (coords: Coordinates, zoom = 13) => {
+    setLastFocusedCenter(coords);
+    setPanTarget((prev) => ({
+      coords,
+      zoom,
+      seq: (prev?.seq || 0) + 1,
+    }));
+  };
+
+  const handleSelectSearchPlace = (place: IndiaGeoPlace) => {
+    const coords = { lat: place.lat, lng: place.lng };
+    panMapTo(coords, place.zoom);
+    setSearchQuery(`${place.name}${place.pincode ? ` (${place.pincode})` : ''}`);
+    setShowSearchDropdown(false);
+
+    if (interactionMode === 'test_pin') {
+      setTestPinCoords(coords);
+      setTestPinLabel(
+        `${place.name}${place.city && place.city !== place.name ? `, ${place.city}` : ''}`
+      );
+    } else {
+      showToast(
+        'info',
+        `Jumped to ${place.name}, ${place.state}${place.pincode ? ` — PIN ${place.pincode}` : ''}.`
+      );
+    }
+  };
+
+  const handleSearchOsmLive = async () => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) return;
+    setIsSearchingOsm(true);
+    setShowSearchDropdown(true);
+    const localMatches = searchIndiaDirectoryOffline(trimmed, 6);
+    const osmMatches = await searchIndiaOsmZeroApi(trimmed);
+    setIsSearchingOsm(false);
+
+    if (osmMatches.length > 0) {
+      // Merge unique results (local instant matches first, then OSM India hits)
+      const combined: IndiaGeoPlace[] = [...localMatches];
+      for (const item of osmMatches) {
+        const duplicate = combined.some(
+          (c) => Math.abs(c.lat - item.lat) < 0.004 && Math.abs(c.lng - item.lng) < 0.004
+        );
+        if (!duplicate) combined.push(item);
+      }
+      setSearchResults(combined.slice(0, 10));
+    } else if (localMatches.length === 0) {
+      showToast(
+        'error',
+        `No India location found for "${trimmed}". Try a city name, 6-digit PIN code, or "lat, lng" coordinates.`
+      );
     }
   };
 
@@ -515,11 +337,34 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     setInteractionMode('draw');
     setEditingPolygonId(null);
     setDraftPoints([]);
-    setDraftName(`Delivery Zone ${polygons.length + 1}`);
+    setDraftName(`India Delivery Zone ${polygons.length + 1}`);
     setDraftColor(POLYGON_COLORS[polygons.length % POLYGON_COLORS.length].hex);
     showToast(
       'info',
-      'Draw Mode Active: Tap/click points around the service area on the map (minimum 3 points), then click Save Polygon.'
+      'Draw Mode Active: Click/tap corners on the India map (min 3 points). Drag numbered corners or right-click a corner to remove it.'
+    );
+  };
+
+  const handleApplyStarterShape = (shape: 'box' | 'hexagon') => {
+    const anchor = lastFocusedCenter || storeCoords;
+    const pts =
+      shape === 'box'
+        ? createRectanglePolygonVertices(anchor, Math.min(radiusKm * 0.45, 5), Math.min(radiusKm * 0.35, 4))
+        : createHexagonPolygonVertices(anchor, Math.min(radiusKm * 0.5, 6));
+
+    setBoundaryMode('polygon');
+    if (interactionMode !== 'draw' && interactionMode !== 'edit') {
+      setInteractionMode('draw');
+      setEditingPolygonId(null);
+      setDraftName(`${shape === 'box' ? 'Ward Box' : 'Hex Zone'} ${polygons.length + 1}`);
+      setDraftColor(POLYGON_COLORS[polygons.length % POLYGON_COLORS.length].hex);
+    }
+    setDraftPoints(pts);
+    setFitPoints(pts);
+    setFitTrigger((n) => n + 1);
+    showToast(
+      'info',
+      `Placed editable ${shape === 'box' ? '4-point Box' : '6-point Hexagon'} polygon. Drag corners or click Save Polygon.`
     );
   };
 
@@ -549,7 +394,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       'polygon',
       radiusKm,
       storeCoords,
-      `Converted ${radiusKm} km radius into an editable 12-point polygon boundary. Drag any corner to customize!`
+      `Converted ${radiusKm} km radius into an editable 12-point polygon boundary. Drag corners or click "+" midpoints to refine!`
     );
   };
 
@@ -564,7 +409,23 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     setFitTrigger((n) => n + 1);
     showToast(
       'info',
-      `Editing "${poly.name}": Drag corners or midpoints on the map, or tap the map to append vertices.`
+      `Editing "${poly.name}": Drag numbered corners, click "+" midpoints to insert vertices, or right-click a corner to remove it.`
+    );
+  };
+
+  const handleToggleTestPinMode = () => {
+    if (interactionMode === 'test_pin') {
+      setInteractionMode('view');
+      setTestPinCoords(null);
+      setTestPinLabel('');
+      return;
+    }
+    setInteractionMode('test_pin');
+    setEditingPolygonId(null);
+    setDraftPoints([]);
+    showToast(
+      'info',
+      'Test Pin Mode Active: Click anywhere on the India map (or search a city/PIN above) to test Inside vs Outside Polygon delivery.'
     );
   };
 
@@ -614,7 +475,9 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       'polygon',
       radiusKm,
       storeCoords,
-      `Saved polygon boundary "${cleanName}" (${draftPoints.length} vertices, ~${calculatePolygonAreaSqKm(draftPoints)} km²) — Live on Checkout!`
+      `Saved polygon boundary "${cleanName}" (${draftPoints.length} vertices, ~${calculatePolygonAreaSqKm(
+        draftPoints
+      )} km²) — Live on Checkout!`
     );
   };
 
@@ -764,7 +627,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${(currentOutlet?.code || 'store').toLowerCase()}-delivery-boundaries.geojson`;
+    link.download = `${(currentOutlet?.code || 'store').toLowerCase()}-india-polygons.geojson`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -802,13 +665,12 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     }
   };
 
-  const handleMapClick = (e: MapMouseEvent) => {
-    const latLng = e.detail.latLng;
-    if (!latLng) return;
-    const clicked: Coordinates = {
-      lat: Number(latLng.lat.toFixed(6)),
-      lng: Number(latLng.lng.toFixed(6)),
-    };
+  const handleMapClick = (clicked: Coordinates) => {
+    if (interactionMode === 'test_pin') {
+      setTestPinCoords(clicked);
+      setTestPinLabel('');
+      return;
+    }
 
     if (interactionMode === 'draw' || interactionMode === 'edit') {
       setDraftPoints((prev) => [...prev, clicked]);
@@ -819,6 +681,193 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       setStoreCoords(clicked);
     }
   };
+
+  const isDrawingOrEditing = interactionMode === 'draw' || interactionMode === 'edit';
+
+  // Build declarative overlays for Zero-API India Map Canvas
+  const mapCircles: MapplsCircleItem[] =
+    boundaryMode === 'radius'
+      ? [
+          {
+            id: 'store-radius-circle',
+            center: storeCoords,
+            radiusMeters: radiusKm * 1000,
+            color: '#2563eb',
+            fillOpacity: 0.14,
+            strokeWeight: 2,
+          },
+        ]
+      : [];
+
+  const mapPolygons: MapplsPolygonItem[] = [
+    ...polygons
+      .filter((poly) => !(interactionMode === 'edit' && poly.id === editingPolygonId))
+      .map((poly) => {
+        const isDimmed = boundaryMode === 'radius' || !poly.isActive;
+        return {
+          id: poly.id,
+          paths: poly.coordinates,
+          color: poly.color || '#2563eb',
+          fillOpacity: isDimmed ? 0.06 : 0.24,
+          strokeWeight: isDimmed ? 1.5 : 2.5,
+          clickable: interactionMode === 'view' || interactionMode === 'test_pin',
+          onClick: (clickedCoord: Coordinates) => {
+            if (interactionMode === 'test_pin') {
+              setTestPinCoords(clickedCoord);
+              setTestPinLabel('');
+            } else if (interactionMode === 'view') {
+              handleStartEditPolygon(poly);
+            }
+          },
+        };
+      }),
+    ...(isDrawingOrEditing && draftPoints.length >= 3
+      ? [
+          {
+            id: 'active-draft-polygon',
+            paths: draftPoints,
+            color: draftColor,
+            fillOpacity: 0.28,
+            strokeWeight: 3,
+            clickable: false,
+          },
+        ]
+      : []),
+  ];
+
+  const mapPolylines: MapplsPolylineItem[] =
+    isDrawingOrEditing && draftPoints.length === 2
+      ? [
+          {
+            id: 'draft-line',
+            path: draftPoints,
+            color: draftColor,
+            opacity: 0.9,
+            weight: 3,
+          },
+        ]
+      : [];
+
+  const mapMarkers: MapplsMarkerItem[] = [];
+
+  // Store center pin
+  mapMarkers.push({
+    id: 'store-center-pin',
+    position: storeCoords,
+    anchor: 'bottom',
+    zIndexOffset: 200,
+    draggable: boundaryMode === 'radius' && interactionMode === 'view',
+    title: currentOutlet?.name || 'Store Hub',
+    onDragEnd: (nextCoords) => setStoreCoords(nextCoords),
+    html: `<div style="display:flex;flex-direction:column;align-items:center;">
+      <div style="background:#0f172a;color:#fff;padding:4px 10px;border-radius:9999px;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,0.25);white-space:nowrap;display:flex;align-items:center;gap:5px;">
+        <span style="width:7px;height:7px;border-radius:9999px;background:#34d399;display:inline-block;"></span>
+        <span>${escapeHtml(currentOutlet?.name || 'Flagship Store')}</span>
+      </div>
+      <div style="width:10px;height:10px;background:#0f172a;transform:rotate(45deg);margin-top:-5px;border-right:2px solid #fff;border-bottom:2px solid #fff;"></div>
+    </div>`,
+  });
+
+  // Test Pin marker (draggable!)
+  if (testPinCoords && testPinEvaluation) {
+    const pinBg = testPinEvaluation.allowed ? '#059669' : '#e11d48';
+    const pinText = testPinEvaluation.allowed ? 'DELIVERABLE' : 'OUTSIDE ZONE';
+    mapMarkers.push({
+      id: 'test-customer-pin',
+      position: testPinCoords,
+      anchor: 'bottom',
+      draggable: true,
+      zIndexOffset: 650,
+      title: 'Drag to test another delivery location',
+      onDragEnd: (moved) => {
+        setTestPinCoords(moved);
+        setTestPinLabel('');
+      },
+      html: `<div style="display:flex;flex-direction:column;align-items:center;">
+        <div style="background:${pinBg};color:#fff;padding:4px 10px;border-radius:9999px;font-size:10px;font-weight:800;border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,0.3);white-space:nowrap;">
+          ${pinText} · ${testPinEvaluation.distanceKm} km
+        </div>
+        <div style="width:10px;height:10px;background:${pinBg};transform:rotate(45deg);margin-top:-5px;border-right:2px solid #fff;border-bottom:2px solid #fff;"></div>
+      </div>`,
+    });
+  }
+
+  // Polygon zone centroid labels in view/test_pin mode
+  if ((interactionMode === 'view' || interactionMode === 'test_pin') && boundaryMode === 'polygon') {
+    polygons
+      .filter((p) => p.isActive !== false && p.coordinates.length >= 3)
+      .forEach((poly) => {
+        const centroid = getPolygonCentroid(poly.coordinates);
+        mapMarkers.push({
+          id: `label-${poly.id}`,
+          position: centroid,
+          anchor: 'center',
+          zIndexOffset: 100,
+          onClick: () => {
+            if (interactionMode === 'view') {
+              handleStartEditPolygon(poly);
+            } else {
+              setTestPinCoords(centroid);
+              setTestPinLabel(poly.name);
+            }
+          },
+          html: `<div style="background:${
+            poly.color || '#2563eb'
+          };color:#fff;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:700;border:1.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.25);white-space:nowrap;cursor:pointer;">${escapeHtml(
+            poly.name
+          )}</div>`,
+        });
+      });
+  }
+
+  // Interactive numbered corner vertex handles + edge midpoint "+" handles during draw & edit
+  if (isDrawingOrEditing) {
+    draftPoints.forEach((pt, idx) => {
+      mapMarkers.push({
+        id: `vertex-${idx}`,
+        position: pt,
+        anchor: 'center',
+        draggable: true,
+        zIndexOffset: 500 + idx,
+        title: `Vertex #${idx + 1} (Drag to move · Right-click to remove)`,
+        onDragEnd: (updated) => {
+          setDraftPoints((prev) => prev.map((item, i) => (i === idx ? updated : item)));
+        },
+        onRightClick: () => {
+          setDraftPoints((prev) => prev.filter((_, i) => i !== idx));
+        },
+        html: `<div style="width:24px;height:24px;border-radius:9999px;background:${draftColor};color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35);cursor:grab;">${
+          idx + 1
+        }</div>`,
+      });
+    });
+
+    // Edge midpoint "+" handles to insert new vertices cleanly
+    if (draftPoints.length >= 3) {
+      draftPoints.forEach((pt, idx) => {
+        const nextPt = draftPoints[(idx + 1) % draftPoints.length];
+        const mid: Coordinates = {
+          lat: Number(((pt.lat + nextPt.lat) / 2).toFixed(6)),
+          lng: Number(((pt.lng + nextPt.lng) / 2).toFixed(6)),
+        };
+        mapMarkers.push({
+          id: `midpoint-${idx}`,
+          position: mid,
+          anchor: 'center',
+          zIndexOffset: 400 + idx,
+          title: 'Click to insert a new corner here',
+          onClick: () => {
+            setDraftPoints((prev) => {
+              const next = [...prev];
+              next.splice(idx + 1, 0, mid);
+              return next;
+            });
+          },
+          html: `<div style="width:18px;height:18px;border-radius:9999px;background:#fff;color:${draftColor};font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;border:1.5px solid ${draftColor};box-shadow:0 1px 4px rgba(0,0,0,0.25);cursor:pointer;opacity:0.92;">+</div>`,
+        });
+      });
+    }
+  }
 
   const activePolygonCount = polygons.filter((p) => p.isActive !== false).length;
   const totalPolygonAreaSqKm = polygons
@@ -840,30 +889,34 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="p-2.5 bg-blue-600 text-white rounded-xl shadow-xs shrink-0">
+            <div className="p-2.5 bg-emerald-600 text-white rounded-xl shadow-xs shrink-0">
               <Shapes className="w-5 h-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                  Admin Polygon Delivery Boundaries & Geofence Map
+                  India Polygon Delivery Map
                 </h3>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  <Globe className="w-3 h-3" />
+                  Zero API Key · All India
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
                   <ShieldCheck className="w-3 h-3" />
                   Super Admin Only
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Create, edit, or upload polygon map boundaries (GeoJSON / KML). Customers can place delivery orders strictly inside these boundaries.
+                Draw, edit, test, or import GeoJSON / KML polygon boundaries anywhere in India with Streets, Clean Light, and Satellite views — 100% free with no API key required.
               </p>
             </div>
           </div>
 
-          {/* Store Selector */}
+          {/* Store Selector & Camera Controls */}
           <div className="flex flex-wrap items-center gap-2">
             {outlets.length > 0 && (
               <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-2xs">
-                <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <Building2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <select
                   value={currentOutlet?.id || ''}
                   onChange={(e) => setTargetOutletId(e.target.value)}
@@ -883,21 +936,142 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                setFitPoints(null);
-                setFitTrigger((n) => n + 1);
-              }}
+              onClick={() => panMapTo(storeCoords, radiusKm <= 5 ? 13 : 12)}
               className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Navigation className="w-3.5 h-3.5 text-blue-600" />
               <span>Center Store</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => panMapTo(INDIA_CENTER, 5)}
+              className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              title="Zoom out to full India map"
+            >
+              <Globe className="w-3.5 h-3.5 text-emerald-600" />
+              <span>All India</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Zero-API India City / Pincode / Locality Search + Quick-Jump Bar */}
+        <div className="pt-3 border-t border-slate-200/80 space-y-2.5">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onFocus={() => setShowSearchDropdown(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setShowSearchDropdown(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (searchResults.length > 0) {
+                      handleSelectSearchPlace(searchResults[0]);
+                    } else {
+                      handleSearchOsmLive();
+                    }
+                  }
+                }}
+                placeholder="Jump to any Indian city, locality, 6-digit PIN (e.g. 401209, Pune, 110001) or lat, lng..."
+                className="w-full pl-9 pr-8 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 placeholder:text-slate-400"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSearchResults([]);
+                    setShowSearchDropdown(false);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {/* Search Suggestions Dropdown */}
+              {showSearchDropdown && searchQuery.trim().length >= 2 && (
+                <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-[500] overflow-hidden max-h-60 overflow-y-auto">
+                  {searchResults.length > 0 ? (
+                    searchResults.map((place) => (
+                      <button
+                        key={place.id}
+                        type="button"
+                        onClick={() => handleSelectSearchPlace(place)}
+                        className="w-full px-3 py-2 text-left hover:bg-emerald-50 flex items-center justify-between gap-2 border-b border-slate-100 last:border-b-0 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate">
+                            {place.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {place.city !== place.name ? `${place.city}, ` : ''}
+                            {place.state}
+                            {place.pincode ? ` · PIN ${place.pincode}` : ''}
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                          {place.source === 'osm_nominatim'
+                            ? 'OSM India'
+                            : place.source === 'coordinates'
+                            ? 'GPS'
+                            : 'Instant'}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <div className="px-3 py-2.5 text-[11px] text-slate-500">
+                      No instant local match — click <strong>Search All India</strong> to look up any town, village, or PIN via free OpenStreetMap.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={isSearchingOsm || searchQuery.trim().length < 2}
+              onClick={handleSearchOsmLive}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+            >
+              {isSearchingOsm ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Search className="w-3.5 h-3.5 text-emerald-400" />
+              )}
+              <span>Search All India (Free)</span>
+            </button>
+          </div>
+
+          {/* Quick-Jump India Cities */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
+              Quick Jump:
+            </span>
+            {INDIA_QUICK_JUMP_CITIES.map((city) => (
+              <button
+                key={city.label}
+                type="button"
+                onClick={() => {
+                  panMapTo({ lat: city.lat, lng: city.lng }, city.zoom);
+                  setShowSearchDropdown(false);
+                }}
+                className="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 border border-slate-200 text-[11px] font-semibold text-slate-700 shrink-0 transition cursor-pointer"
+              >
+                {city.label}
+              </button>
+            ))}
           </div>
         </div>
 
         {/* Boundary Mode Selector & Primary Actions */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-3 border-t border-slate-200/80">
-          {/* Mode Tabs */}
           <div className="inline-flex items-center p-1 bg-slate-200/70 rounded-xl w-fit">
             <button
               type="button"
@@ -925,7 +1099,6 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
             </button>
           </div>
 
-          {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -933,7 +1106,20 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
               className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Create Polygon</span>
+              <span>Draw Polygon</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleTestPinMode}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition ${
+                interactionMode === 'test_pin'
+                  ? 'bg-amber-500 border-amber-600 text-white shadow-xs'
+                  : 'bg-white hover:bg-amber-50 border-amber-300 text-amber-800'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>{interactionMode === 'test_pin' ? 'Exit Test Pin' : 'Test Inside/Outside'}</span>
             </button>
 
             <button
@@ -942,7 +1128,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
               className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Upload Map (GeoJSON / KML)</span>
+              <span>Upload GeoJSON / KML</span>
             </button>
 
             <button
@@ -965,7 +1151,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
                 className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-slate-600" />
-                <span>Export GeoJSON</span>
+                <span>Export</span>
               </button>
             )}
 
@@ -1013,6 +1199,57 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         </div>
       )}
 
+      {/* Test Pin Live Evaluation Banner */}
+      {interactionMode === 'test_pin' && (
+        <div
+          className={`px-4 py-3 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+            !testPinEvaluation
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : testPinEvaluation.allowed
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          {!testPinEvaluation ? (
+            <div className="flex items-center gap-2 font-semibold">
+              <MapPin className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Click anywhere on the India map (or pick a locality from the search bar above) to test whether a customer address falls inside your active polygon boundaries.
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-start gap-2.5">
+              {testPinEvaluation.allowed ? (
+                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              ) : (
+                <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              )}
+              <div>
+                <div className="font-bold">
+                  {testPinEvaluation.allowed ? 'DELIVERABLE' : 'NOT DELIVERABLE'} —{' '}
+                  {testPinEvaluation.message}
+                </div>
+                <div className="text-[11px] opacity-80 font-mono mt-0.5">
+                  Test Pin: {testPinCoords?.lat.toFixed(5)}, {testPinCoords?.lng.toFixed(5)}
+                  {testPinLabel
+                    ? ` (${testPinLabel})`
+                    : ` · Nearest Hub: ${testPinEvaluation.nearest.landmark.name} (PIN ${testPinEvaluation.nearest.pincode})`}
+                  {' · '}Drag the pin on the map to re-test live.
+                </div>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleToggleTestPinMode}
+            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 cursor-pointer shrink-0 self-start sm:self-auto"
+          >
+            Done Testing
+          </button>
+        </div>
+      )}
+
       {/* Paste GeoJSON / KML Panel */}
       {showPastePanel && (
         <div className="p-4 bg-indigo-50/60 border-b border-indigo-200 space-y-2.5">
@@ -1037,7 +1274,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
           />
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-indigo-800">
-              Supports RFC 7946 GeoJSON (Polygon, MultiPolygon, FeatureCollection) and Google Earth KML.
+              Supports RFC 7946 GeoJSON (Polygon, MultiPolygon, FeatureCollection) and KML files.
             </span>
             <button
               type="button"
@@ -1052,93 +1289,118 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       )}
 
       {/* Active Draw / Edit Toolbar */}
-      {interactionMode !== 'view' && (
-        <div className="p-3.5 bg-blue-50/90 border-b border-blue-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold uppercase tracking-wide">
-              {interactionMode === 'draw' ? 'Drawing New Polygon' : 'Editing Polygon'}
-            </span>
+      {isDrawingOrEditing && (
+        <div className="p-3.5 bg-blue-50/90 border-b border-blue-200 flex flex-col gap-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold uppercase tracking-wide">
+                {interactionMode === 'draw' ? 'Drawing New Polygon' : 'Editing Polygon'}
+              </span>
 
-            <input
-              type="text"
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              placeholder="Boundary zone name..."
-              className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-blue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 w-48"
-            />
+              <input
+                type="text"
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                placeholder="Boundary zone name..."
+                className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-blue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 w-48"
+              />
 
-            {/* Color Swatches */}
-            <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded-lg border border-blue-200">
-              {POLYGON_COLORS.map((c) => (
-                <button
-                  key={c.hex}
-                  type="button"
-                  onClick={() => setDraftColor(c.hex)}
-                  title={c.label}
-                  className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
-                    draftColor === c.hex ? 'ring-2 ring-offset-1 ring-slate-900 scale-110' : 'opacity-75 hover:opacity-100'
-                  }`}
-                  style={{ backgroundColor: c.hex }}
-                />
-              ))}
+              {/* Color Swatches */}
+              <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded-lg border border-blue-200">
+                {POLYGON_COLORS.map((c) => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onClick={() => setDraftColor(c.hex)}
+                    title={c.label}
+                    className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                      draftColor === c.hex
+                        ? 'ring-2 ring-offset-1 ring-slate-900 scale-110'
+                        : 'opacity-75 hover:opacity-100'
+                    }`}
+                    style={{ backgroundColor: c.hex }}
+                  />
+                ))}
+              </div>
+
+              <span className="text-xs font-semibold text-blue-900">
+                {draftPoints.length} point{draftPoints.length === 1 ? '' : 's'}
+                {draftPoints.length >= 3 && (
+                  <span className="text-blue-700 font-mono ml-1.5">
+                    (~{calculatePolygonAreaSqKm(draftPoints)} km² · {calculatePolygonPerimeterKm(draftPoints)} km edge)
+                  </span>
+                )}
+              </span>
             </div>
 
-            <span className="text-xs font-semibold text-blue-900">
-              {draftPoints.length} point{draftPoints.length === 1 ? '' : 's'}
-              {draftPoints.length >= 3 && (
-                <span className="text-blue-700 font-mono ml-1.5">
-                  (~{calculatePolygonAreaSqKm(draftPoints)} km²)
-                </span>
-              )}
-            </span>
-          </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Starter shape templates */}
+              <button
+                type="button"
+                onClick={() => handleApplyStarterShape('box')}
+                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-100 text-slate-700 border border-blue-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                title="Generate a 4-point editable rectangle at current view"
+              >
+                <Square className="w-3.5 h-3.5 text-blue-600" />
+                <span>Quick Box</span>
+              </button>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowVertexList((v) => !v)}
-              className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-semibold cursor-pointer"
-            >
-              {showVertexList ? 'Hide Points' : `Points (${draftPoints.length})`}
-            </button>
+              <button
+                type="button"
+                onClick={() => handleApplyStarterShape('hexagon')}
+                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-100 text-slate-700 border border-blue-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                title="Generate a 6-point editable hexagon at current view"
+              >
+                <Hexagon className="w-3.5 h-3.5 text-blue-600" />
+                <span>Quick Hex</span>
+              </button>
 
-            <button
-              type="button"
-              disabled={draftPoints.length === 0}
-              onClick={() => setDraftPoints((prev) => prev.slice(0, -1))}
-              className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-              <span>Undo Point</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setShowVertexList((v) => !v)}
+                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-semibold cursor-pointer"
+              >
+                {showVertexList ? 'Hide Points' : `Points (${draftPoints.length})`}
+              </button>
 
-            <button
-              type="button"
-              disabled={draftPoints.length < 3}
-              onClick={handleSavePolygonDraft}
-              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>Save Polygon</span>
-            </button>
+              <button
+                type="button"
+                disabled={draftPoints.length === 0}
+                onClick={() => setDraftPoints((prev) => prev.slice(0, -1))}
+                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span>Undo</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleCancelDraft}
-              className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer"
-            >
-              Cancel
-            </button>
+              <button
+                type="button"
+                disabled={draftPoints.length < 3}
+                onClick={handleSavePolygonDraft}
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Save Polygon</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCancelDraft}
+                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Optional Vertex Coordinate Inspector during Draw/Edit */}
-      {interactionMode !== 'view' && showVertexList && (
+      {isDrawingOrEditing && showVertexList && (
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 max-h-44 overflow-y-auto">
           {draftPoints.length === 0 ? (
             <p className="text-xs text-slate-500">
-              Click anywhere on the map below to place your first boundary corner point.
+              Click anywhere on the India map below to place your first boundary corner point, or click Quick Box / Quick Hex above.
             </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -1168,166 +1430,27 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         </div>
       )}
 
-      {/* Interactive Google Map Canvas */}
-      <div
-        className={`relative w-full ${interactionMode !== 'view' ? 'cursor-crosshair' : ''}`}
-        style={{ height }}
-      >
-        <Map
-          defaultCenter={storeCoords}
-          defaultZoom={radiusKm <= 5 ? 13 : radiusKm <= 15 ? 12 : 11}
-          mapId="DEMO_MAP_ID"
-          internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio', 'gmp_git_agentskills_v1']}
-          gestureHandling="greedy"
-          disableDefaultUI={false}
-          mapTypeControl={true}
-          fullscreenControl={true}
-          onClick={handleMapClick}
+      {/* Zero-API Open India Map Canvas */}
+      <div className="relative w-full" style={{ height }} onClick={() => setShowSearchDropdown(false)}>
+        <MapplsMapCanvas
+          center={storeCoords}
+          zoom={radiusKm <= 5 ? 13 : radiusKm <= 15 ? 12 : 11}
+          fitPoints={fitPoints}
+          fitTrigger={fitTrigger}
+          panTarget={panTarget}
+          circles={mapCircles}
+          polygons={mapPolygons}
+          polylines={mapPolylines}
+          markers={mapMarkers}
+          onMapClick={handleMapClick}
+          cursorCrosshair={interactionMode !== 'view'}
+          showLayerSwitcher={true}
+          showCursorCoords={true}
           className="w-full h-full"
-        >
-          <MapViewportController
-            center={storeCoords}
-            fitPoints={fitPoints}
-            fitTrigger={fitTrigger}
-          />
-
-          {/* Render Circle Radius when in Radius Mode */}
-          {boundaryMode === 'radius' && (
-            <GoogleMapCircle
-              center={storeCoords}
-              radiusMeters={radiusKm * 1000}
-              editable={true}
-              onRadiusChange={(newMeters) => {
-                const km = Math.max(1, Math.min(50, Math.round(newMeters / 1000)));
-                setRadiusKm(km);
-              }}
-              onCenterChange={(newCoords) => {
-                setStoreCoords(newCoords);
-              }}
-            />
-          )}
-
-          {/* Render Saved Polygons */}
-          {polygons.map((poly) => {
-            if (interactionMode === 'edit' && poly.id === editingPolygonId) {
-              return null; // Rendered as editable draft below
-            }
-            const isDimmed = boundaryMode === 'radius' || !poly.isActive;
-            return (
-              <GoogleMapPolygon
-                key={poly.id}
-                paths={poly.coordinates}
-                color={poly.color || '#2563eb'}
-                fillOpacity={isDimmed ? 0.06 : 0.22}
-                strokeWeight={isDimmed ? 1.5 : 2.5}
-                editable={false}
-                clickable={interactionMode === 'view'}
-                zIndex={poly.isActive ? 12 : 5}
-                onClick={() => {
-                  if (interactionMode === 'view') {
-                    handleStartEditPolygon(poly);
-                  }
-                }}
-              />
-            );
-          })}
-
-          {/* Render Polygon Centroid Labels in View Mode */}
-          {interactionMode === 'view' &&
-            boundaryMode === 'polygon' &&
-            polygons
-              .filter((p) => p.isActive !== false && p.coordinates.length >= 3)
-              .map((poly) => {
-                const centroid = getPolygonCentroid(poly.coordinates);
-                return (
-                  <AdvancedMarker
-                    key={`label-${poly.id}`}
-                    position={centroid}
-                    onClick={() => handleStartEditPolygon(poly)}
-                  >
-                    <div
-                      className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white shadow-md border border-white/80 whitespace-nowrap cursor-pointer"
-                      style={{ backgroundColor: poly.color || '#2563eb' }}
-                    >
-                      {poly.name}
-                    </div>
-                  </AdvancedMarker>
-                );
-              })}
-
-          {/* Render Active Draft / Edited Polygon */}
-          {interactionMode !== 'view' && draftPoints.length >= 3 && (
-            <GoogleMapPolygon
-              paths={draftPoints}
-              color={draftColor}
-              fillOpacity={0.28}
-              strokeWeight={3}
-              editable={true}
-              clickable={false}
-              zIndex={30}
-              onPathChange={(nextCoords) => setDraftPoints(nextCoords)}
-            />
-          )}
-
-          {/* Render Draft Polyline when 2 points placed */}
-          {interactionMode !== 'view' && draftPoints.length === 2 && (
-            <GoogleMapDraftPolyline path={draftPoints} color={draftColor} />
-          )}
-
-          {/* Render Numbered Draggable Vertex Pins while Drawing */}
-          {interactionMode === 'draw' &&
-            draftPoints.map((pt, idx) => (
-              <AdvancedMarker
-                key={`draft-pt-${idx}`}
-                position={pt}
-                draggable={true}
-                onDragEnd={(ev) => {
-                  if (!ev.latLng) return;
-                  const updated: Coordinates = {
-                    lat: Number(ev.latLng.lat().toFixed(6)),
-                    lng: Number(ev.latLng.lng().toFixed(6)),
-                  };
-                  setDraftPoints((prev) =>
-                    prev.map((item, i) => (i === idx ? updated : item))
-                  );
-                }}
-              >
-                <div
-                  className="w-6 h-6 rounded-full text-white text-[10px] font-extrabold flex items-center justify-center shadow-md border-2 border-white cursor-grab"
-                  style={{ backgroundColor: draftColor }}
-                  title={`Vertex #${idx + 1} (Drag to adjust)`}
-                >
-                  {idx + 1}
-                </div>
-              </AdvancedMarker>
-            ))}
-
-          {/* Store Location Pin */}
-          <AdvancedMarker
-            position={storeCoords}
-            draggable={boundaryMode === 'radius' && interactionMode === 'view'}
-            onDragEnd={(e) => {
-              if (e.latLng) {
-                setStoreCoords({
-                  lat: Number(e.latLng.lat().toFixed(6)),
-                  lng: Number(e.latLng.lng().toFixed(6)),
-                });
-              }
-            }}
-            title={currentOutlet?.name || 'Store Hub'}
-          >
-            <div className="flex flex-col items-center">
-              <div className="bg-slate-900 text-white px-2.5 py-1 rounded-full shadow-lg border-2 border-white flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap">
-                <Store className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{currentOutlet?.name || 'Flagship Store'}</span>
-              </div>
-              <div className="w-3 h-3 bg-slate-900 rotate-45 -mt-1.5 border-r-2 border-b-2 border-white shadow-md" />
-            </div>
-          </AdvancedMarker>
-        </Map>
+        />
 
         {/* Map Floating Summary Overlay */}
-        <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl p-2.5 shadow-md text-[11px] max-w-[290px]">
+        <div className="absolute bottom-3 left-3 z-[400] bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl p-2.5 shadow-md text-[11px] max-w-[310px]">
           <div className="flex items-center gap-1.5 font-bold text-slate-900">
             <span
               className={`w-2.5 h-2.5 rounded-full shrink-0 ${
@@ -1340,16 +1463,18 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
               {boundaryMode === 'polygon'
                 ? activePolygonCount > 0
                   ? `Polygon Enforcement: ${activePolygonCount} Active (~${totalPolygonAreaSqKm.toFixed(1)} km²)`
-                  : 'No Active Polygons Yet (Click Create or Upload)'
+                  : 'No Active Polygons Yet (Click Draw or Upload)'
                 : `Radius Coverage: ~${Math.round(Math.PI * radiusKm * radiusKm)} km² (${radiusKm} km)`}
             </span>
           </div>
           <div className="text-[10px] text-slate-500 mt-0.5 font-mono">
             {interactionMode === 'draw'
-              ? 'Tap map to add polygon corners • Drag numbers to adjust'
+              ? 'Click map to add corners · Drag numbers · Right-click corner to delete'
               : interactionMode === 'edit'
-              ? 'Drag white handles on polygon edges or tap map to add point'
-              : `Store GPS: ${storeCoords.lat.toFixed(4)}, ${storeCoords.lng.toFixed(4)}`}
+              ? 'Drag corners · Click "+" midpoints · Right-click corner to remove'
+              : interactionMode === 'test_pin'
+              ? 'Click map to drop a Test Pin & check Inside/Outside status'
+              : `Store GPS: ${storeCoords.lat.toFixed(4)}, ${storeCoords.lng.toFixed(4)} · Tip: Switch to Satellite top-right`}
           </div>
         </div>
       </div>
@@ -1367,14 +1492,32 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
                 Customers can only place delivery orders inside an active polygon boundary. Click any polygon on the map or use the actions below to edit.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleConvertRadiusToPolygon}
-              className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Generate from {radiusKm} km Radius</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => handleApplyStarterShape('box')}
+                className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-blue-50 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <Square className="w-3.5 h-3.5 text-blue-600" />
+                <span>4-Pt Box</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleApplyStarterShape('hexagon')}
+                className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-blue-50 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <Hexagon className="w-3.5 h-3.5 text-blue-600" />
+                <span>6-Pt Hex</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleConvertRadiusToPolygon}
+                className="px-3 py-1.5 rounded-xl bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>12-Pt from {radiusKm} km Radius</span>
+              </button>
+            </div>
           </div>
 
           {polygons.length === 0 ? (
@@ -1383,7 +1526,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
                 No polygon delivery boundaries configured for {currentOutlet?.name} yet.
               </p>
               <p className="text-[11px] text-slate-500 max-w-lg mx-auto">
-                Click <strong>Create Polygon</strong> to draw boundaries directly on the map, <strong>Upload Map (GeoJSON / KML)</strong> to import an existing boundary file, or convert the store&apos;s {radiusKm} km radius into an editable polygon.
+                Click <strong>Draw Polygon</strong> to click points directly on the Zero-API India map, start from a <strong>Quick Box / Hexagon</strong>, or <strong>Upload GeoJSON / KML</strong>.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <button
@@ -1393,6 +1536,14 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Draw Polygon on Map</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleApplyStarterShape('hexagon')}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Hexagon className="w-3.5 h-3.5" />
+                  <span>Start with Hexagon</span>
                 </button>
                 <button
                   type="button"
@@ -1408,6 +1559,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {polygons.map((poly) => {
                 const areaSqKm = calculatePolygonAreaSqKm(poly.coordinates);
+                const perimeterKm = calculatePolygonPerimeterKm(poly.coordinates);
                 const isBeingEdited = interactionMode === 'edit' && editingPolygonId === poly.id;
                 return (
                   <div
@@ -1432,7 +1584,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
                               {poly.name}
                             </span>
                             <span
-                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
                                 poly.isActive
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : 'bg-slate-100 text-slate-600'
@@ -1442,9 +1594,9 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
                             </span>
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5 font-mono">
-                            {poly.coordinates.length} vertices • ~{areaSqKm} km²
-                            {poly.source === 'uploaded_geojson' && ' • GeoJSON'}
-                            {poly.source === 'uploaded_kml' && ' • KML'}
+                            {poly.coordinates.length} pts · ~{areaSqKm} km² · {perimeterKm} km edge
+                            {poly.source === 'uploaded_geojson' && ' · GeoJSON'}
+                            {poly.source === 'uploaded_kml' && ' · KML'}
                           </div>
                         </div>
                       </div>

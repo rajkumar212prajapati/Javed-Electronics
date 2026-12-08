@@ -19,19 +19,50 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          '.well-known/assetlinks.json',
         ],
         manifest: {
           id: '/',
           name: 'Javed Electronics',
           short_name: 'JavedElect',
-          description: 'Shop smartphones, audio, smart TVs, chargers, accessories, and home appliances with fast local delivery in Lucknow.',
+          description: 'Shop smartphones, audio, smart TVs, chargers, accessories, and home appliances with fast local delivery and official GST invoices.',
+          dir: 'ltr',
+          lang: 'en-IN',
           theme_color: '#1e3a8a',
           background_color: '#0f172a',
           display: 'standalone',
-          orientation: 'portrait',
+          display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'],
+          orientation: 'any',
           start_url: '/',
           scope: '/',
-          categories: ['shopping', 'productivity'],
+          prefer_related_applications: false,
+          categories: ['shopping', 'business', 'productivity'],
+          launch_handler: {
+            client_mode: ['navigate-existing', 'auto'],
+          },
+          shortcuts: [
+            {
+              name: 'Shop Electronics',
+              short_name: 'Shop',
+              description: 'Browse smartphones, audio, smart TVs and daily deals',
+              url: '/',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Track My Order',
+              short_name: 'Track',
+              description: 'Check live delivery status and courier updates',
+              url: '/?action=track',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Maha Sale Deals',
+              short_name: 'Deals',
+              description: 'Explore active festive offers and discounts',
+              url: '/?action=deals',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -54,8 +85,24 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: [
+            '**/AdminDashboard-*.js',
+            '**/WmsStation-*.js',
+            '**/POSTerminal-*.js',
+            '**/MotherHubSupplyChainManager-*.js',
+            '**/excelHelper-*.js',
+            '**/exceljs*.js',
+            '**/RbacSecurityManager-*.js',
+            '**/GstTaxationManager-*.js',
+          ],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/\.well-known\//,
+            /^\/robots\.txt$/,
+            /^\/sitemap\.xml$/,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -102,7 +149,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),
@@ -113,7 +160,7 @@ export default defineConfig(() => {
       },
     },
     build: {
-      chunkSizeWarningLimit: 3000,
+      chunkSizeWarningLimit: 1800,
     },
     server: {
       port: 3000,

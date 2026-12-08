@@ -21,6 +21,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { cleanCustomerName, cleanAddressDisplay } from '../../utils/cleaners';
+import { getSafeExternalUrl, getSafeImageSrc } from '../../utils/safeUrl';
 
 interface AdminOrderAutomationModalProps {
   order: Order | null;
@@ -285,23 +286,33 @@ export const AdminOrderAutomationModal: React.FC<AdminOrderAutomationModalProps>
                   </span>
                 </div>
 
-                {order.paymentDetails?.screenshotUrl ? (
+                {getSafeImageSrc(order.paymentDetails?.screenshotUrl) ? (
                   <div className="space-y-1">
                     <span className="text-[11px] text-slate-600 font-semibold block">
                       Customer Uploaded Payment Screenshot:
                     </span>
-                    <a
-                      href={order.paymentDetails.screenshotUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-block border border-slate-300 rounded-xl overflow-hidden hover:opacity-95 transition"
-                    >
-                      <img
-                        src={order.paymentDetails.screenshotUrl}
-                        alt="Payment Receipt"
-                        className="max-h-52 object-contain bg-slate-900 rounded-xl"
-                      />
-                    </a>
+                    {getSafeExternalUrl(order.paymentDetails?.screenshotUrl) ? (
+                      <a
+                        href={getSafeExternalUrl(order.paymentDetails?.screenshotUrl)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block border border-slate-300 rounded-xl overflow-hidden hover:opacity-95 transition"
+                      >
+                        <img
+                          src={getSafeImageSrc(order.paymentDetails?.screenshotUrl)!}
+                          alt="Payment Receipt"
+                          className="max-h-52 object-contain bg-slate-900 rounded-xl"
+                        />
+                      </a>
+                    ) : (
+                      <div className="inline-block border border-slate-300 rounded-xl overflow-hidden">
+                        <img
+                          src={getSafeImageSrc(order.paymentDetails?.screenshotUrl)!}
+                          alt="Payment Receipt"
+                          className="max-h-52 object-contain bg-slate-900 rounded-xl"
+                        />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="p-3 bg-white/80 rounded-xl border border-amber-200 text-amber-900 text-xs">

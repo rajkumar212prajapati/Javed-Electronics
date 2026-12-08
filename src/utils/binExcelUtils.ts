@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import { exportSheetsToExcel, readSheetFromFile } from './excelHelper';
 import {
   CocoWarehouse,
   ProductCategory,
@@ -109,75 +109,47 @@ export function exportBinsToExcel(bins: WarehouseBin[], warehouse?: CocoWarehous
     }
   });
 
-  const workbook = XLSX.utils.book_new();
-
-  const masterSheet = XLSX.utils.json_to_sheet(
-    masterRows.length > 0
-      ? masterRows
-      : [
+  const sheets = [
+    {
+      name: 'Bins Master',
+      rows:
+        masterRows.length > 0
+          ? masterRows
+          : [
+              {
+                'Bin Code': 'A01-R01-B01',
+                'Aisle Code': 'A01',
+                'Rack Code': 'R01',
+                'Shelf Level': 1,
+                'Max Capacity Units': 50,
+                'Current Occupancy Units': 0,
+                'Available Capacity': 50,
+                Zone: 'fast_pick',
+                'Velocity Tier': 'fast',
+                'Allowed Categories': 'smartphones, phone_accessories',
+                Status: 'active',
+                'Warehouse ID': warehouse?.id || '',
+                'Warehouse Name': whName,
+                'Total SKUs Stored': 0,
+                'Stored SKU Summary': '',
+              },
+            ],
+      colWidths: [18, 12, 12, 12, 18, 22, 18, 18, 14, 30, 12, 20, 28, 16, 36],
+    },
+    ...(inventoryRows.length > 0
+      ? [
           {
-            'Bin Code': 'A01-R01-B01',
-            'Aisle Code': 'A01',
-            'Rack Code': 'R01',
-            'Shelf Level': 1,
-            'Max Capacity Units': 50,
-            'Current Occupancy Units': 0,
-            'Available Capacity': 50,
-            Zone: 'fast_pick',
-            'Velocity Tier': 'fast',
-            'Allowed Categories': 'smartphones, phone_accessories',
-            Status: 'active',
-            'Warehouse ID': warehouse?.id || '',
-            'Warehouse Name': whName,
-            'Total SKUs Stored': 0,
-            'Stored SKU Summary': '',
+            name: 'Bin Inventory Items',
+            rows: inventoryRows,
+            colWidths: [18, 12, 12, 12, 18, 32, 16, 18, 12, 12, 16, 14, 22],
           },
         ]
-  );
-
-  masterSheet['!cols'] = [
-    { wch: 18 },
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 18 },
-    { wch: 22 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 14 },
-    { wch: 30 },
-    { wch: 12 },
-    { wch: 20 },
-    { wch: 28 },
-    { wch: 16 },
-    { wch: 36 },
+      : []),
   ];
-
-  XLSX.utils.book_append_sheet(workbook, masterSheet, 'Bins Master');
-
-  if (inventoryRows.length > 0) {
-    const invSheet = XLSX.utils.json_to_sheet(inventoryRows);
-    invSheet['!cols'] = [
-      { wch: 18 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 18 },
-      { wch: 32 },
-      { wch: 16 },
-      { wch: 18 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 16 },
-      { wch: 14 },
-      { wch: 22 },
-    ];
-    XLSX.utils.book_append_sheet(workbook, invSheet, 'Bin Inventory Items');
-  }
 
   const dateStamp = new Date().toISOString().split('T')[0];
   const safeCode = whCode.replace(/[^a-zA-Z0-9_-]/g, '_');
-  XLSX.writeFile(workbook, `Bins_Export_${safeCode}_${dateStamp}.xlsx`);
+  void exportSheetsToExcel(sheets, `Bins_Export_${safeCode}_${dateStamp}.xlsx`);
 }
 
 /**
@@ -280,45 +252,47 @@ export function downloadBinCreateExcelTemplate(warehouse?: CocoWarehouse): void 
     },
   ];
 
-  const workbook = XLSX.utils.book_new();
-  const templateSheet = XLSX.utils.json_to_sheet(sampleRows);
-  templateSheet['!cols'] = [
-    { wch: 18 },
-    { wch: 14 },
-    { wch: 14 },
-    { wch: 14 },
-    { wch: 20 },
-    { wch: 20 },
-    { wch: 16 },
-    { wch: 34 },
-    { wch: 12 },
-  ];
-  XLSX.utils.book_append_sheet(workbook, templateSheet, 'Bins Bulk Create');
-
-  const guideSheet = XLSX.utils.json_to_sheet(guideRows);
-  guideSheet['!cols'] = [{ wch: 28 }, { wch: 65 }, { wch: 28 }];
-  XLSX.utils.book_append_sheet(workbook, guideSheet, 'Instructions');
-
   const whSuffix = warehouse?.code ? `_${warehouse.code.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
-  XLSX.writeFile(workbook, `Bin_Bulk_Create_Template${whSuffix}.xlsx`);
+  void exportSheetsToExcel(
+    [
+      {
+        name: 'Bins Bulk Create',
+        rows: sampleRows,
+        colWidths: [18, 14, 14, 14, 20, 20, 16, 34, 12],
+      },
+      {
+        name: 'Instructions',
+        rows: guideRows,
+        colWidths: [28, 65, 28],
+      },
+    ],
+    `Bin_Bulk_Create_Template${whSuffix}.xlsx`
+  );
 }
 
 /**
- * Parses an uploaded .xlsx, .xls, or .csv file into normalized ParsedBinImportRow[]
+ * Parses an uploaded .xlsx or .csv file into normalized ParsedBinImportRow[]
  */
 export async function parseBinExcelFile(file: File): Promise<{
   rows: ParsedBinImportRow[];
   errors: string[];
 }> {
-  const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, { type: 'array' });
-  const firstSheetName = workbook.SheetNames[0];
-  if (!firstSheetName) {
-    return { rows: [], errors: ['The uploaded Excel file contains no sheets.'] };
+  let rawJson: Record<string, unknown>[] = [];
+  try {
+    const res = await readSheetFromFile(file, {
+      maxRows: 5000,
+      maxBytes: 5 * 1024 * 1024,
+    });
+    if (!res.sheetName) {
+      return { rows: [], errors: ['The uploaded Excel file contains no sheets.'] };
+    }
+    rawJson = res.rows;
+  } catch (err) {
+    return {
+      rows: [],
+      errors: [err instanceof Error ? err.message : 'Failed to read uploaded spreadsheet.'],
+    };
   }
-
-  const sheet = workbook.Sheets[firstSheetName];
-  const rawJson = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' });
 
   if (!rawJson || rawJson.length === 0) {
     return { rows: [], errors: ['No rows found in the first worksheet.'] };

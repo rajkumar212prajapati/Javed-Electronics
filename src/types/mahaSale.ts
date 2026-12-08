@@ -209,6 +209,7 @@ export interface StoreSlotProductBanner {
   salePrice: number;
   discountPct: number;
   bannerImageUrl: string;
+  bannerVideoUrl?: string;
   additionalBanners?: string[];
   headline: string;
   subheadline?: string;

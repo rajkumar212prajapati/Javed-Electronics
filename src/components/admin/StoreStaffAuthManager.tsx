@@ -43,6 +43,7 @@ import {
   ChevronRight,
   UserX,
   UserCheck,
+  Scan,
 } from 'lucide-react';
 import { AdminAuthenticatorQrModal } from './AdminAuthenticatorQrModal';
 import { PackerOnboardingManager } from '../wms/PackerOnboardingManager';
@@ -59,6 +60,8 @@ export const StoreStaffAuthManager: React.FC = () => {
     createStoreStaffAccount,
     updateStoreStaffAccount,
     deleteStoreStaffAccount,
+    approveStaffAccountByAdmin,
+    rejectStaffAccountByAdmin,
     applyAccountSanction,
     liftAccountSanction,
     currentRole,
@@ -84,6 +87,7 @@ export const StoreStaffAuthManager: React.FC = () => {
   const [staffPhone, setStaffPhone] = useState('+91 ');
   const [staffPassword, setStaffPassword] = useState('store123');
   const [staffRole, setStaffRole] = useState<Role>('store_manager');
+  const [posCounterCode, setPosCounterCode] = useState('POS-01');
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -105,6 +109,8 @@ export const StoreStaffAuthManager: React.FC = () => {
   const [editingPasswordId, setEditingPasswordId] = useState<string | null>(null);
   const [newPasswordValue, setNewPasswordValue] = useState('');
   const [deletingAccountId, setDeletingAccountId] = useState<string | null>(null);
+  const [rejectingPendingId, setRejectingPendingId] = useState<string | null>(null);
+  const [rejectPendingReason, setRejectPendingReason] = useState('');
 
   // SANCTION / GOVERNANCE MODAL STATE
   const [sanctionModalAccount, setSanctionModalAccount] = useState<UserAccount | null>(null);
@@ -203,6 +209,13 @@ export const StoreStaffAuthManager: React.FC = () => {
       return;
     }
 
+    if (staffRole === 'pos_user' && !selectedOutletId) {
+      const msg = 'Please select an assigned Store Outlet for this POS User account.';
+      setCreateModalError(msg);
+      setFeedbackMsg({ type: 'error', text: msg });
+      return;
+    }
+
     const res = createStoreStaffAccount({
       name: staffName,
       email: staffEmail,
@@ -210,6 +223,7 @@ export const StoreStaffAuthManager: React.FC = () => {
       password: staffPassword,
       role: staffRole,
       outletId: selectedOutletId || undefined,
+      posCounterCode: staffRole === 'pos_user' ? posCounterCode.trim() || 'POS-01' : undefined,
     });
 
     if (res.success) {
@@ -220,6 +234,7 @@ export const StoreStaffAuthManager: React.FC = () => {
       setStaffEmail('');
       setStaffPhone('+91 ');
       setStaffPassword('store123');
+      setPosCounterCode('POS-01');
       setTimeout(() => setFeedbackMsg(null), 4000);
     } else {
       setCreateModalError(res.message);
@@ -231,8 +246,8 @@ export const StoreStaffAuthManager: React.FC = () => {
   const handleCopyCredentials = (acc: UserAccount) => {
     const text = `JE Retail Store Access:
 Name: ${acc.name}
-Role: ${acc.role.toUpperCase()}
-Outlet: ${acc.outletName || 'All Stores'}
+Role: ${acc.role === 'pos_user' ? 'POS USER (BILLING TERMINAL)' : acc.role.toUpperCase()}
+Outlet: ${acc.outletName || 'All Stores'}${acc.posCounterCode ? `\nPOS Counter: ${acc.posCounterCode}` : ''}
 Login ID: ${acc.email}
 Password: ${acc.password || 'Contact Admin'}
 Login URL: ${window.location.origin}`;
@@ -368,9 +383,25 @@ Login URL: ${window.location.origin}`;
     }
   };
 
-  // Strictly isolate staff accounts to the selected store (myStoreId)
+  // Global Super Admin Pending Approval Queue (all staff & managers across all departments)
+  const pendingApprovalAccounts = accounts.filter(
+    (acc) =>
+      acc.role !== 'customer' &&
+      acc.role !== 'super_admin' &&
+      acc.adminApprovalStatus === 'pending_admin_approval'
+  );
+
+  // Scoped accounts: include selected store staff plus global Dispatch & Finance roles for Super Admin
   const scopedStoreAccounts = accounts.filter((acc) => {
     if (acc.role === 'customer' || acc.role === 'super_admin') return false;
+    const isGlobalDeptRole =
+      !acc.outletId ||
+      acc.role === 'dispatch_manager' ||
+      acc.role === 'dispatch_staff' ||
+      acc.role === 'finance_admin' ||
+      acc.role === 'finance_manager' ||
+      acc.role === 'finance_staff';
+    if (isSuperAdmin && (isGlobalDeptRole || outletFilter === 'all')) return true;
     const accStoreId = acc.outletId || 'out_hazratganj';
     return accStoreId === myStoreId;
   });
@@ -395,8 +426,16 @@ Login URL: ${window.location.origin}`;
 
     const matchesStatus = statusFilter === 'all' || currentStatus === statusFilter;
     const matchesRole = roleFilter === 'all' || acc.role === roleFilter;
+    const isGlobalDeptRole =
+      !acc.outletId ||
+      acc.role === 'dispatch_manager' ||
+      acc.role === 'dispatch_staff' ||
+      acc.role === 'finance_admin' ||
+      acc.role === 'finance_manager' ||
+      acc.role === 'finance_staff';
     const accStoreId = acc.outletId || 'out_hazratganj';
-    const matchesOutlet = outletFilter === 'all' || accStoreId === outletFilter;
+    const matchesOutlet =
+      outletFilter === 'all' || accStoreId === outletFilter || (isSuperAdmin && isGlobalDeptRole);
 
     return matchesSearch && matchesStatus && matchesRole && matchesOutlet;
   });
@@ -437,9 +476,29 @@ Login URL: ${window.location.origin}`;
             )}
           </button>
 
+          {isSuperAdmin && (
+            <button
+              onClick={() => {
+                setCreateModalError(null);
+                setStaffRole('pos_user');
+                setSelectedOutletId(myStoreId || outlets[0]?.id || 'out_hazratganj');
+                setStaffPassword('pos123');
+                setPosCounterCode('POS-01');
+                setShowCreateModal(true);
+              }}
+              className="flex items-center justify-center gap-2 px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer min-h-[40px]"
+            >
+              <Scan className="w-4 h-4" />
+              <span>Create POS User</span>
+            </button>
+          )}
+
           <button
             onClick={() => {
               setCreateModalError(null);
+              setStaffRole('store_manager');
+              setSelectedOutletId(myStoreId);
+              setStaffPassword('store123');
               setShowCreateModal(true);
             }}
             className="flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer min-h-[40px]"
@@ -449,6 +508,131 @@ Login URL: ${window.location.origin}`;
           </button>
         </div>
       </div>
+
+      {/* SUPER ADMIN MANDATORY APPROVAL QUEUE FOR ALL STAFF & MANAGERS */}
+      {isSuperAdmin && pendingApprovalAccounts.length > 0 && (
+        <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-amber-950">
+                  Pending Super Admin Approvals ({pendingApprovalAccounts.length})
+                </h3>
+                <p className="text-xs text-amber-900">
+                  All staff users and managers requested by Dispatch, Finance, or Branch leads remain locked until you approve their login.
+                </p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-lg bg-amber-200/80 text-amber-950 font-black text-[11px] uppercase self-start sm:self-center">
+              Action Required
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {pendingApprovalAccounts.map((reqAcc) => (
+              <div
+                key={reqAcc.id}
+                className="bg-white rounded-xl border border-amber-200 p-3.5 space-y-2.5 shadow-2xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
+                        {reqAcc.role.replace(/_/g, ' ')}
+                      </span>
+                      {reqAcc.department && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                          {reqAcc.department}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                        Login Locked
+                      </span>
+                    </div>
+                    <h4 className="text-sm font-black text-slate-900 mt-1 truncate">{reqAcc.name}</h4>
+                    <div className="text-[11px] font-mono text-slate-600 truncate">
+                      {reqAcc.email} • {reqAcc.phone}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Requested by: <strong className="text-slate-800">{reqAcc.requestedByName || 'Department Manager'}</strong>
+                      {reqAcc.outletName ? ` • ${reqAcc.outletName}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                {rejectingPendingId === reqAcc.id ? (
+                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                    <input
+                      type="text"
+                      value={rejectPendingReason}
+                      onChange={(e) => setRejectPendingReason(e.target.value)}
+                      placeholder="Enter rejection reason (e.g. Role not authorized)..."
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-rose-300 rounded-lg"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = rejectStaffAccountByAdmin(
+                            reqAcc.id,
+                            rejectPendingReason.trim() || 'Rejected by Super Admin during access review.'
+                          );
+                          setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
+                          setRejectingPendingId(null);
+                          setRejectPendingReason('');
+                          setTimeout(() => setFeedbackMsg(null), 4000);
+                        }}
+                        className="flex-1 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold cursor-pointer"
+                      >
+                        Confirm Reject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRejectingPendingId(null);
+                          setRejectPendingReason('');
+                        }}
+                        className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-bold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = approveStaffAccountByAdmin(reqAcc.id, 'Approved by Super Admin');
+                        setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
+                        setTimeout(() => setFeedbackMsg(null), 4500);
+                      }}
+                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                    >
+                      <UserCheck className="w-3.5 h-3.5" />
+                      <span>Approve &amp; Activate Login</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectingPendingId(reqAcc.id);
+                        setRejectPendingReason('');
+                      }}
+                      className="py-2 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <UserX className="w-3.5 h-3.5" />
+                      <span>Reject</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* METRIC PILLS & STATUS TABS */}
       <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-xs flex items-center gap-2 overflow-x-auto scrollbar-none">
@@ -580,10 +764,16 @@ Login URL: ${window.location.origin}`;
           >
             <option value="all">All Roles ({accounts.length})</option>
             <option value="super_admin">Super Admin</option>
+            <option value="dispatch_manager">Dispatch Manager</option>
+            <option value="dispatch_staff">Dispatch Staff</option>
+            <option value="finance_admin">Finance Admin</option>
+            <option value="finance_manager">Finance Manager</option>
+            <option value="finance_staff">Finance Staff</option>
             <option value="marketing_manager">StudioOS Main User</option>
             <option value="marketing_staff">StudioOS Staff / Customer Executive</option>
             <option value="category_manager">Catalogue Manager</option>
             <option value="store_manager">Store Manager</option>
+            <option value="pos_user">POS User (Counter Cashier)</option>
             <option value="mother_hub_admin">HubOS Admin</option>
             <option value="mother_hub_user">HubOS User / Operator</option>
             <option value="b2b_dealer_admin">B2B Dealer Admin</option>
@@ -648,8 +838,12 @@ Login URL: ${window.location.origin}`;
                             ? 'bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200'
                             : acc.role === 'category_manager' || acc.role === 'catalogue_manager'
                             ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
+                            : acc.role === 'catalogue_staff'
+                            ? 'bg-violet-100 text-violet-800 border border-violet-200'
                             : acc.role === 'store_manager'
                             ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                            : acc.role === 'pos_user'
+                            ? 'bg-teal-100 text-teal-800 border border-teal-200'
                             : acc.role === 'delivery_staff'
                             ? 'bg-amber-100 text-amber-800 border border-amber-200'
                             : acc.role === 'customer'
@@ -659,6 +853,10 @@ Login URL: ${window.location.origin}`;
                       >
                         {acc.role === 'category_manager' || acc.role === 'catalogue_manager'
                           ? 'Catalogue Manager'
+                          : acc.role === 'catalogue_staff'
+                          ? 'Catalogue Staff'
+                          : acc.role === 'pos_user'
+                          ? 'POS User'
                           : acc.role === 'marketing_manager'
                           ? 'StudioOS Main User'
                           : acc.role === 'marketing_staff'
@@ -671,6 +869,21 @@ Login URL: ${window.location.origin}`;
                           ? 'HubOS Operator'
                           : acc.role.replace(/_/g, ' ')}
                       </span>
+                      {acc.role === 'pos_user' && acc.posCounterCode && (
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                          {acc.posCounterCode}
+                        </span>
+                      )}
+                      {acc.adminApprovalStatus === 'pending_admin_approval' && (
+                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                          Pending Admin Approval
+                        </span>
+                      )}
+                      {acc.adminApprovalStatus === 'rejected' && (
+                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300">
+                          Rejected
+                        </span>
+                      )}
                       {getAccountStatusBadge(acc)}
                     </div>
 
@@ -1311,8 +1524,14 @@ Login URL: ${window.location.origin}`;
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200">
             <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50 rounded-t-2xl">
               <div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900">Create New Login Credentials</h3>
-                <p className="text-xs text-slate-500">Provide staff name, branch outlet, and secure password</p>
+                <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                  {staffRole === 'pos_user' ? 'Create POS User Account' : 'Create New Login Credentials'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {staffRole === 'pos_user'
+                    ? 'Issue dedicated store-locked POS Terminal login credentials'
+                    : 'Provide staff name, branch outlet, and secure password'}
+                </p>
               </div>
               <button
                 onClick={() => setShowCreateModal(false)}
@@ -1372,10 +1591,16 @@ Login URL: ${window.location.origin}`;
                     onChange={(e) => setStaffRole(e.target.value as Role)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm bg-white"
                   >
+                    <option value="dispatch_manager">Dispatch Manager (Dispatch Dashboard)</option>
+                    <option value="dispatch_staff">Dispatch Staff (Dispatch Dashboard)</option>
+                    <option value="finance_admin">Finance Admin (Finance Dashboard)</option>
+                    <option value="finance_staff">Finance Staff (Finance Dashboard)</option>
+                    <option value="finance_manager">Finance Manager (Finance Dashboard)</option>
                     <option value="marketing_manager">StudioOS Main User (All Growth, Chatbot &amp; Executive Mgmt)</option>
                     <option value="marketing_staff">StudioOS Staff / Customer Executive</option>
                     <option value="category_manager">Catalogue Manager (Create/Edit/Approve Products Only)</option>
                     <option value="store_manager">Store Manager</option>
+                    <option value="pos_user">POS User (Store Counter Billing Only)</option>
                     <option value="mother_hub_admin">HubOS Admin</option>
                     <option value="mother_hub_user">HubOS User / Operator</option>
                     <option value="b2b_dealer_admin">B2B Dealer Admin</option>
@@ -1384,32 +1609,60 @@ Login URL: ${window.location.origin}`;
                     <option value="franchise_manager">Franchise Operations Manager</option>
                     <option value="delivery_staff">Delivery Courier / Rider</option>
                     <option value="inventory_manager">Inventory Manager</option>
-                    <option value="finance_manager">Finance Manager</option>
                     <option value="vendor">Vendor / Supplier</option>
                     <option value="customer">Registered Customer</option>
                   </select>
                 </div>
               </div>
 
+              {staffRole === 'pos_user' && (
+                <div className="p-2.5 rounded-lg bg-teal-50 border border-teal-200 text-[11px] font-semibold text-teal-900 flex items-start gap-2">
+                  <Scan className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                  <span>
+                    POS User Scope: Can sign into the POS Counter Terminal only. Strictly locked to the assigned store&apos;s inventory — cannot access Admin dashboard or other stores.
+                  </span>
+                </div>
+              )}
+
               {staffRole === 'marketing_manager' || staffRole === 'marketing_staff' ? (
                 <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-900">
                   Portal Scope: Dedicated StudioOS (MahaSale, Campaigns, Homepage CMS, SEO, Branding, Bulk Discounts, Coupons &amp; Executive Live Chat)
                 </div>
               ) : (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Assigned Store Outlet</label>
-                  <select
-                    value={selectedOutletId}
-                    onChange={(e) => setSelectedOutletId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm bg-white"
-                  >
-                    <option value="">Global / All Stores</option>
-                    {outlets.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name} ({o.code})
-                      </option>
-                    ))}
-                  </select>
+                <div className={staffRole === 'pos_user' ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : ''}>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Assigned Store Outlet {staffRole === 'pos_user' ? '*' : ''}
+                    </label>
+                    <select
+                      required={staffRole === 'pos_user'}
+                      value={selectedOutletId}
+                      onChange={(e) => setSelectedOutletId(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm bg-white"
+                    >
+                      {staffRole !== 'pos_user' && <option value="">Global / All Stores</option>}
+                      {outlets.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name} ({o.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {staffRole === 'pos_user' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        POS Counter / Register ID
+                      </label>
+                      <input
+                        type="text"
+                        value={posCounterCode}
+                        onChange={(e) => setPosCounterCode(e.target.value)}
+                        placeholder="e.g. POS-01"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-600 text-xs sm:text-sm font-mono uppercase"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -373,45 +373,54 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
       const landedOverheadPct =
         purchasePrice > 0 ? Number(((landedOverheadAmt / purchasePrice) * 100).toFixed(1)) : 0;
 
-      // Regular Selling P&L vs Landed Price
-      const regularProfitAmt = sellingPrice - landedPrice;
+      // Strip Output GST from Tax-Inclusive Retail Prices before comparing against Landed Cost
+      // (Prevents 18%-28% GST liability from inflating unit margin on P&L!)
+      const gstFactor = product.isTaxInclusive !== false ? 1 + (product.gstRate || 18) / 100 : 1;
+      const regularExGst = Math.round((sellingPrice / gstFactor) * 100) / 100;
+      const saleExGst =
+        activeSalePrice !== null ? Math.round((activeSalePrice / gstFactor) * 100) / 100 : null;
+      const effectiveExGst = Math.round((effectivePrice / gstFactor) * 100) / 100;
+
+      // Regular Selling P&L vs Landed Price (Ex-GST Net Basis)
+      const regularProfitAmt = Math.round(regularExGst - landedPrice);
       const regularMarginPct =
-        sellingPrice > 0 ? Number(((regularProfitAmt / sellingPrice) * 100).toFixed(1)) : 0;
+        regularExGst > 0 ? Number(((regularProfitAmt / regularExGst) * 100).toFixed(1)) : 0;
       const regularDiscountOffMrpPct =
         product.mrp > 0
           ? Number(Math.max(0, ((product.mrp - sellingPrice) / product.mrp) * 100).toFixed(1))
           : 0;
 
-      // Active Sale P&L vs Landed Price
+      // Active Sale P&L vs Landed Price (Ex-GST Net Basis)
       const saleProfitAmt =
-        activeSalePrice !== null ? activeSalePrice - landedPrice : null;
+        saleExGst !== null ? Math.round(saleExGst - landedPrice) : null;
       const saleMarginPct =
-        activeSalePrice && activeSalePrice > 0 && saleProfitAmt !== null
-          ? Number(((saleProfitAmt / activeSalePrice) * 100).toFixed(1))
+        saleExGst && saleExGst > 0 && saleProfitAmt !== null
+          ? Number(((saleProfitAmt / saleExGst) * 100).toFixed(1))
           : null;
       const saleDiscountOffMrpPct =
         activeSalePrice && product.mrp > 0
           ? Number(Math.max(0, ((product.mrp - activeSalePrice) / product.mrp) * 100).toFixed(1))
           : null;
 
-      // Effective P&L
-      const effectiveProfitAmt = effectivePrice - landedPrice;
+      // Effective P&L (Ex-GST Net Basis)
+      const effectiveProfitAmt = Math.round(effectiveExGst - landedPrice);
       const effectiveMarginPct =
-        effectivePrice > 0 ? Number(((effectiveProfitAmt / effectivePrice) * 100).toFixed(1)) : 0;
+        effectiveExGst > 0 ? Number(((effectiveProfitAmt / effectiveExGst) * 100).toFixed(1)) : 0;
       const effectiveDiscountPct =
         product.mrp > 0
           ? Number(Math.max(0, ((product.mrp - effectivePrice) / product.mrp) * 100).toFixed(1))
           : 0;
 
-      // Safe Floor Price & Max Allowed Discount before Loss/Margin Breach
+      // Safe Tax-Inclusive Floor Price & Max Allowed Discount before Loss/Margin Breach
+      const minTaxInclusiveBreakEven = Math.ceil(landedPrice * gstFactor) + 1;
       const marginFloorPrice = Math.ceil(
-        landedPrice / Math.max(0.15, 1 - minSafeMarginPct / 100)
+        (landedPrice / Math.max(0.15, 1 - minSafeMarginPct / 100)) * gstFactor
       );
       const maxDiscountFloorPrice = Math.ceil(product.mrp * (1 - maxDiscountPct / 100));
       const minDiscountCeilingPrice = Math.floor(product.mrp * (1 - minDiscountPct / 100));
       const safeFloorPrice = Math.min(
         product.mrp,
-        Math.max(landedPrice + 1, marginFloorPrice, maxDiscountFloorPrice)
+        Math.max(minTaxInclusiveBreakEven, marginFloorPrice, maxDiscountFloorPrice)
       );
       const maxSafeDiscountOffMrpPct =
         product.mrp > 0

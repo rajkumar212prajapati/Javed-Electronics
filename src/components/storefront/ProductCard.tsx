@@ -4,6 +4,7 @@ import { Product } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { Star, Plus, Check, Share2, Flame, Clock } from 'lucide-react';
 import { ProductShareAndBacklinkModal } from './ProductShareAndBacklinkModal';
+import { AutoplaySilentVideo } from '../common/AutoplaySilentVideo';
 
 interface ProductCardProps {
   product: Product;
@@ -53,6 +54,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
 
   // JE Assured badge governed by 4-Pillar SOP Health (Score 4 & 5 Eligible to Go Live with Maha Sale & Normally)
   const jeHealth = getProductJeAssuredHealth(product);
+  const isJeVerifiedProduct = Boolean(product.isJeAssured || jeHealth.isLiveWithBadge);
+  const mainVideoSrc = isJeVerifiedProduct && product.mainVideoUrl?.trim() ? product.mainVideoUrl.trim() : '';
   const isAssuredBadge =
     settings.assuredBadgeEnabled !== false &&
     jeHealth.isLiveWithBadge &&
@@ -81,21 +84,48 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
 
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={handleQuickView}
-      className="group cursor-pointer flex flex-col w-full max-w-full min-w-0 select-none"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleQuickView();
+        }
+      }}
+      className="group cursor-pointer flex flex-col w-full max-w-full min-w-0 select-none rounded-2xl"
     >
-      {/* Product Image Card (Tall Rounded Container matching screenshot) */}
+      {/* Product Image / Autoplay Video Card (Tall Rounded Container matching screenshot) */}
       <div className="relative w-full aspect-[4/5] rounded-2xl bg-[#f3f4f6] overflow-hidden mb-2">
-        <img
-          src={
-            product.images[0] ||
-            'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=800&q=80'
-          }
-          alt={product.name}
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
-          loading="lazy"
-        />
+        {mainVideoSrc ? (
+          <AutoplaySilentVideo
+            src={mainVideoSrc}
+            poster={
+              product.images[0] ||
+              'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=800&q=80'
+            }
+            alt={product.name}
+            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+          />
+        ) : (
+          <img
+            src={
+              product.images[0] ||
+              'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=800&q=80'
+            }
+            alt={product.name}
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              const target = e.currentTarget;
+              if (!target.dataset.fallbackApplied) {
+                target.dataset.fallbackApplied = '1';
+                target.src = 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=800&q=80';
+              }
+            }}
+            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+            loading="lazy"
+          />
+        )}
 
         {/* Top-Left Badges: Supports both MAHA SALE and JE Assured simultaneously or individually */}
         <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1">
@@ -103,6 +133,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
             <div className="px-2 py-0.5 rounded-lg bg-linear-to-r from-rose-600 via-rose-500 to-amber-500 text-white text-[10px] sm:text-[11px] font-black tracking-tight shadow-md flex items-center gap-1 animate-pulse">
               <Flame className="w-3 h-3 fill-white" />
               <span>MAHA SALE</span>
+            </div>
+          )}
+          {product.isBundle && (
+            <div className="px-2 py-0.5 rounded-lg bg-purple-600 text-white text-[10px] sm:text-[11px] font-black tracking-tight shadow-xs">
+              {product.badge ||
+                (product.bundleType === 'qty_pack' ? 'VALUE PACK' : 'COMBO BUNDLE')}
             </div>
           )}
           {isAssuredBadge && (

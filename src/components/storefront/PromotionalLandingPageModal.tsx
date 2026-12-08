@@ -3,6 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { ProductCard } from './ProductCard';
 import { getPromotionalPageProducts, isPromotionalPageCurrentlyActive } from '../../utils/promotionalEngine';
 import { formatINR } from '../../utils/currency';
+import { AutoplaySilentVideo, isVideoMediaUrl } from '../common/AutoplaySilentVideo';
 import {
   ArrowLeft,
   Sparkles,
@@ -84,7 +85,7 @@ export const PromotionalLandingPageModal: React.FC = () => {
   const handleSharePromo = () => {
     if (!promo) return;
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.origin + `?promo=${promo.slug}`);
+      navigator.clipboard.writeText(window.location.origin + `?promo=${promo.slug}`).catch(() => {});
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2500);
     }
@@ -182,13 +183,20 @@ export const PromotionalLandingPageModal: React.FC = () => {
             background: promo.bannerTheme || 'linear-gradient(135deg, #1e1b4b 0%, #4338ca 60%, #ec4899 100%)',
           }}
         >
-          {/* Background image overlay */}
-          {promo.bannerImageUrl && (
+          {/* Background video or image overlay */}
+          {(promo.bannerVideoUrl?.trim() || isVideoMediaUrl(promo.bannerImageUrl)) ? (
+            <AutoplaySilentVideo
+              src={promo.bannerVideoUrl?.trim() || promo.bannerImageUrl}
+              poster={!isVideoMediaUrl(promo.bannerImageUrl) ? promo.bannerImageUrl : undefined}
+              alt={promo.bannerHeadline}
+              className="absolute inset-0 z-0 w-full h-full object-cover opacity-45"
+            />
+          ) : promo.bannerImageUrl ? (
             <div
               className="absolute inset-0 z-0 opacity-25 bg-cover bg-center"
               style={{ backgroundImage: `url(${promo.bannerImageUrl})` }}
             />
-          )}
+          ) : null}
 
           <div className="relative z-10 space-y-3 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">

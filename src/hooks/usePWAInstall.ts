@@ -10,24 +10,29 @@ export function usePWAInstall() {
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
+  const [isTWA, setIsTWA] = useState(false);
 
   useEffect(() => {
-    // Detect standalone mode (already installed & running from home screen)
-    const checkStandalone = () => {
+    // Detect standalone PWA mode or Android Trusted Web Activity (Google Play app)
+    const checkDisplayMode = () => {
       const matchMediaStandalone =
         window.matchMedia('(display-mode: standalone)').matches ||
-        window.matchMedia('(display-mode: window-controls-overlay)').matches;
+        window.matchMedia('(display-mode: window-controls-overlay)').matches ||
+        window.matchMedia('(display-mode: fullscreen)').matches;
       const navigatorStandalone = (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-      const isStandaloneMode = Boolean(matchMediaStandalone || navigatorStandalone);
+      const launchedFromAndroidTwa =
+        typeof document !== 'undefined' && document.referrer.startsWith('android-app://');
+      const isStandaloneMode = Boolean(matchMediaStandalone || navigatorStandalone || launchedFromAndroidTwa);
+      setIsTWA(launchedFromAndroidTwa);
       setIsStandalone(isStandaloneMode);
       setIsInstalled(isStandaloneMode);
     };
 
-    checkStandalone();
+    checkDisplayMode();
 
     // Detect iOS devices (iPhone, iPad, iPod)
     const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent) && !(window as any).MSStream;
+    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent) && !(window as unknown as { MSStream?: unknown }).MSStream;
     setIsIOS(isIOSDevice);
 
     // Capture standard PWA install event on Chromium / Android / Edge
@@ -73,8 +78,10 @@ export function usePWAInstall() {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
     isStandalone,
+    isTWA,
     isIOS,
     install,
     deferredPrompt,
   };
 }
+

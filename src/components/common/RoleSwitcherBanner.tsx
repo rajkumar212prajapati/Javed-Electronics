@@ -1,7 +1,7 @@
 import React from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Role } from '../../types';
-import { ShieldCheck, Store, Bike, User, ArrowRightLeft, Scan, Boxes, Flame } from 'lucide-react';
+import { ShieldCheck, Store, Bike, User, ArrowRightLeft, Scan, Boxes, Flame, Wrench, Truck, Landmark } from 'lucide-react';
 
 export const RoleSwitcherBanner: React.FC = () => {
   const { currentRole, setCurrentRole, isAuthenticated, currentUser, setActiveModal, activeOutlet } = useStore();
@@ -77,12 +77,44 @@ export const RoleSwitcherBanner: React.FC = () => {
       badgeColor: 'bg-violet-600 text-white shadow-xs',
     },
     {
+      role: 'dispatch_manager',
+      label: 'Dispatch Mgmt',
+      shortLabel: 'Dispatch',
+      icon: <Truck className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'Dedicated Dispatch Management Dashboard: Order Dispatch, Rider Fleet & RTO Desk',
+      badgeColor: 'bg-sky-600 text-white shadow-xs',
+    },
+    {
+      role: 'finance_admin',
+      label: 'Finance Desk',
+      shortLabel: 'Finance',
+      icon: <Landmark className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'Dedicated Finance Dashboard: Live Dynamic QR COD Popups, Reconciliation, Payouts & GST',
+      badgeColor: 'bg-emerald-700 text-white shadow-xs',
+    },
+    {
       role: 'delivery_staff',
       label: 'Delivery Partner',
       shortLabel: 'Rider',
       icon: <Bike className="w-3.5 h-3.5 shrink-0" />,
       desc: 'Assigned Orders, COD Collection & Proof',
       badgeColor: 'bg-teal-600 text-white shadow-xs',
+    },
+    {
+      role: 'service_provider',
+      label: 'Service Provider',
+      shortLabel: 'Service',
+      icon: <Wrench className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'List Services, Manage Service Requests, Quotations & Service-Man Staff',
+      badgeColor: 'bg-sky-600 text-white shadow-xs',
+    },
+    {
+      role: 'service_man',
+      label: 'Service-Man',
+      shortLabel: 'Srv-Man',
+      icon: <Wrench className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'Field Technician Portal: Accept Jobs, Call Customer, Quote, Service & Collect Payment',
+      badgeColor: 'bg-cyan-600 text-white shadow-xs',
     },
   ];
 

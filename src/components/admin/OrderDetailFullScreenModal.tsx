@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Order, OrderStatus, ORDER_STATUS_PROGRESSION_RANK, CustomerSegment, CUSTOMER_SEGMENT_CONFIGS } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
+import { getSafeExternalUrl } from '../../utils/safeUrl';
 import {
   X,
   Check,
@@ -70,6 +71,10 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
   const [statusNote, setStatusNote] = useState<string>('');
   const [showStatusUpdateConfirm, setShowStatusUpdateConfirm] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [showPodRejectForm, setShowPodRejectForm] = useState(false);
+  const [podRejectReason, setPodRejectReason] = useState(
+    'Unclear or unverifiable POD photo. Rider must collect OTP.'
+  );
 
   // Packer assignment/reassignment state
   const [showPackerModal, setShowPackerModal] = useState(false);
@@ -295,14 +300,8 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
                   <button
                     type="button"
                     onClick={() => {
-                      const reason = window.prompt(
-                        'Enter rejection reason for rider:',
-                        'Unclear or unverifiable POD photo. Rider must collect OTP.'
-                      );
-                      if (reason) {
-                        const res = rejectDeliveryWithoutOtp(currentOrder.id, reason);
-                        setFeedback(res.message);
-                      }
+                      setShowPodRejectForm(true);
+                      setPodRejectReason('Unclear or unverifiable POD photo. Rider must collect OTP.');
                     }}
                     className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl cursor-pointer shadow-xs flex items-center gap-1.5 transition-colors"
                   >
@@ -311,6 +310,43 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
                   </button>
                 </div>
               </div>
+
+              {showPodRejectForm && (
+                <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-2">
+                  <label className="block text-xs font-bold text-rose-900">
+                    Enter rejection reason for rider
+                  </label>
+                  <input
+                    type="text"
+                    value={podRejectReason}
+                    onChange={(e) => setPodRejectReason(e.target.value)}
+                    placeholder="Reason for rejecting OTP bypass..."
+                    className="w-full px-3 py-2 text-xs bg-white border border-rose-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPodRejectForm(false)}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = podRejectReason.trim();
+                        if (!trimmed) return;
+                        const res = rejectDeliveryWithoutOtp(currentOrder.id, trimmed);
+                        setShowPodRejectForm(false);
+                        setFeedback(res.message);
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Confirm Rejection
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-amber-200 text-xs">
                 <div className="space-y-2">
@@ -1032,9 +1068,9 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
                       </div>
                     )}
 
-                    {currentOrder.dispatchDetails.trackingUrl && (
+                    {getSafeExternalUrl(currentOrder.dispatchDetails.trackingUrl) && (
                       <a
-                        href={currentOrder.dispatchDetails.trackingUrl}
+                        href={getSafeExternalUrl(currentOrder.dispatchDetails.trackingUrl)!}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 text-[11px] font-bold pt-1"

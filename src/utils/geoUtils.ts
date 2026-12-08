@@ -234,14 +234,25 @@ export function generateArterialRouteWaypoints(
 }
 
 /**
- * Formats navigation direction URL for rider to open directly in Google Maps application
+ * Formats turn-by-turn navigation URL for rider to open directly in MapmyIndia (Mappls) Maps
+ */
+export function getMapplsNavigationUrl(
+  origin: Coordinates,
+  destination: Coordinates,
+  _label = 'Customer Delivery'
+): string {
+  return `https://maps.mappls.com/direction?origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&mode=driving`;
+}
+
+/**
+ * Backwards-compatible alias pointing to MapmyIndia (Mappls) navigation URL
  */
 export function getGoogleMapsNavigationUrl(
   origin: Coordinates,
   destination: Coordinates,
   label = 'Customer Delivery'
 ): string {
-  return `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&travelmode=driving`;
+  return getMapplsNavigationUrl(origin, destination, label);
 }
 
 /**

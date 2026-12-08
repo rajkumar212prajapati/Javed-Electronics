@@ -31,6 +31,8 @@ import { getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
 import { isOrderEligibleForOpenBox, OPEN_BOX_TERMS } from '../../utils/openBoxDelivery';
 import { OpenBoxDeliveryModal } from '../orders/OpenBoxDeliveryModal';
 import { useStore } from '../../context/StoreContext';
+import { isNoRiderCodModel } from '../../utils/settlementCalculator';
+import { generateQrDataUrl } from '../../utils/qrcode';
 
 interface RiderDeliveryCompletionModalProps {
   order: Order;
@@ -41,6 +43,7 @@ interface RiderDeliveryCompletionModalProps {
   onDeliveryCompleted: (params: {
     collectedAmount: number;
     paymentMethodCollected: 'cash' | 'doorstep_upi_qr';
+    paymentPodImageUrl?: string;
     receiverName: string;
     note: string;
     podImageUrl: string;
@@ -75,10 +78,17 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
   onClose,
   onDeliveryCompleted,
 }) => {
-  const { requestDeliveryApprovalWithoutOtp } = useStore();
+  const { requestDeliveryApprovalWithoutOtp, outlets, products, settings } = useStore();
+
+  const resolveItemImage = (item: Order['items'][number]) => {
+    if (item.image && item.image.trim()) return item.image;
+    return products.find((p) => p.id === item.productId)?.images?.[0] || '';
+  };
 
   // Steps: 1: COD Collection -> 2: 4-Digit Delivery Code -> 3: Take POD -> 4: Customer Feedback -> 5: Done Celebration
   const isCodOrder = order.paymentMethod === 'cod' || order.dispatchDetails?.isCod;
+  const orderOutlet = outlets.find((o) => o.id === order.outletId);
+  const isRiderCodBlocked = Boolean(isCodOrder && isNoRiderCodModel(orderOutlet?.ownershipModel));
   const targetOtp =
     order.deliveryCode ||
     order.dispatchDetails?.riderOtp ||
@@ -92,9 +102,39 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
     isCodOrder ? order.finalTotal : 0
   );
   const [paymentMethodCollected, setPaymentMethodCollected] = useState<'cash' | 'doorstep_upi_qr'>(
-    'cash'
+    order.riderCodCollectedMethod || 'cash'
   );
+  const [paymentPodImageUrl, setPaymentPodImageUrl] = useState<string>(
+    order.riderCodPaymentPodImageUrl || order.deliveryProof?.paymentPodImageUrl || ''
+  );
+  const [companyUpiQrUrl, setCompanyUpiQrUrl] = useState<string>('');
+  const paymentPodInputRef = useRef<HTMLInputElement>(null);
   const [isCashConfirmedByRider, setIsCashConfirmedByRider] = useState<boolean>(!isCodOrder);
+
+  useEffect(() => {
+    if (!isCodOrder) return;
+    const upiId = settings.upiId || 'javed.electronics@icici';
+    const upiName = settings.upiName || settings.storeName || 'Javed Electronics';
+    const amt = Math.max(0, Number(collectedAmount) || order.finalTotal || 0);
+    const payload = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
+      upiName
+    )}&am=${amt}&tr=COD-${encodeURIComponent(order.id)}&tn=${encodeURIComponent(
+      `COD Order ${order.id}`
+    )}&cu=INR`;
+    generateQrDataUrl(payload, { width: 200 }).then((url) => setCompanyUpiQrUrl(url));
+  }, [isCodOrder, settings.upiId, settings.upiName, settings.storeName, collectedAmount, order.finalTotal, order.id]);
+
+  const handlePaymentPodUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPaymentPodImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   // Step 2: 4-Digit Delivery Code State
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '']);
@@ -249,6 +289,9 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
 
   // STEP TRANSITIONS
   const handleProceedFromCod = () => {
+    if (isRiderCodBlocked) {
+      return;
+    }
     if (isCodOrder && (!isCashConfirmedByRider || collectedAmount <= 0)) {
       return;
     }
@@ -307,6 +350,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
     onDeliveryCompleted({
       collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
       paymentMethodCollected,
+      paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
       receiverName: receiverName || order.customer.name,
       note:
         deliveryNote ||
@@ -334,6 +378,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
     onDeliveryCompleted({
       collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
       paymentMethodCollected,
+      paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
       receiverName: receiverName || order.customer.name,
       note:
         deliveryNote ||
@@ -444,6 +489,41 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
           {/* ================= STEP 1: PAYMENT / COD COLLECTION ================= */}
           {step === 1 && (
             <div className="space-y-4">
+              {/* Ordered Products with Product Image, Name & Quantity */}
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">
+                  Assigned Order Products ({order.items.length})
+                </span>
+                <div className="space-y-1.5">
+                  {order.items.map((item, idx) => {
+                    const imgSrc = resolveItemImage(item);
+                    return (
+                      <div
+                        key={`${item.productId}-${idx}`}
+                        className="flex items-center gap-2.5 bg-white p-2 rounded-xl border border-slate-200/80"
+                      >
+                        <div className="w-11 h-11 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                          {imgSrc ? (
+                            <img src={imgSrc} alt={item.productName} className="w-full h-full object-cover" />
+                          ) : (
+                            <Smartphone className="w-4 h-4 text-slate-400" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-slate-900 leading-snug line-clamp-1">
+                            {item.productName}
+                          </p>
+                          <p className="text-[10px] text-slate-500">SKU: {item.sku}</p>
+                        </div>
+                        <span className="px-2 py-1 rounded-lg bg-slate-900 text-white font-mono text-[11px] font-black shrink-0">
+                          Qty: {item.quantity}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {!isCodOrder ? (
                 /* Clean single prepaid box - no redundant duplicates */
                 <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 space-y-2">
@@ -455,25 +535,25 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                     Payment was verified online via UPI/Card. No collection needed. Proceed to enter customer's 4-digit delivery code.
                   </p>
                 </div>
+              ) : isRiderCodBlocked ? (
+                <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-2xl text-rose-950 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+                    <span className="font-extrabold text-sm">
+                      Rider COD Prohibited ({orderOutlet?.ownershipModel} Store Policy)
+                    </span>
+                  </div>
+                  <p className="text-xs text-rose-800 leading-relaxed">
+                    Orders from <strong>FOFO / COFO / FOCO</strong> stores ({orderOutlet?.name}) strictly cannot collect Rider Cash on Delivery. Please contact the store manager to convert or cancel this order.
+                  </p>
+                </div>
               ) : (
                 /* Single clean COD collection box */
                 <div className="space-y-3.5">
-                  <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-amber-950 flex items-start gap-2.5">
-                    <Banknote className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <h4 className="font-bold text-sm text-amber-900">
-                        Collect Cash on Delivery
-                      </h4>
-                      <p className="text-[11px] text-amber-800 mt-0.5">
-                        Collect payment from customer before entering the 4-digit delivery code.
-                      </p>
-                    </div>
-                  </div>
-
                   <div className="bg-white border-2 border-amber-300 rounded-2xl p-4 space-y-3 shadow-2xs">
                     <div className="flex items-center justify-between">
                       <span className="text-slate-600 font-bold uppercase tracking-wider text-[11px]">
-                        Cash on Delivery Amount Due:
+                        COD Amount Due:
                       </span>
                       <span className="text-2xl font-black font-mono text-slate-900">
                         {formatINR(order.finalTotal)}
@@ -491,12 +571,12 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                           onClick={() => setPaymentMethodCollected('cash')}
                           className={`p-2.5 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                             paymentMethodCollected === 'cash'
-                              ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                              ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
                               : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                           }`}
                         >
                           <Banknote className="w-4 h-4" />
-                          <span>Cash in Hand</span>
+                          <span>Cash Collected</span>
                         </button>
 
                         <button
@@ -509,10 +589,90 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                           }`}
                         >
                           <QrCode className="w-4 h-4" />
-                          <span>Doorstep UPI Scan</span>
+                          <span>Company UPI QR</span>
                         </button>
                       </div>
                     </div>
+
+                    {/* COMPANY UPI QR CODE + PAYMENT POD CAPTURE */}
+                    {paymentMethodCollected === 'doorstep_upi_qr' && (
+                      <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200 space-y-3">
+                        <div className="text-center space-y-1.5">
+                          <span className="text-[10px] font-extrabold uppercase text-indigo-800 block">
+                            Company UPI QR Code — Scan to Pay {formatINR(collectedAmount)}
+                          </span>
+                          <div className="inline-block bg-white p-2 rounded-xl border border-indigo-200">
+                            {companyUpiQrUrl ? (
+                              <img
+                                src={companyUpiQrUrl}
+                                alt="Company UPI QR"
+                                className="w-40 h-40 object-contain mx-auto"
+                              />
+                            ) : (
+                              <div className="w-40 h-40 flex items-center justify-center text-slate-400">
+                                Loading QR...
+                              </div>
+                            )}
+                          </div>
+                          <p className="font-mono text-[11px] font-bold text-indigo-700">
+                            {settings.upiId || 'javed.electronics@icici'} · {settings.upiName || settings.storeName || 'Javed Electronics'}
+                          </p>
+                        </div>
+
+                        <div className="border-t border-indigo-200 pt-2.5 space-y-2">
+                          <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                            <Camera className="w-4 h-4 text-indigo-600" />
+                            <span>Payment POD Photo (Required for UPI) *</span>
+                          </span>
+                          <input
+                            ref={paymentPodInputRef}
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            onChange={handlePaymentPodUpload}
+                            className="hidden"
+                          />
+                          {paymentPodImageUrl ? (
+                            <div className="space-y-1.5">
+                              <img
+                                src={paymentPodImageUrl}
+                                alt="Payment POD"
+                                className="w-full h-36 object-cover rounded-xl border border-indigo-200"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => paymentPodInputRef.current?.click()}
+                                className="w-full py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                              >
+                                Retake Payment POD Photo
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => paymentPodInputRef.current?.click()}
+                                className="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Camera className="w-3.5 h-3.5" />
+                                <span>Take Payment POD Pic</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPaymentPodImageUrl(
+                                    'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=800&q=80'
+                                  )
+                                }
+                                className="py-2 px-3 rounded-xl bg-white border border-indigo-300 text-indigo-800 font-bold cursor-pointer"
+                              >
+                                Quick Sample Proof
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Amount Input */}
                     <div className="pt-2 border-t border-slate-100">
@@ -545,11 +705,9 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                         className="w-4 h-4 mt-0.5 text-amber-600 rounded border-slate-300 focus:ring-amber-500 cursor-pointer"
                       />
                       <span className="text-[11px] text-slate-700 font-medium">
-                        I confirm that I have collected{' '}
-                        <strong className="text-slate-900 font-bold">
-                          {formatINR(collectedAmount)}
-                        </strong>{' '}
-                        via {paymentMethodCollected === 'cash' ? 'Cash' : 'Doorstep UPI'} from customer {cleanCustomerName(order.customer.name)}.
+                        {paymentMethodCollected === 'cash'
+                          ? `Customer gave Cash ${formatINR(collectedAmount)} — Mark Payment Collected.`
+                          : `Customer paid ${formatINR(collectedAmount)} via Company UPI QR & Payment POD attached — Mark as Paid.`}
                       </span>
                     </label>
                   </div>
@@ -561,10 +719,22 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                 <button
                   type="button"
                   onClick={handleProceedFromCod}
-                  disabled={isCodOrder && (!isCashConfirmedByRider || collectedAmount <= 0)}
+                  disabled={
+                    isRiderCodBlocked ||
+                    (isCodOrder &&
+                      (!isCashConfirmedByRider ||
+                        collectedAmount <= 0 ||
+                        (paymentMethodCollected === 'doorstep_upi_qr' && !paymentPodImageUrl)))
+                  }
                   className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm"
                 >
-                  <span>Next: Enter 4-Digit Code</span>
+                  <span>
+                    {isCodOrder
+                      ? paymentMethodCollected === 'doorstep_upi_qr'
+                        ? 'Mark Paid (UPI) & Enter 4-Digit Code'
+                        : 'Mark Cash Collected & Enter 4-Digit Code'
+                      : 'Next: Enter 4-Digit Code'}
+                  </span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>

@@ -85,6 +85,11 @@ export const SopSlaMatrixSection: React.FC = () => {
   const [editingMetricId, setEditingMetricId] = useState<string | null>(null);
   const [tempMetricForm, setTempMetricForm] = useState<Partial<StressMetricDefinition> | null>(null);
 
+  // Inline confirmation states (avoid native browser confirm() dialogs)
+  const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
+  const [pendingDeleteCustomerTagId, setPendingDeleteCustomerTagId] = useState<string | null>(null);
+  const [pendingDeleteSellerTagId, setPendingDeleteSellerTagId] = useState<string | null>(null);
+
   // Show toast helper
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     setFeedbackToast({ type, message });
@@ -284,19 +289,38 @@ export const SopSlaMatrixSection: React.FC = () => {
             </button>
 
             {isSuperAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm('Are you sure you want to restore all SOP & SLA thresholds to standard industry defaults?')) {
-                    const res = resetSopSlaToDefault();
-                    showToast(res.message);
-                  }
-                }}
-                className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              >
-                <RefreshCw className="w-3.5 h-3.5 text-rose-600" />
-                <span>Reset Defaults</span>
-              </button>
+              confirmResetDefaults ? (
+                <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
+                  <span className="text-[11px] font-bold text-rose-800">Restore SOP defaults?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = resetSopSlaToDefault();
+                      setConfirmResetDefaults(false);
+                      showToast(res.message);
+                    }}
+                    className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold cursor-pointer"
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetDefaults(false)}
+                    className="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded text-[11px] font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetDefaults(true)}
+                  className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Reset Defaults</span>
+                </button>
+              )
             )}
           </div>
         </div>
@@ -1177,19 +1201,37 @@ export const SopSlaMatrixSection: React.FC = () => {
                       >
                         Edit
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (confirm(`Delete customer tag "${ct.tagName}"?`)) {
-                            const res = deleteCustomerTag(ct.id);
-                            showToast(res.message);
-                          }
-                        }}
-                        className="p-1 hover:bg-rose-100 text-rose-600 rounded cursor-pointer"
-                        title="Delete Tag"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {pendingDeleteCustomerTagId === ct.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = deleteCustomerTag(ct.id);
+                              setPendingDeleteCustomerTagId(null);
+                              showToast(res.message);
+                            }}
+                            className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteCustomerTagId(null)}
+                            className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-semibold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteCustomerTagId(ct.id)}
+                          className="p-1 hover:bg-rose-100 text-rose-600 rounded cursor-pointer"
+                          title="Delete Tag"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1279,18 +1321,37 @@ export const SopSlaMatrixSection: React.FC = () => {
                         >
                           Edit
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (confirm(`Delete seller tag "${st.tagName}"?`)) {
-                              const res = deleteSellerTag(st.id);
-                              showToast(res.message);
-                            }
-                          }}
-                          className="p-1 hover:bg-rose-100 text-rose-600 rounded cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {pendingDeleteSellerTagId === st.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = deleteSellerTag(st.id);
+                                setPendingDeleteSellerTagId(null);
+                                showToast(res.message);
+                              }}
+                              className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteSellerTagId(null)}
+                              className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-semibold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteSellerTagId(st.id)}
+                            className="p-1 hover:bg-rose-100 text-rose-600 rounded cursor-pointer"
+                            title="Delete Tag"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}

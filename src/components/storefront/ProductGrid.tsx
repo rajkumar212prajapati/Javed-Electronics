@@ -9,7 +9,9 @@ export const ProductGrid: React.FC = () => {
   const {
     products,
     selectedCategory,
+    setSelectedCategory,
     selectedSubCategory,
+    setSelectedSubCategory,
     searchQuery,
     setSearchQuery,
     selectedBrand,
@@ -18,8 +20,6 @@ export const ProductGrid: React.FC = () => {
     setSortBy,
     activeBudgetFilter,
     setActiveBudgetFilter,
-    activeActivityFilter,
-    setActiveActivityFilter,
     settings,
   } = useStore();
 
@@ -34,50 +34,59 @@ export const ProductGrid: React.FC = () => {
     return Array.from(set).sort();
   }, [products]);
 
-  // Filtering & Sorting pipeline
+  // Filtering & Sorting pipeline (pre-scores fuzzy matches once instead of O(N log N) re-scoring inside sort)
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
+    const trimmedSearch = searchQuery.trim();
+    const matchedEntries: Array<{ product: Product; searchScore: number }> = [];
+
+    for (const p of products) {
       // 1. Published only
-      if (p.status !== 'published') return false;
+      if (p.status !== 'published') continue;
 
       // 2. Category & Subcategory
       if (selectedCategory !== 'all' && p.categoryId !== selectedCategory) {
-        return false;
+        continue;
       }
       if (
         selectedSubCategory !== 'all' &&
         p.subCategoryId &&
         p.subCategoryId !== selectedSubCategory
       ) {
-        return false;
+        continue;
       }
 
       // 3. Brand
       if (selectedBrand !== 'all' && p.brand !== selectedBrand) {
-        return false;
+        continue;
       }
 
       // 4. Quick filter
       const price = p.dealPrice || p.regularPrice;
-      if (activeQuickFilter === 'trending' && !p.isTrending) return false;
-      if (activeQuickFilter === 'bestsellers' && !p.isBestSeller) return false;
-      if (activeQuickFilter === 'deals' && (!p.dealPrice || p.mrp <= price)) return false;
-      if (activeQuickFilter === 'under2000' && price > 2000) return false;
-      if (activeQuickFilter === 'new_arrivals' && !p.isNewArrival) return false;
+      if (activeQuickFilter === 'trending' && !p.isTrending) continue;
+      if (activeQuickFilter === 'bestsellers' && !p.isBestSeller) continue;
+      if (activeQuickFilter === 'deals' && (!p.dealPrice || p.mrp <= price)) continue;
+      if (activeQuickFilter === 'under2000' && price > 2000) continue;
+      if (activeQuickFilter === 'new_arrivals' && !p.isNewArrival) continue;
 
       // 4b. Budget filter from Price Sale Base
-      if (activeBudgetFilter !== null && price > activeBudgetFilter) return false;
+      if (activeBudgetFilter !== null && price > activeBudgetFilter) continue;
 
-      // 5. Smart Fuzzy & Multi-Token Search query (matches half words, similar terms, category/brand)
-      if (searchQuery.trim()) {
-        const matchResult = matchProductSearch(p, searchQuery);
+      // 5. Smart Fuzzy & Multi-Token Search query (scored once per item)
+      let searchScore = 0;
+      if (trimmedSearch) {
+        const matchResult = matchProductSearch(p, trimmedSearch);
         if (!matchResult.matches) {
-          return false;
+          continue;
         }
+        searchScore = matchResult.score;
       }
 
-      return true;
-    }).sort((a, b) => {
+      matchedEntries.push({ product: p, searchScore });
+    }
+
+    matchedEntries.sort((entryA, entryB) => {
+      const a = entryA.product;
+      const b = entryB.product;
       const priceA = a.dealPrice || a.regularPrice;
       const priceB = b.dealPrice || b.regularPrice;
 
@@ -90,15 +99,15 @@ export const ProductGrid: React.FC = () => {
         return discB - discA;
       }
 
-      // Default featured sort: if search is active, prioritize highest search match score
-      if (searchQuery.trim()) {
-        const scoreA = matchProductSearch(a, searchQuery).score;
-        const scoreB = matchProductSearch(b, searchQuery).score;
-        if (scoreB !== scoreA) return scoreB - scoreA;
+      // Default featured sort: if search is active, prioritize highest pre-computed match score
+      if (trimmedSearch && entryB.searchScore !== entryA.searchScore) {
+        return entryB.searchScore - entryA.searchScore;
       }
 
       return 0; // featured default
     });
+
+    return matchedEntries.map((entry) => entry.product);
   }, [products, selectedCategory, selectedSubCategory, selectedBrand, activeQuickFilter, searchQuery, sortBy, activeBudgetFilter]);
 
   const quickFilterTabs: {
@@ -115,7 +124,6 @@ export const ProductGrid: React.FC = () => {
 
   return (
     <section
-      id="products-section"
       className="max-w-7xl mx-auto px-3 sm:px-4 pt-3 sm:pt-5 w-full max-w-full min-w-0 box-border"
     >
       {/* Store Catalog Tab-Based Menu & Filter Bar */}
@@ -142,6 +150,7 @@ export const ProductGrid: React.FC = () => {
           {/* Brand & Sort Controls */}
           <div className="flex items-center gap-2 shrink-0">
             <select
+              aria-label="Filter by brand"
               value={selectedBrand}
               onChange={(e) => setSelectedBrand(e.target.value)}
               className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
@@ -155,6 +164,7 @@ export const ProductGrid: React.FC = () => {
             </select>
 
             <select
+              aria-label="Sort products"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
               className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer"
@@ -176,7 +186,9 @@ export const ProductGrid: React.FC = () => {
                 Showing <strong>{filteredProducts.length}</strong> items
                 {searchQuery && <> for &ldquo;<strong>{searchQuery}</strong>&rdquo;</>}
                 {selectedBrand !== 'all' && <> in <strong>{selectedBrand}</strong></>}
-                {activeBudgetFilter !== null && <> in <strong>{settings.assuredBadgeName || 'JE Assured'}</strong></>}
+                {activeBudgetFilter !== null && (
+                  <> under <strong>₹{activeBudgetFilter.toLocaleString('en-IN')}</strong></>
+                )}
               </span>
             </div>
 
@@ -214,7 +226,10 @@ export const ProductGrid: React.FC = () => {
             onClick={() => {
               setSearchQuery('');
               setSelectedBrand('all');
+              setSelectedCategory('all');
+              setSelectedSubCategory('all');
               setActiveQuickFilter('all');
+              setActiveBudgetFilter(null);
             }}
             className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-colors cursor-pointer"
           >

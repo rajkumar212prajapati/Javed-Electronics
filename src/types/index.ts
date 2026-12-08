@@ -8,6 +8,9 @@ export * from './sopSla';
 export * from './shiprocket';
 export * from './returnRefund';
 export * from './wms';
+export * from './serviceStore';
+export * from './smartBundle';
+export * from './rbac';
 
 export type Role = 
   | 'customer'
@@ -19,15 +22,27 @@ export type Role =
   | 'vendor'
   | 'supplier'
   | 'finance_manager'
+  | 'finance_admin'
+  | 'finance_staff'
+  | 'dispatch_manager'
+  | 'dispatch_staff'
   | 'category_manager'
   | 'catalogue_manager'
+  | 'catalogue_staff'
   | 'inventory_manager'
   | 'mother_hub_admin'
   | 'mother_hub_user'
   | 'b2b_dealer_admin'
   | 'b2b_dealer_user'
   | 'marketing_manager'
-  | 'marketing_staff';
+  | 'marketing_staff'
+  | 'pos_user'
+  | 'service_provider'
+  | 'service_man'
+  | 'hr_manager'
+  | 'crm_manager'
+  | 'crm_agent'
+  | 'crm_viewer';
 
 export interface MarketingPortalPermissions {
   mahaSaleSlotsAndDeals: boolean;
@@ -41,7 +56,12 @@ export interface MarketingPortalPermissions {
   chatbotAndExecutiveChat?: boolean;
 }
 
-export type CustomerExecutiveChatTopic = 'refund' | 'replacement' | 'product_inquiry' | 'general';
+export type CustomerExecutiveChatTopic =
+  | 'refund'
+  | 'replacement'
+  | 'product_inquiry'
+  | 'abandoned_cart'
+  | 'general';
 
 export interface CustomerExecutiveChatMessage {
   id: string;
@@ -51,11 +71,21 @@ export interface CustomerExecutiveChatMessage {
   timestamp: string;
 }
 
+export interface AbandonedCartSnapshotItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+  unitPrice: number;
+}
+
 export interface CustomerExecutiveChatSession {
   id: string;
   customerId?: string;
   customerName: string;
   customerPhone: string;
+  customerWhatsappNumber?: string;
+  isMobileOnWhatsapp?: boolean;
   customerEmail?: string;
   topic: CustomerExecutiveChatTopic;
   status: 'waiting_for_executive' | 'executive_connected' | 'resolved';
@@ -64,7 +94,43 @@ export interface CustomerExecutiveChatSession {
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;
+  abandonedCartItems?: AbandonedCartSnapshotItem[];
+  abandonedCartTotal?: number;
+  cartAbandonedAt?: string;
+  botNudgeSentAt?: string;
+  escalatedReason?: 'cart_no_response_5m' | 'manual_customer' | 'keyword_match';
+  premadeWhatsappMessage?: string;
+  whatsappFollowupSentAt?: string;
   messages: CustomerExecutiveChatMessage[];
+}
+
+export type StoreNotificationType =
+  | 'new_product'
+  | 'price_drop'
+  | 'sale_start'
+  | 'new_category'
+  | 'abandoned_cart';
+
+export interface StoreNotification {
+  id: string;
+  type: StoreNotificationType;
+  title: string;
+  message: string;
+  createdAt: string;
+  isRead: boolean;
+  productId?: string;
+  categoryId?: string;
+  oldPrice?: number;
+  newPrice?: number;
+  actionLabel?: string;
+}
+
+export interface AbandonedCartTrackerState {
+  cartUpdatedAt: string | null;
+  botReminderSentAt: string | null;
+  customerRespondedAfterBot: boolean;
+  escalatedToExecutiveAt: string | null;
+  escalatedSessionId: string | null;
 }
 
 export type CustomerSegment = 'A' | 'B' | 'C' | 'D';
@@ -152,14 +218,24 @@ export interface UserProfile {
   id: string;
   name: string;
   phone: string;
+  isMobileOnWhatsapp?: boolean;
+  whatsappNumber?: string;
   email: string;
   role: Role;
   storeId?: string;
+  posCounterCode?: string;
   referralCode: string;
   savedAddresses: Address[];
   rewardBalance: number;
   jeCashBalance?: number; // JE Cash store balance
   customerSegment?: CustomerSegment;
+  additionalRoles?: string[];
+  department?: import('./rbac').RbacDepartment | string;
+  allowedDepartments?: import('./rbac').RbacDepartment[];
+  allowedOutletIds?: string[];
+  allowedWarehouseIds?: string[];
+  temporaryGrants?: import('./rbac').RbacTemporaryGrant[];
+  linkedRiderId?: string;
 }
 
 export interface JeCashTransaction {
@@ -206,10 +282,13 @@ export interface UserAccount {
   name: string;
   email: string;
   phone: string;
+  isMobileOnWhatsapp?: boolean;
+  whatsappNumber?: string;
   password?: string;
   role: Role;
   outletId?: string;
   outletName?: string;
+  posCounterCode?: string;
   referralCode?: string;
   rewardBalance?: number;
   createdAt: string;
@@ -228,8 +307,24 @@ export interface UserAccount {
   b2bDealerName?: string;
   marketingPermissions?: MarketingPortalPermissions;
   staffDesignation?: 'growth_operator' | 'customer_executive' | 'campaign_manager';
+  serviceProviderId?: string;
+  serviceProviderName?: string;
+  specialization?: string;
   state?: string;
   district?: string;
+  /** Mandatory Super Admin approval gate for all staff & manager accounts */
+  adminApprovalStatus?: 'approved' | 'pending_admin_approval' | 'rejected';
+  approvedByAdminName?: string;
+  approvedByAdminAt?: string;
+  rejectedByAdminReason?: string;
+  requestedByName?: string;
+  department?: 'dispatch' | 'finance' | 'store' | 'catalogue' | 'marketing' | 'warehouse' | 'service' | 'hr' | 'executive' | 'vendor' | 'delivery';
+  additionalRoles?: string[];
+  allowedDepartments?: import('./rbac').RbacDepartment[];
+  allowedOutletIds?: string[];
+  allowedWarehouseIds?: string[];
+  temporaryGrants?: import('./rbac').RbacTemporaryGrant[];
+  linkedRiderId?: string;
 }
 
 export interface DeliveryPincodeZone {
@@ -280,6 +375,7 @@ export type ProductCategory =
   | 'mens_apparel'
   | 'womens_apparel'
   | 'kids_apparel'
+  | 'printers_office'
   | 'other'
   | (string & {});
 
@@ -370,12 +466,23 @@ export interface Product {
   manufacturerName?: string;
   packerName?: string;
   warrantyInfo?: string;
+  isWarrantyApplicable?: boolean;
+  warrantyTimeFrame?: string;
+  warrantyProvidedBy?: 'brand' | 'seller' | 'store' | 'third_party';
+  warrantyProviderName?: string;
+  warrantyClaimType?: 'home_service' | 'visit_service_center';
+  serviceCenterAddress?: string;
+  serviceCenterContact?: string;
+  isReturnable?: boolean;
+  openBoxDeliveryEnabled?: boolean;
   categoryFormatId?: string;
   categoryFormatValues?: Record<string, string>;
   categoryId: ProductCategory;
   subCategoryId?: string;
   subCategoryName?: string;
   images: string[];
+  mainVideoUrl?: string; // Autoplay looping front/main video (Catalogue Manager upload for JE Verified products)
+  useVideoAsBanner?: boolean; // Feature product's main video as a clickable homepage banner
   description: string;
   shortDescription?: string;
   specifications: Record<string, string>;
@@ -450,7 +557,15 @@ export interface Product {
     submittedAt: string;
     actionType?: 'created' | 'edited';
   };
+  isFbaFulfilled?: boolean;
   sellerListings?: SellerListing[];
+  // Catalogue Manager SKU Bundle / Qty Pack & Store-Specific Relisting fields
+  isBundle?: boolean;
+  bundleType?: 'qty_pack' | 'multi_product';
+  bundleItems?: import('./smartBundle').ProductBundleComponent[];
+  targetOutletId?: string;
+  targetOutletName?: string;
+  relistedFromSku?: string;
 }
 
 export interface SellerListing {
@@ -613,6 +728,28 @@ export interface OrderItem {
   sgstAmount?: number;
   igstAmount?: number;
   total: number;
+  isPromoOrSalePrice?: boolean;
+  fulfilledByOutletId?: string;
+  fulfilledByOutletName?: string;
+  isFbaFulfilled?: boolean;
+  imeiNumber?: string;
+  serialNumber?: string;
+}
+
+export interface ItemPickupAssignment {
+  productId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+  outletId: string;
+  outletName: string;
+  outletAddress: string;
+  outletCity: string;
+  outletPincode: string;
+  outletPhone: string;
+  operatingHours?: string;
+  outletHours?: string;
+  ownershipModel?: string;
 }
 
 export interface OrderStatusHistoryItem {
@@ -724,6 +861,16 @@ export interface Order {
     verifiedAt?: string;
     verificationNote?: string;
     rejectionReason?: string;
+    upiIntentId?: string;
+    upiIntentToken?: string;
+    upiTxnRef?: string;
+    merchantVpa?: string;
+    merchantName?: string;
+    expectedAmount?: number;
+    bankVerifiedAmount?: number;
+    upiAppSelected?: string;
+    upiIntentExpiresAt?: string;
+    upiUri?: string;
   };
   orderStatus: OrderStatus;
   statusHistory: OrderStatusHistoryItem[];
@@ -760,6 +907,7 @@ export interface Order {
   pickupStoreCompleteAddress?: string;
   pickupStoreContactPerson?: string;
   pickupStoreContactPhone?: string;
+  itemPickupLocations?: ItemPickupAssignment[];
 
   // 8-Digit Verification Codes for Counter Pickup
   customerPickupCode8Digit?: string; // 8-digit code shown in Customer My Orders page for store counter pickup
@@ -774,6 +922,7 @@ export interface Order {
   riderCodCollectedAmount?: number;
   riderCodCollectedMethod?: 'cash' | 'doorstep_upi_qr';
   riderCodCollectedAt?: string;
+  riderCodPaymentPodImageUrl?: string;
   riderPodImageUrl?: string;
   riderPodReceiverName?: string;
   riderPodNote?: string;
@@ -795,6 +944,7 @@ export interface Order {
     note?: string;
     collectedAmount?: number;
     paymentMethodCollected?: 'cash' | 'doorstep_upi_qr';
+    paymentPodImageUrl?: string;
     receiverName?: string;
     timestamp?: string;
     podImageUrl?: string;
@@ -950,6 +1100,13 @@ export interface RiderRemittanceSubmission {
   approvedBy?: string;
   approvalNotes?: string;
   receiptNumber?: string;
+  /** UPI UTR / Dynamic QR Transaction Ref for full exact COD settlements */
+  upiUtrRef?: string;
+  /** Live popup acknowledgment flag for Finance Dashboard alert modal */
+  financePopupAcknowledged?: boolean;
+  financeNotifiedAt?: string;
+  codBalanceBefore?: number;
+  codBalanceAfter?: number;
 }
 
 export interface CarrierCodSettlement {
@@ -1233,6 +1390,7 @@ export interface PromotionalPage {
 
   // Visuals & Banner
   bannerImageUrl: string;
+  bannerVideoUrl?: string; // Optional autoplay looping control-free video banner
   bannerHeadline: string;
   bannerSubtext: string;
   bannerTheme?: string; // gradient or hex

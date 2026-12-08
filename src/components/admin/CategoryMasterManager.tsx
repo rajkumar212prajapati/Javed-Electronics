@@ -36,7 +36,11 @@ import {
   LayoutGrid,
   Maximize2,
   Link2,
+  Download,
+  FileSpreadsheet,
 } from 'lucide-react';
+import { CatalogueXlsxModal } from './CatalogueXlsxModal';
+import { downloadCategoriesXlsx } from '../../utils/catalogueXlsx';
 
 const ICON_OPTIONS = [
   { name: 'Smartphone', label: 'Mobile', icon: Smartphone },
@@ -78,10 +82,17 @@ export const CategoryMasterManager: React.FC = () => {
     deleteSubCategory,
     setFullScreenCategory,
     setSelectedCategory,
+    currentRole,
   } = useStore();
+
+  const canDeleteCategory = ['super_admin', 'category_manager', 'catalogue_manager'].includes(
+    currentRole
+  );
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
+  const [showXlsxModal, setShowXlsxModal] = useState(false);
 
   // Add / Edit Category Modal State
   const [showCatModal, setShowCatModal] = useState(false);
@@ -255,6 +266,7 @@ export const CategoryMasterManager: React.FC = () => {
 
   const handleDeleteCategory = (cat: CategoryItem) => {
     const res = deleteCategory(cat.id);
+    setConfirmDeleteCatId(null);
     showToast(res.message);
   };
 
@@ -356,6 +368,28 @@ export const CategoryMasterManager: React.FC = () => {
             placeholder="Search category or subcategory..."
             className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 min-w-[210px]"
           />
+          {canDeleteCategory && (
+            <>
+              <button
+                type="button"
+                onClick={() => downloadCategoriesXlsx(categories, products)}
+                className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                title="Download all categories & subcategories as an Excel (.xlsx) file"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download XLSX</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowXlsxModal(true)}
+                className="px-3.5 py-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                title="Upload categories or products from Excel (.xlsx) or download formatted templates"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-teal-700" />
+                <span>Upload / Bulk XLSX</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={openCreateCategoryModal}
@@ -536,14 +570,36 @@ export const CategoryMasterManager: React.FC = () => {
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCategory(cat)}
-                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 hover:border-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
+                {canDeleteCategory && (
+                  confirmDeleteCatId === cat.id ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCategory(cat)}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCatId(null)}
+                        className="px-2 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteCatId(cat.id)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 hover:border-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                      title="Delete category (Admin & Catalogue Manager)"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )
+                )}
               </div>
             </div>
           );
@@ -1153,6 +1209,13 @@ export const CategoryMasterManager: React.FC = () => {
           </div>
         </div>
       )}
+
+      <CatalogueXlsxModal
+        isOpen={showXlsxModal}
+        initialTab="categories"
+        onClose={() => setShowXlsxModal(false)}
+        onSuccessToast={(msg) => showToast(msg)}
+      />
     </div>
   );
 };

@@ -2,6 +2,7 @@ import React from 'react';
 import { useStore } from '../../context/StoreContext';
 import { formatINR, numberToIndianWords } from '../../utils/currency';
 import { Printer, X, Building2, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { loadGstCreditNotes, resolveSupplierStateFromSettings } from '../../utils/statutoryCompliance';
 
 export const PrintableInvoice: React.FC = () => {
   const {
@@ -28,12 +29,19 @@ export const PrintableInvoice: React.FC = () => {
   });
 
   const isB2B = !!order.isB2BOrder || !!order.customer.gstin;
-  const isInterState = order.placeOfSupply ? !order.placeOfSupply.includes('09') && !order.placeOfSupply.toLowerCase().includes('uttar pradesh') : false;
-
-  const supplierGstin = settings.gstin || '09AAAFJ1234F1Z8';
-  const supplierPan = settings.gstPanNumber || (supplierGstin.length >= 12 ? supplierGstin.slice(2, 12) : 'AAAFJ1234F');
+  const supplierState = resolveSupplierStateFromSettings(settings);
+  const supplierGstin = supplierState.gstin;
+  const supplierPan = supplierState.pan;
   const supplierLegalName = settings.gstLegalBusinessName || 'JAVED ELECTRONICS PRIVATE LIMITED';
-  const supplierTradeName = settings.gstTradeName || settings.storeName || 'Javed Electronics Lucknow Hub';
+  const supplierTradeName = settings.gstTradeName || settings.storeName || 'Javed Electronics';
+
+  const resolvedPos = order.placeOfSupply || supplierState.formattedState;
+  const isInterState = order.placeOfSupply
+    ? !order.placeOfSupply.startsWith(supplierState.stateCode) &&
+      !order.placeOfSupply.toLowerCase().includes(supplierState.stateName.toLowerCase())
+    : false;
+
+  const linkedCreditNotes = loadGstCreditNotes().filter((cn) => cn.orderId === order.id);
 
   const taxableAmount = order.taxableAmount || (order.finalTotal - order.taxAmount);
   const cgstAmount = order.cgstAmount ?? (isInterState ? 0 : Math.round((order.taxAmount / 2) * 100) / 100);
@@ -100,7 +108,7 @@ export const PrintableInvoice: React.FC = () => {
                   <strong>PAN:</strong> {supplierPan}
                 </span>
                 <span>
-                  <strong>State:</strong> 09 - Uttar Pradesh
+                  <strong>State:</strong> {supplierState.formattedState}
                 </span>
               </div>
             </div>
@@ -170,7 +178,7 @@ export const PrintableInvoice: React.FC = () => {
                   </div>
                   <div className="text-slate-700">
                     <strong>Place of Supply (POS): </strong>
-                    <span>{order.placeOfSupply || '09 - Uttar Pradesh'}</span>
+                    <span>{resolvedPos}</span>
                   </div>
                 </div>
               )}
@@ -189,7 +197,7 @@ export const PrintableInvoice: React.FC = () => {
               </p>
               <div className="mt-2 text-[11px] text-slate-500 space-y-0.5">
                 <div>
-                  State: <strong>{order.customer.state || 'Uttar Pradesh'}</strong>
+                  State: <strong>{order.customer.state || supplierState.stateName}</strong>
                 </div>
                 <div>
                   Dispatch Mode: <strong>{order.deliveryType === 'store_pickup' ? 'Store Counter Pickup' : 'Express Doorstep Courier'}</strong>
@@ -243,9 +251,14 @@ export const PrintableInvoice: React.FC = () => {
                         {item.variant && (
                           <span className="text-[10px] text-slate-500 block">Variant: {item.variant}</span>
                         )}
-                        <span className="text-[10px] text-slate-400 font-mono">
+                        <span className="text-[10px] text-slate-400 font-mono block">
                           SKU: {item.sku} | Brand: {item.brand}
                         </span>
+                        {(item.imeiNumber || item.serialNumber) && (
+                          <span className="text-[10px] text-indigo-800 bg-indigo-50 px-1.5 py-0.5 rounded font-mono font-semibold inline-block mt-0.5 border border-indigo-200">
+                            {item.imeiNumber ? `IMEI: ${item.imeiNumber}` : `S/N: ${item.serialNumber}`}
+                          </span>
+                        )}
                         {hasCancelled && (
                           <span className="text-[9px] text-rose-700 bg-rose-50 px-1.5 py-0.2 rounded font-semibold inline-block mt-0.5 border border-rose-200">
                             {isZero ? 'Item Cancelled' : 'Partially Adjusted'}: {item.cancelledQuantity} unit(s) ({item.cancellationReason ? item.cancellationReason.replace('_', ' ') : 'Store Shortage/Damage'})
@@ -286,7 +299,9 @@ export const PrintableInvoice: React.FC = () => {
                     <td className="py-2 px-2 text-slate-500 font-mono">{order.items.length + 1}</td>
                     <td className="py-2 px-2">
                       <span className="font-bold text-slate-800">Express Courier & Logistics Transportation</span>
-                      <span className="text-[10px] text-slate-500 block">Doorstep dispatch within Lucknow zone</span>
+                      <span className="text-[10px] text-slate-500 block">
+                        Doorstep dispatch — {settings.city || supplierState.stateName} zone
+                      </span>
                     </td>
                     <td className="py-2 px-2 font-mono text-[11px] font-bold text-slate-700">9968</td>
                     <td className="py-2 px-2 text-center font-mono">1</td>
@@ -470,8 +485,15 @@ export const PrintableInvoice: React.FC = () => {
 
               {order.refundedAmount && order.refundedAmount > 0 && (
                 <div className="flex justify-between text-rose-700 font-semibold text-xs bg-rose-50/50 p-1 rounded">
-                  <span>Less: Store Shortage / Damage Adjustment:</span>
+                  <span>Less: Refund / Adjustment (CGST Sec 34):</span>
                   <span className="font-mono">-{formatINR(order.refundedAmount)}</span>
+                </div>
+              )}
+
+              {linkedCreditNotes.length > 0 && (
+                <div className="text-[10px] text-indigo-900 bg-indigo-50 border border-indigo-200 rounded p-1.5 text-left font-mono">
+                  <strong>Linked GST Credit Note (Sec 34):</strong>{' '}
+                  {linkedCreditNotes.map((cn) => `${cn.creditNoteNumber} (${formatINR(cn.grossRefundAmount)})`).join(', ')}
                 </div>
               )}
 

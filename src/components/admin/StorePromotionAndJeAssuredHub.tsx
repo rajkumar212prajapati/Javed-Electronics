@@ -34,7 +34,9 @@ import {
   Maximize2,
   Minimize2,
   ArrowLeft,
+  Video,
 } from 'lucide-react';
+import { AutoplaySilentVideo, isVideoMediaUrl, readVideoFileAsMediaUrl } from '../common/AutoplaySilentVideo';
 
 export interface StorePromotionAndJeAssuredHubProps {
   initialSubView?: 'slots_participation' | 'my_banners' | 'admin_governance' | 'je_assured_sop';
@@ -95,6 +97,8 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
   } = useStore();
 
   const isSuperAdmin = currentRole === 'super_admin';
+  const isCatalogueManager = currentRole === 'category_manager' || currentRole === 'catalogue_manager';
+  const isCatalogueOrAdmin = isSuperAdmin || isCatalogueManager;
   const currentOutlet = outlets.find((o) => o.id === activeOutletId) || outlets[0];
 
   // Active navigation sub-view
@@ -108,13 +112,13 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
     setTimeout(() => setToast(null), 4000);
   };
 
-  // Filter scoped banners for current store
+  // Filter scoped banners for current store (Super Admin & Catalogue Manager see all)
   const scopedBanners = useMemo(() => {
-    if (isSuperAdmin) return storeSlotProductBanners;
+    if (isCatalogueOrAdmin) return storeSlotProductBanners;
     return storeSlotProductBanners.filter(
       (b) => !currentUser.storeId || b.storeId === currentUser.storeId || b.storeId === currentOutlet?.id
     );
-  }, [storeSlotProductBanners, isSuperAdmin, currentUser.storeId, currentOutlet?.id]);
+  }, [storeSlotProductBanners, isCatalogueOrAdmin, currentUser.storeId, currentOutlet?.id]);
 
   // ============================================================================
   // STORE: ONE-BY-ONE PARTICIPATION & BANNER UPLOAD MODAL (Add & Edit)
@@ -133,10 +137,12 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
   const [formProductId, setFormProductId] = useState<string>(preselectedProductId || products[0]?.id || '');
   const [formSalePrice, setFormSalePrice] = useState<number>(0);
   const [formBannerUrl, setFormBannerUrl] = useState<string>('');
+  const [formBannerVideoUrl, setFormBannerVideoUrl] = useState<string>('');
   const [formHeadline, setFormHeadline] = useState<string>('');
   const [formSubheadline, setFormSubheadline] = useState<string>('');
   const [formCtaText, setFormCtaText] = useState<string>('Shop Deal');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Selected product helper
   const selectedProduct = products.find((p) => p.id === formProductId);
@@ -152,6 +158,13 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
       if (!formBannerUrl) {
         setFormBannerUrl(selectedProduct.images[0] || PRESET_BANNER_TEMPLATES[0].url);
       }
+      if (
+        !formBannerVideoUrl &&
+        (selectedProduct.isJeAssured || selectedProduct.jeAssuredHealth?.isLiveWithBadge) &&
+        selectedProduct.mainVideoUrl
+      ) {
+        setFormBannerVideoUrl(selectedProduct.mainVideoUrl);
+      }
     }
   }, [selectedProduct, editingBannerId]);
 
@@ -164,6 +177,13 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
       setFormSalePrice(firstProd.dealPrice || Math.round(firstProd.regularPrice * 0.85));
       setFormHeadline(`Festive Spotlight — ${firstProd.name}`);
       setFormBannerUrl(firstProd.images[0] || PRESET_BANNER_TEMPLATES[0].url);
+      setFormBannerVideoUrl(
+        (firstProd.isJeAssured || firstProd.jeAssuredHealth?.isLiveWithBadge) && firstProd.mainVideoUrl
+          ? firstProd.mainVideoUrl
+          : ''
+      );
+    } else {
+      setFormBannerVideoUrl('');
     }
     setFormSubheadline('Fast Doorstep Dispatch in Lucknow with 1-Year Brand Warranty');
     setFormCtaText('Claim Deal');
@@ -176,6 +196,7 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
     setFormProductId(item.productId);
     setFormSalePrice(item.salePrice);
     setFormBannerUrl(item.bannerImageUrl);
+    setFormBannerVideoUrl(item.bannerVideoUrl || '');
     setFormHeadline(item.headline);
     setFormSubheadline(item.subheadline || '');
     setFormCtaText(item.ctaText || 'Shop Deal');
@@ -185,6 +206,7 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
   // Image File Upload Handler
   const handleBannerFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (file.size > 2 * 1024 * 1024) {
@@ -202,6 +224,25 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
     reader.readAsDataURL(file);
   };
 
+  // Banner Video File Upload Handler (Autoplay looping control-free banner)
+  const handleBannerVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const res = await readVideoFileAsMediaUrl(file);
+      setFormBannerVideoUrl(res.url);
+      showToast(
+        'success',
+        res.mode === 'data_url'
+          ? `Banner video "${res.fileName}" (${res.sizeMb} MB) uploaded!`
+          : `Banner video "${res.fileName}" (${res.sizeMb} MB) loaded for live playback!`
+      );
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Failed to upload banner video.');
+    }
+  };
+
   const handleSaveBanner = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProduct || !selectedSlot) {
@@ -209,8 +250,12 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
       return;
     }
 
-    if (!formBannerUrl.trim()) {
-      showToast('error', 'Please upload or provide a banner image URL.');
+    const resolvedBannerImage =
+      formBannerUrl.trim() || selectedProduct.images[0] || PRESET_BANNER_TEMPLATES[0].url;
+    const resolvedBannerVideo = formBannerVideoUrl.trim() || undefined;
+
+    if (!resolvedBannerImage && !resolvedBannerVideo) {
+      showToast('error', 'Please upload or provide a banner image or video URL.');
       return;
     }
 
@@ -232,7 +277,8 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
         mrp: selectedProduct.mrp,
         salePrice: Number(formSalePrice),
         discountPct: Math.max(1, discountPct),
-        bannerImageUrl: formBannerUrl.trim(),
+        bannerImageUrl: resolvedBannerImage,
+        bannerVideoUrl: resolvedBannerVideo,
         headline: formHeadline.trim() || selectedProduct.name,
         subheadline: formSubheadline.trim(),
         ctaText: formCtaText.trim() || 'Shop Deal',
@@ -254,7 +300,8 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
         mrp: selectedProduct.mrp,
         salePrice: Number(formSalePrice),
         discountPct: Math.max(1, discountPct),
-        bannerImageUrl: formBannerUrl.trim(),
+        bannerImageUrl: resolvedBannerImage,
+        bannerVideoUrl: resolvedBannerVideo,
         headline: formHeadline.trim() || selectedProduct.name,
         subheadline: formSubheadline.trim(),
         ctaText: formCtaText.trim() || 'Shop Deal',
@@ -652,13 +699,22 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
                     className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
                   >
                     <div>
-                      {/* Banner Image Preview Stage */}
+                      {/* Banner Image / Autoplay Video Preview Stage */}
                       <div className="relative aspect-[21/9] bg-slate-900 overflow-hidden group">
-                        <img
-                          src={item.bannerImageUrl}
-                          alt={item.headline}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
+                        {(item.bannerVideoUrl || isVideoMediaUrl(item.bannerImageUrl)) ? (
+                          <AutoplaySilentVideo
+                            src={item.bannerVideoUrl || item.bannerImageUrl}
+                            poster={item.productImage || (!isVideoMediaUrl(item.bannerImageUrl) ? item.bannerImageUrl : undefined)}
+                            alt={item.headline}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <img
+                            src={item.bannerImageUrl}
+                            alt={item.headline}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        )}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex flex-col justify-end p-3 text-white">
                           <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
                             {item.slotName}
@@ -1084,19 +1140,82 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
                   </div>
                 </div>
 
+                {/* Banner Video Upload (Autoplay Looping Control-Free Banner) */}
+                <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
+                      <Video className="w-4 h-4 text-indigo-600" />
+                      <span>Banner Video (Optional — Autoplay Loop, Zero Controls)</span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {selectedProduct?.mainVideoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setFormBannerVideoUrl(selectedProduct.mainVideoUrl || '')}
+                          className="text-emerald-700 font-bold hover:underline text-[11px] cursor-pointer"
+                        >
+                          Use Product Video
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => videoFileInputRef.current?.click()}
+                        className="text-indigo-700 font-bold hover:underline flex items-center gap-1 cursor-pointer text-xs"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Upload Video</span>
+                      </button>
+                      {formBannerVideoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setFormBannerVideoUrl('')}
+                          className="text-rose-600 font-bold hover:underline text-[11px] cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={videoFileInputRef}
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/*"
+                      onChange={handleBannerVideoUpload}
+                      className="hidden"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={formBannerVideoUrl}
+                    onChange={(e) => setFormBannerVideoUrl(e.target.value)}
+                    placeholder="Paste video URL (.mp4 / .webm) or click Upload Video above — clicking banner redirects to product page"
+                    className="w-full px-3 py-2 bg-white border border-indigo-200 rounded-xl font-mono text-[11px] focus:ring-2 focus:ring-indigo-600 transition-all"
+                  />
+                </div>
+
                 {/* Banner Live Preview */}
-                {formBannerUrl && (
+                {(formBannerUrl || formBannerVideoUrl) && (
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-bold text-slate-700">Live Banner Preview</span>
+                      <span className="font-bold text-slate-700">
+                        Live Banner Preview {formBannerVideoUrl ? '(Autoplay Looping Video)' : ''}
+                      </span>
                       <span className="text-slate-400 font-mono text-[10px]">21:9 Widescreen Aspect</span>
                     </div>
                     <div className="relative aspect-[21/9] rounded-2xl overflow-hidden border border-slate-300 bg-slate-950 shadow-md">
-                      <img
-                        src={formBannerUrl}
-                        alt="Banner Preview"
-                        className="w-full h-full object-cover"
-                      />
+                      {(formBannerVideoUrl.trim() || isVideoMediaUrl(formBannerUrl)) ? (
+                        <AutoplaySilentVideo
+                          src={formBannerVideoUrl.trim() || formBannerUrl.trim()}
+                          poster={(!isVideoMediaUrl(formBannerUrl) ? formBannerUrl : undefined) || selectedProduct?.images[0]}
+                          alt="Banner Video Preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <img
+                          src={formBannerUrl}
+                          alt="Banner Preview"
+                          className="w-full h-full object-cover"
+                        />
+                      )}
                       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent flex flex-col justify-end p-4 text-white">
                         <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
                           {selectedSlot?.slotName || 'Live Preview'}

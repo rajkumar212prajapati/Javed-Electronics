@@ -7,7 +7,26 @@ const env =
     ? process.env
     : ({} as Record<string, string>);
 
-export const DEFAULT_PUBLISHABLE_KEY = 'sb_publishable_CyGqMVMssXIeTzc12Fm58Q_UHVRSukq';
+export const DEFAULT_PUBLISHABLE_KEY = '';
+
+function isLikelyServiceRoleKey(key: string): boolean {
+  const trimmed = String(key || '').trim();
+  if (!trimmed) return false;
+  if (/service[_-]?role|sb_secret_/i.test(trimmed)) return true;
+  // Inspect JWT payload safely without trusting signature
+  const parts = trimmed.split('.');
+  if (parts.length === 3 && typeof atob === 'function') {
+    try {
+      const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (payload && String(payload.role || '').toLowerCase() === 'service_role') {
+        return true;
+      }
+    } catch {
+      // Non-JWT publishable key format
+    }
+  }
+  return false;
+}
 
 export interface SupabaseConfig {
   url: string;
@@ -26,7 +45,8 @@ export function getStoredSupabaseConfig(): SupabaseConfig {
   }
 
   const url = storedUrl || env.VITE_SUPABASE_URL || '';
-  const anonKey = storedKey || env.VITE_SUPABASE_ANON_KEY || DEFAULT_PUBLISHABLE_KEY;
+  const rawKey = storedKey || env.VITE_SUPABASE_ANON_KEY || DEFAULT_PUBLISHABLE_KEY;
+  const anonKey = isLikelyServiceRoleKey(rawKey) ? '' : rawKey;
 
   return { url, anonKey };
 }
@@ -79,9 +99,22 @@ export const supabase = getSupabaseClient();
  */
 export function saveSupabaseCredentials(url: string, anonKey: string): { success: boolean; message: string } {
   try {
+    const cleanUrl = url.trim();
+    const cleanKey = anonKey.trim();
+
+    if (cleanUrl && !cleanUrl.startsWith('https://')) {
+      return { success: false, message: 'Supabase Project URL must start with https://.' };
+    }
+    if (isLikelyServiceRoleKey(cleanKey)) {
+      return {
+        success: false,
+        message: 'Security block: Service-role or secret keys must never be saved in the browser. Use the public anon/publishable key only.',
+      };
+    }
+
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('je_supabase_url', url.trim());
-      localStorage.setItem('je_supabase_anon_key', anonKey.trim());
+      localStorage.setItem('je_supabase_url', cleanUrl);
+      localStorage.setItem('je_supabase_anon_key', cleanKey);
     }
 
     // Reset client to reinitialize
@@ -106,8 +139,22 @@ export async function testSupabaseConnection(
   let clientToTest: SupabaseClient | null = null;
 
   if (customUrl && customKey) {
+    const cleanCustomUrl = customUrl.trim();
+    const cleanCustomKey = customKey.trim();
+
+    if (!cleanCustomUrl.startsWith('https://')) {
+      return { ok: false, message: 'Supabase Project URL must start with https://.' };
+    }
+    if (isLikelyServiceRoleKey(cleanCustomKey)) {
+      return {
+        ok: false,
+        message:
+          'Security block: Service-role or secret keys must never be used in the browser. Use the public anon/publishable key only.',
+      };
+    }
+
     try {
-      clientToTest = createClient(customUrl.trim(), customKey.trim());
+      clientToTest = createClient(cleanCustomUrl, cleanCustomKey);
     } catch (err: any) {
       return { ok: false, message: `Invalid client parameters: ${err.message}` };
     }

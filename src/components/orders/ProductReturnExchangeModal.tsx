@@ -19,7 +19,20 @@ import {
   Video,
   Trash2,
   Check,
+  Lock,
+  Ban,
+  ShieldCheck,
+  MapPin,
+  Phone,
+  Home,
+  Building2,
 } from 'lucide-react';
+import {
+  getOrderItemReturnBlockInfo,
+  resolveProductWarrantyPolicy,
+  formatWarrantyProvidedByLabel,
+  formatWarrantyClaimTypeLabel,
+} from '../../utils/warrantyPolicy';
 
 interface ProductReturnExchangeModalProps {
   order: Order;
@@ -56,6 +69,14 @@ export const ProductReturnExchangeModal: React.FC<ProductReturnExchangeModalProp
   const policy = useMemo(() => {
     return getCategoryReturnPolicy(product.categoryId);
   }, [getCategoryReturnPolicy, product.categoryId]);
+
+  const returnBlockInfo = useMemo(() => {
+    return getOrderItemReturnBlockInfo(order, product);
+  }, [order, product]);
+
+  const resolvedWarranty = useMemo(() => {
+    return resolveProductWarrantyPolicy(product);
+  }, [product]);
 
   const deliveryTime = order.deliveryProof?.timestamp || order.createdAt;
   const delivMs = new Date(deliveryTime).getTime();
@@ -158,6 +179,11 @@ export const ProductReturnExchangeModal: React.FC<ProductReturnExchangeModalProp
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (returnBlockInfo.blocked) {
+      setErrorMsg(returnBlockInfo.message);
+      return;
+    }
 
     if (!isWithinWindow && policy.windowDays > 0) {
       setErrorMsg('The return/replacement window for this product has closed.');
@@ -299,6 +325,100 @@ export const ProductReturnExchangeModal: React.FC<ProductReturnExchangeModalProp
             </div>
           </div>
 
+          {/* Hard Guard Banner if Open-Box Delivery Auto-Closed or Non-Returnable */}
+          {returnBlockInfo.blocked ? (
+            <div className="bg-white rounded-2xl border-2 border-amber-300 p-5 space-y-4 shadow-xs">
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-amber-100 text-amber-800 shrink-0">
+                  {returnBlockInfo.isOpenBoxAutoClosed ? (
+                    <Lock className="w-5 h-5" />
+                  ) : (
+                    <Ban className="w-5 h-5 text-rose-700" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">{returnBlockInfo.headline}</h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    {returnBlockInfo.message}
+                  </p>
+                </div>
+              </div>
+
+              {resolvedWarranty.isWarrantyApplicable && (
+                <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+                  <div className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                    <span>
+                      {returnBlockInfo.isOpenBoxAutoClosed
+                        ? 'Brand-Only Warranty Support Details'
+                        : 'Warranty Support Details'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="bg-white rounded-lg p-2.5 border border-emerald-200/80">
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                        Warranty Time Frame &amp; Provider
+                      </span>
+                      <span className="font-extrabold text-slate-900">
+                        {resolvedWarranty.warrantyTimeFrame} •{' '}
+                        {formatWarrantyProvidedByLabel(
+                          returnBlockInfo.isOpenBoxAutoClosed
+                            ? 'brand'
+                            : resolvedWarranty.warrantyProvidedBy,
+                          resolvedWarranty.warrantyProviderName,
+                          product.brand
+                        )}
+                      </span>
+                    </div>
+                    <div className="bg-white rounded-lg p-2.5 border border-emerald-200/80">
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                        Warranty Claim Type
+                      </span>
+                      <span className="font-extrabold text-indigo-700 flex items-center gap-1">
+                        {resolvedWarranty.warrantyClaimType === 'home_service' ? (
+                          <Home className="w-3.5 h-3.5" />
+                        ) : (
+                          <Building2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>{formatWarrantyClaimTypeLabel(resolvedWarranty.warrantyClaimType)}</span>
+                      </span>
+                    </div>
+                    {resolvedWarranty.serviceCenterContact && (
+                      <div className="bg-white rounded-lg p-2.5 border border-emerald-200/80">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                          Service Center Contact
+                        </span>
+                        <span className="font-bold text-slate-900 flex items-center gap-1">
+                          <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>{resolvedWarranty.serviceCenterContact}</span>
+                        </span>
+                      </div>
+                    )}
+                    {resolvedWarranty.serviceCenterAddress && (
+                      <div className="bg-white rounded-lg p-2.5 border border-emerald-200/80">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                          Service Center Address
+                        </span>
+                        <span className="font-semibold text-slate-800 flex items-start gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                          <span>{resolvedWarranty.serviceCenterAddress}</span>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer"
+              >
+                Back to Order Details
+              </button>
+            </div>
+          ) : (
+          <>
           {/* Step 1: Request Type */}
           <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
             <label className="font-bold text-slate-900 block">1. Select Request Type</label>
@@ -703,6 +823,8 @@ export const ProductReturnExchangeModal: React.FC<ProductReturnExchangeModalProp
               <span>{isSubmitting ? 'Submitting...' : 'Submit Request'}</span>
             </button>
           </div>
+          </>
+          )}
         </form>
       </main>
     </div>

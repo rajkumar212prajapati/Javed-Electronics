@@ -94,6 +94,7 @@ export const MahaSaleCampaignManager: React.FC = () => {
   const [slotMinDiscountPct, setSlotMinDiscountPct] = useState<number>(10);
   const [slotDiscountTypeAllowed, setSlotDiscountTypeAllowed] = useState<'both' | 'percentage' | 'fixed_value'>('both');
   const [slotStatus, setSlotStatus] = useState<'active' | 'upcoming' | 'completed'>('active');
+  const [pendingEndDealId, setPendingEndDealId] = useState<string | null>(null);
 
   const handleOpenCreateSlot = () => {
     setEditingSlotId(null);
@@ -832,18 +833,36 @@ export const MahaSaleCampaignManager: React.FC = () => {
 
                           <td className="py-3 px-4 text-right">
                             {isLive && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (window.confirm(`End Maha Sale deal for "${item.productName}" early?`)) {
-                                    endMahaSaleEarly(item.id);
-                                    showNotification('success', `Deal ended early for ${item.productName}`);
-                                  }
-                                }}
-                                className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              >
-                                End Early
-                              </button>
+                              pendingEndDealId === item.id ? (
+                                <div className="inline-flex items-center gap-1 justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      endMahaSaleEarly(item.id);
+                                      setPendingEndDealId(null);
+                                      showNotification('success', `Deal ended early for ${item.productName}`);
+                                    }}
+                                    className="px-2 py-1 text-[10px] font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-md cursor-pointer"
+                                  >
+                                    Confirm End
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingEndDealId(null)}
+                                    className="px-2 py-1 text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingEndDealId(item.id)}
+                                  className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                >
+                                  End Early
+                                </button>
+                              )
                             )}
                           </td>
                         </tr>

@@ -100,6 +100,6 @@ export const OPEN_BOX_TERMS = {
   ],
   disclaimers: [
     "Don't share the OTP if there's an issue with the item. Hand it back to the delivery partner for a refund.",
-    'Once OTP is shared, Return/Exchange will not be accepted for damage, incorrect items or missing parts.',
+    'Once Open-Box Delivery OTP is shared, Return & Replacement are automatically closed. Post-delivery warranty (if applicable) will be provided strictly by the Brand only.',
   ],
 };

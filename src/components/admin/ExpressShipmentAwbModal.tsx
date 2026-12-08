@@ -16,6 +16,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { cleanCustomerName } from '../../utils/cleaners';
+import { getSafeExternalUrl } from '../../utils/safeUrl';
 
 interface ExpressShipmentAwbModalProps {
   order: Order | null;
@@ -285,15 +286,17 @@ export const ExpressShipmentAwbModal: React.FC<ExpressShipmentAwbModalProps> = (
               </span>
               <div className="p-2.5 bg-white/90 border border-indigo-200 rounded-xl flex items-center justify-between gap-2">
                 <span className="font-mono text-[11px] text-slate-700 truncate">{trackingUrl}</span>
-                <a
-                  href={trackingUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 shrink-0"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Test Link</span>
-                </a>
+                {getSafeExternalUrl(trackingUrl) && (
+                  <a
+                    href={getSafeExternalUrl(trackingUrl)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 shrink-0"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Test Link</span>
+                  </a>
+                )}
               </div>
             </div>
           </div>

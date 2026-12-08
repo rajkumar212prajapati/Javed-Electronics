@@ -46,10 +46,18 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
     settings,
   } = useStore();
 
-  const [amount, setAmount] = useState<number>(rider.codCashInHand || 0);
-  const [submissionMethod, setSubmissionMethod] = useState<'cash_deposit' | 'upi_qr'>('cash_deposit');
+  const codInHand = Math.max(0, Math.round(rider.codCashInHand || 0));
+  const maxCashDeposit = Math.floor(codInHand / 100) * 100;
+  const looseChangeAmount = codInHand - maxCashDeposit;
+
+  const [submissionMethod, setSubmissionMethod] = useState<'cash_deposit' | 'upi_qr'>(
+    maxCashDeposit > 0 ? 'cash_deposit' : 'upi_qr'
+  );
+  const [amount, setAmount] = useState<number>(maxCashDeposit > 0 ? maxCashDeposit : codInHand);
   const [selectedOutletId, setSelectedOutletId] = useState<string>(rider.outletId || 'out_hazratganj');
   const [notes, setNotes] = useState<string>('');
+  const [upiUtrRef, setUpiUtrRef] = useState<string>('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [submittedRemittance, setSubmittedRemittance] = useState<RiderRemittanceSubmission | null>(null);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const [isCopiedCode, setIsCopiedCode] = useState(false);
@@ -82,7 +90,30 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (amount <= 0) return;
+    setFormError(null);
+
+    if (codInHand <= 0) {
+      setFormError('Rider has ₹0 COD cash in hand. Only collected COD amounts can be deposited.');
+      return;
+    }
+    if (amount <= 0 || amount > codInHand) {
+      setFormError(`Deposit amount must be between ₹1 and collected COD (${formatINR(codInHand)}).`);
+      return;
+    }
+    if (submissionMethod === 'cash_deposit') {
+      if (maxCashDeposit <= 0) {
+        setFormError(
+          `Remaining COD balance (${formatINR(codInHand)}) is under ₹100. Switch to Dynamic QR Code to deposit the exact amount.`
+        );
+        return;
+      }
+      if (amount % 100 !== 0 || amount > maxCashDeposit) {
+        setFormError(
+          `Cash Deposit must be in ₹100 note multiples up to ${formatINR(maxCashDeposit)}. Use Dynamic QR Code for exact amounts.`
+        );
+        return;
+      }
+    }
 
     const res = submitRiderCashRemittance({
       riderId: rider.id,
@@ -91,11 +122,14 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
       outletId: selectedOutletId,
       orderIds: riderCodOrders.map((o) => o.id),
       qrDataUrl: qrCodeDataUrl,
+      upiUtrRef: submissionMethod === 'upi_qr' ? upiUtrRef.trim() || undefined : undefined,
       notes,
     });
 
     if (res.success && res.remittance) {
       setSubmittedRemittance(res.remittance);
+    } else {
+      setFormError(res.message);
     }
   };
 
@@ -309,15 +343,26 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
               </div>
             </div>
 
+            {formError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{formError}</span>
+              </div>
+            )}
+
             {/* Submission Method Selection */}
             <div>
               <label className="font-bold text-slate-800 block mb-1.5">
-                Select Submission System *
+                Select COD Deposit Method *
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setSubmissionMethod('cash_deposit')}
+                  onClick={() => {
+                    setSubmissionMethod('cash_deposit');
+                    setFormError(null);
+                    setAmount(maxCashDeposit);
+                  }}
                   className={`p-3 rounded-xl border text-left cursor-pointer transition-all flex items-start gap-2.5 ${
                     submissionMethod === 'cash_deposit'
                       ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
@@ -326,16 +371,21 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
                 >
                   <Banknote className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
-                    <div className="font-bold text-slate-900 text-xs">Cash Deposit System</div>
+                    <div className="font-bold text-slate-900 text-xs">Cash Deposit (₹100 Notes)</div>
                     <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
-                      Rider hands physical cash notes to store cashier at counter.
+                      Max cash: <strong>{formatINR(maxCashDeposit)}</strong>
+                      {looseChangeAmount > 0 ? ` (₹${looseChangeAmount} loose balance via QR)` : ''}
                     </div>
                   </div>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setSubmissionMethod('upi_qr')}
+                  onClick={() => {
+                    setSubmissionMethod('upi_qr');
+                    setFormError(null);
+                    setAmount(codInHand);
+                  }}
                   className={`p-3 rounded-xl border text-left cursor-pointer transition-all flex items-start gap-2.5 ${
                     submissionMethod === 'upi_qr'
                       ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600'
@@ -344,9 +394,9 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
                 >
                   <QrCode className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                   <div>
-                    <div className="font-bold text-slate-900 text-xs">UPI / Dynamic QR Code</div>
+                    <div className="font-bold text-slate-900 text-xs">Dynamic QR (All Exact COD)</div>
                     <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
-                      Rider creates QR code; store scans &amp; approves collection digitally.
+                      Pay full <strong>{formatINR(codInHand)}</strong> to exact rupee + triggers live Finance Dashboard popup.
                     </div>
                   </div>
                 </button>
@@ -361,27 +411,69 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
                 </label>
                 <button
                   type="button"
-                  onClick={() => setAmount(rider.codCashInHand)}
+                  onClick={() => {
+                    setFormError(null);
+                    setAmount(submissionMethod === 'cash_deposit' ? maxCashDeposit : codInHand);
+                  }}
                   className="text-[11px] text-blue-600 hover:underline font-bold cursor-pointer"
                 >
-                  Full Amount ({formatINR(rider.codCashInHand)})
+                  {submissionMethod === 'cash_deposit'
+                    ? `Max Cash Notes (${formatINR(maxCashDeposit)})`
+                    : `Full Exact COD (${formatINR(codInHand)})`}
                 </button>
               </div>
               <input
                 type="number"
-                min={1}
+                min={submissionMethod === 'cash_deposit' ? 100 : 1}
+                max={submissionMethod === 'cash_deposit' ? maxCashDeposit : codInHand}
+                step={submissionMethod === 'cash_deposit' ? 100 : 1}
                 value={amount}
-                onChange={(e) => setAmount(Number(e.target.value))}
+                onChange={(e) => {
+                  setFormError(null);
+                  setAmount(Number(e.target.value));
+                }}
                 className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono font-bold text-base focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 required
               />
               <p className="text-[10px] text-slate-500 mt-1">
-                Remaining rider cash balance after handover:{' '}
+                Remaining rider COD balance after deposit:{' '}
                 <strong className="font-mono text-slate-800">
-                  {formatINR(Math.max(0, rider.codCashInHand - amount))}
+                  {formatINR(Math.max(0, codInHand - amount))}
                 </strong>
+                {submissionMethod === 'cash_deposit' && looseChangeAmount > 0 && (
+                  <span className="ml-1 text-indigo-700 font-semibold">
+                    (Loose ₹{looseChangeAmount} can be settled anytime via Dynamic QR)
+                  </span>
+                )}
               </p>
             </div>
+
+            {submissionMethod === 'upi_qr' && amount > 0 && (
+              <div className="p-3 bg-indigo-50/70 border border-indigo-200 rounded-xl flex flex-col sm:flex-row items-center gap-3">
+                {qrCodeDataUrl && (
+                  <img
+                    src={qrCodeDataUrl}
+                    alt="Dynamic COD UPI QR"
+                    className="w-28 h-28 bg-white p-1.5 rounded-lg border border-indigo-200 shrink-0"
+                  />
+                )}
+                <div className="space-y-1.5 flex-1 w-full">
+                  <div className="font-bold text-indigo-950 text-xs">
+                    Dynamic UPI QR for Exact {formatINR(amount)}
+                  </div>
+                  <p className="text-[10px] text-indigo-800">
+                    Submitting this Dynamic QR payment immediately sends a live verification popup to the Finance Dashboard.
+                  </p>
+                  <input
+                    type="text"
+                    value={upiUtrRef}
+                    onChange={(e) => setUpiUtrRef(e.target.value)}
+                    placeholder="Optional UPI UTR / Transaction Ref (e.g. 429812349012)"
+                    className="w-full px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg font-mono text-[11px] text-slate-900"
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Deposit Outlet Counter */}
             <div>

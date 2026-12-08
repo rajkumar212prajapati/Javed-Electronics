@@ -40,7 +40,7 @@ export const MobileBottomNav: React.FC = () => {
   return (
     <nav
       aria-label="Customer portal bottom navigation"
-      className="fixed bottom-0 inset-x-0 z-[100] bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 flex items-center justify-around shadow-[0_-4px_16px_rgba(0,0,0,0.08)] no-print"
+      className="fixed bottom-0 inset-x-0 z-[100] bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 flex md:hidden items-center justify-around shadow-[0_-4px_16px_rgba(0,0,0,0.08)] no-print"
     >
       <button
         type="button"

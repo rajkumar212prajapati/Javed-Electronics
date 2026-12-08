@@ -84,6 +84,9 @@ export const ReferralAndCouponManager: React.FC = () => {
   const [categoryRestrictionForm, setCategoryRestrictionForm] = useState<ProductCategory | 'all'>('all');
   const [applicableOutletsForm, setApplicableOutletsForm] = useState<string>('all');
   const [isActiveForm, setIsActiveForm] = useState(true);
+  const [pendingDeleteCouponId, setPendingDeleteCouponId] = useState<string | null>(null);
+  const [cancellingReferralId, setCancellingReferralId] = useState<string | null>(null);
+  const [cancelReferralReason, setCancelReferralReason] = useState<string>('');
 
   const handleOpenCreateCoupon = () => {
     setModalMode('create');
@@ -164,7 +167,7 @@ export const ReferralAndCouponManager: React.FC = () => {
   };
 
   const handleCopyCode = (code: string) => {
-    navigator.clipboard.writeText(code);
+    navigator.clipboard?.writeText(code).catch(() => {});
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2000);
   };
@@ -629,19 +632,37 @@ export const ReferralAndCouponManager: React.FC = () => {
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (window.confirm(`Are you sure you want to delete coupon ${coup.code}?`)) {
-                                    deleteCoupon(coup.id);
-                                    showFeedback('success', `Coupon ${coup.code} deleted.`);
-                                  }
-                                }}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
-                                title="Delete coupon"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {pendingDeleteCouponId === coup.id ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      deleteCoupon(coup.id);
+                                      setPendingDeleteCouponId(null);
+                                      showFeedback('success', `Coupon ${coup.code} deleted.`);
+                                    }}
+                                    className="px-2 py-1 text-[10px] font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-md cursor-pointer"
+                                  >
+                                    Delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingDeleteCouponId(null)}
+                                    className="px-2 py-1 text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteCouponId(coup.id)}
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                                  title="Delete coupon"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1025,19 +1046,55 @@ export const ReferralAndCouponManager: React.FC = () => {
                             >
                               Award Bonus
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const reason = window.prompt('Reason for cancelling this referral record:');
-                                if (reason !== null) {
-                                  const res = cancelReferralRecord(rec.id, reason);
-                                  if (res.success) showFeedback('success', res.message);
-                                }
-                              }}
-                              className="px-2 py-1 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-lg text-[10px] font-semibold cursor-pointer border border-slate-200"
-                            >
-                              Cancel
-                            </button>
+                            {cancellingReferralId === rec.id ? (
+                              <div className="flex flex-col items-end gap-1.5 min-w-[200px]">
+                                <input
+                                  type="text"
+                                  value={cancelReferralReason}
+                                  onChange={(e) => setCancelReferralReason(e.target.value)}
+                                  placeholder="Reason for cancellation..."
+                                  className="w-full px-2 py-1 text-[11px] bg-white border border-rose-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                                />
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCancellingReferralId(null);
+                                      setCancelReferralReason('');
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold cursor-pointer"
+                                  >
+                                    Back
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = cancelReferralRecord(
+                                        rec.id,
+                                        cancelReferralReason.trim() || 'Cancelled by Admin'
+                                      );
+                                      setCancellingReferralId(null);
+                                      setCancelReferralReason('');
+                                      if (res.success) showFeedback('success', res.message);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Confirm Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCancellingReferralId(rec.id);
+                                  setCancelReferralReason('');
+                                }}
+                                className="px-2 py-1 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-lg text-[10px] font-semibold cursor-pointer border border-slate-200"
+                              >
+                                Cancel
+                              </button>
+                            )}
                           </div>
                         ) : (
                           <span className="text-[10px] text-slate-400 font-mono italic">

@@ -56,6 +56,7 @@ export const AdminAuthenticatorQrModal: React.FC<AdminAuthenticatorQrModalProps>
   const [activeTab, setActiveTab] = useState<'qr_scan' | 'manual_entry' | 'recovery_codes'>('qr_scan');
   const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean>(account.twoFactorEnabled ?? true);
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [confirmResetKey, setConfirmResetKey] = useState(false);
 
   // Sync state when account prop changes
   useEffect(() => {
@@ -147,14 +148,15 @@ export const AdminAuthenticatorQrModal: React.FC<AdminAuthenticatorQrModalProps>
   };
 
   const handleRegenerateSecret = () => {
-    if (!window.confirm('Regenerating a new secret key will disconnect your existing Google Authenticator app until you scan the new QR code. Proceed?')) {
-      return;
-    }
+    setConfirmResetKey(false);
     setIsRegenerating(true);
     const newSec = generateRandomBase32Secret(32);
     setActiveSecret(newSec);
     setTestCodeInput('');
-    setTestResult(null);
+    setTestResult({
+      success: true,
+      message: 'New 2FA secret key generated. Please scan the updated QR code in Google Authenticator.',
+    });
 
     if (onUpdateAccount) {
       onUpdateAccount(account.id, {
@@ -234,7 +236,7 @@ export const AdminAuthenticatorQrModal: React.FC<AdminAuthenticatorQrModalProps>
               {twoFactorEnabled ? '2FA Enabled ✓' : 'Enable 2FA'}
             </button>
             <button
-              onClick={handleRegenerateSecret}
+              onClick={() => setConfirmResetKey(true)}
               disabled={isRegenerating}
               className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer"
               title="Generate a brand new QR code and secret key"
@@ -244,6 +246,30 @@ export const AdminAuthenticatorQrModal: React.FC<AdminAuthenticatorQrModalProps>
             </button>
           </div>
         </div>
+
+        {confirmResetKey && (
+          <div className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-amber-900 font-medium">
+              Regenerating a new secret key will disconnect existing Authenticator apps until you scan the new QR code.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleRegenerateSecret}
+                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+              >
+                Confirm Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResetKey(false)}
+                className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-[11px] font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Navigation Tabs */}
         <div className="flex border-b border-slate-200 bg-slate-100/60 px-5 pt-2">

@@ -60,6 +60,7 @@ const formatEightDigitCode = (code: string): string => {
 export const DeliveryStaffPortal: React.FC = () => {
   const {
     orders,
+    products,
     outlets,
     ridersList,
     riderRemittances,
@@ -78,14 +79,33 @@ export const DeliveryStaffPortal: React.FC = () => {
     createRiderPayout,
     dispatchOrderToRiderAtCounter,
     verifyRiderPacketLast4AndStartDelivery,
+    currentUser,
+    currentRbacSubject,
   } = useStore();
 
+  const canSwitchRiderProfile = currentUser.role === 'super_admin';
+
+  const ownMatchedRider = useMemo(() => {
+    const cleanEmail = (currentUser.email || '').trim().toLowerCase();
+    const cleanPhone = (currentUser.phone || '').replace(/\D/g, '').slice(-10);
+    return ridersList.find(
+      (r) =>
+        (currentRbacSubject.linkedRiderId && r.id === currentRbacSubject.linkedRiderId) ||
+        (cleanEmail && r.email?.toLowerCase() === cleanEmail) ||
+        (cleanPhone.length >= 7 && r.phone.replace(/\D/g, '').slice(-10) === cleanPhone)
+    );
+  }, [ridersList, currentUser, currentRbacSubject.linkedRiderId]);
+
   const [selectedRiderId, setSelectedRiderId] = useState<string>(
-    ridersList[0]?.id || 'rider-1'
+    ownMatchedRider?.id || ridersList[0]?.id || 'rider-1'
   );
 
   const activeRider = useMemo(() => {
-    return ridersList.find((r) => r.id === selectedRiderId) || ridersList[0] || {
+    // Non-Super-Admin riders are strictly isolated to their own rider profile & COD wallet
+    if (!canSwitchRiderProfile && ownMatchedRider) {
+      return ownMatchedRider;
+    }
+    return ridersList.find((r) => r.id === selectedRiderId) || ownMatchedRider || ridersList[0] || {
       id: 'rider-1',
       name: 'Ramesh Kumar',
       phone: '+91 94150 99881',
@@ -97,7 +117,7 @@ export const DeliveryStaffPortal: React.FC = () => {
       codCashInHand: 1599,
       isOnline: true,
     };
-  }, [ridersList, selectedRiderId]);
+  }, [ridersList, selectedRiderId, canSwitchRiderProfile, ownMatchedRider]);
 
   const [activeTab, setActiveTab] = useState<'pending' | 'earnings' | 'cash_deposit' | 'completed'>('pending');
   const [isFullScreenMinimized, setIsFullScreenMinimized] = useState<boolean>(false);
@@ -134,13 +154,21 @@ export const DeliveryStaffPortal: React.FC = () => {
   // Re-Delivery Alert Dismissed List
   const [dismissedRedeliveryOrderIds, setDismissedRedeliveryOrderIds] = useState<string[]>([]);
 
+  // COD Deposit Breakdown: Physical Cash Deposit strictly in ₹100 multiples; Dynamic QR allows exact full COD amount
+  const codInHand = Math.max(0, Math.round(activeRider.codCashInHand || 0));
+  const maxCashDeposit = Math.floor(codInHand / 100) * 100;
+  const looseChangeAmount = codInHand - maxCashDeposit;
+
   // Cash Deposit & 8-Digit Code Generator States
+  const [depositMethod, setDepositMethod] = useState<'cash_deposit' | 'upi_qr'>(
+    maxCashDeposit > 0 ? 'cash_deposit' : 'upi_qr'
+  );
   const [depositSelectionMode, setDepositSelectionMode] = useState<'full' | 'custom'>('full');
   const [depositAmount, setDepositAmount] = useState<string>(
-    activeRider.codCashInHand > 0 ? String(activeRider.codCashInHand) : '0'
+    maxCashDeposit > 0 ? String(maxCashDeposit) : String(codInHand)
   );
+  const [upiUtrRef, setUpiUtrRef] = useState<string>('');
   const [eightDigitCode, setEightDigitCode] = useState<string>(() => generateEightDigitCode());
-  const [depositMethod, setDepositMethod] = useState<'cash_deposit' | 'upi_qr'>('cash_deposit');
   const [targetOutletId, setTargetOutletId] = useState<string>(
     activeRider.outletId || outlets[0]?.id || 'out_hazratganj'
   );
@@ -150,15 +178,17 @@ export const DeliveryStaffPortal: React.FC = () => {
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastVariant, setToastVariant] = useState<'success' | 'error'>('success');
 
   useEffect(() => {
     if (depositSelectionMode === 'full') {
-      setDepositAmount(String(activeRider.codCashInHand || 0));
+      const targetDefault = depositMethod === 'cash_deposit' ? maxCashDeposit : codInHand;
+      setDepositAmount(String(targetDefault));
     }
     if (activeRider.outletId) {
       setTargetOutletId(activeRider.outletId);
     }
-  }, [activeRider.id, activeRider.codCashInHand, activeRider.outletId, depositSelectionMode]);
+  }, [activeRider.id, codInHand, maxCashDeposit, activeRider.outletId, depositSelectionMode, depositMethod]);
 
   // Check if any active order has a rejected RTO request that requires re-delivery
   const rejectedRtoAlertOrder = useMemo(() => {
@@ -262,11 +292,48 @@ export const DeliveryStaffPortal: React.FC = () => {
 
   const handleCreateDepositCode = (e: React.FormEvent) => {
     e.preventDefault();
-    const numericAmount = Number(depositAmount);
+    const numericAmount = Math.round(Number(depositAmount));
+
+    if (codInHand <= 0) {
+      setToastVariant('error');
+      setToastMessage('You have ₹0 collected COD in hand. Riders can deposit only collected COD amounts.');
+      setTimeout(() => setToastMessage(null), 4500);
+      return;
+    }
+
     if (!numericAmount || numericAmount <= 0) {
-      setToastMessage('Please enter a valid cash deposit amount greater than ₹0.');
+      setToastVariant('error');
+      setToastMessage('Please enter a valid COD deposit amount greater than ₹0.');
       setTimeout(() => setToastMessage(null), 3500);
       return;
+    }
+
+    if (numericAmount > codInHand) {
+      setToastVariant('error');
+      setToastMessage(
+        `Cannot deposit ${formatINR(numericAmount)}. Riders can deposit only collected COD amount in hand (${formatINR(codInHand)}).`
+      );
+      setTimeout(() => setToastMessage(null), 4500);
+      return;
+    }
+
+    if (depositMethod === 'cash_deposit') {
+      if (maxCashDeposit <= 0) {
+        setToastVariant('error');
+        setToastMessage(
+          `Remaining COD (${formatINR(codInHand)}) is under ₹100. Switch to Dynamic QR Code Payment to settle the exact ${formatINR(codInHand)}.`
+        );
+        setTimeout(() => setToastMessage(null), 5000);
+        return;
+      }
+      if (numericAmount % 100 !== 0 || numericAmount > maxCashDeposit) {
+        setToastVariant('error');
+        setToastMessage(
+          `Cash Deposit accepts ₹100 note multiples only (max ${formatINR(maxCashDeposit)} for ${formatINR(codInHand)} COD). Use Dynamic QR Code to deposit exact rupee amounts.`
+        );
+        setTimeout(() => setToastMessage(null), 5000);
+        return;
+      }
     }
 
     const cleanCode = eightDigitCode.replace(/\D/g, '');
@@ -285,20 +352,29 @@ export const DeliveryStaffPortal: React.FC = () => {
       orderIds: deliveredCodOrderIds,
       qrDataUrl: qrCodeUrl,
       customCode: finalEightDigitCode,
+      upiUtrRef: depositMethod === 'upi_qr' ? upiUtrRef.trim() || undefined : undefined,
       notes:
         depositNotes.trim() ||
-        `Rider ${activeRider.name} created 8-digit cash deposit code for ${formatINR(numericAmount)}`,
+        (depositMethod === 'upi_qr'
+          ? `Rider ${activeRider.name} paid exact COD ${formatINR(numericAmount)} via Dynamic UPI QR Code`
+          : `Rider ${activeRider.name} created 8-digit cash deposit code for ${formatINR(numericAmount)}`),
     });
 
     if (res.success && res.remittance) {
       setLatestCreatedRemittance(res.remittance);
       setEightDigitCode(generateEightDigitCode());
       setDepositNotes('');
+      setUpiUtrRef('');
+      setToastVariant('success');
       setToastMessage(
-        `8-Digit Code ${formatEightDigitCode(res.remittance.remittanceCode)} created for ${formatINR(
-          res.remittance.amount
-        )}! Store or Admin can now enter this code to approve.`
+        depositMethod === 'upi_qr'
+          ? `Dynamic QR payment of ${formatINR(res.remittance.amount)} submitted (Code ${formatEightDigitCode(res.remittance.remittanceCode)})! Live popup alert sent to Finance Dashboard.`
+          : `8-Digit Cash Deposit Code ${formatEightDigitCode(res.remittance.remittanceCode)} created for ${formatINR(res.remittance.amount)}! Finance / Store Cashier notified.`
       );
+      setTimeout(() => setToastMessage(null), 5500);
+    } else {
+      setToastVariant('error');
+      setToastMessage(res.message || 'Unable to create COD deposit.');
       setTimeout(() => setToastMessage(null), 5000);
     }
   };
@@ -421,14 +497,24 @@ export const DeliveryStaffPortal: React.FC = () => {
     <div className="max-w-3xl mx-auto px-4 py-6 no-print space-y-5">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-bold flex items-center justify-between shadow-sm animate-in fade-in duration-200">
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between shadow-sm animate-in fade-in duration-200 ${
+            toastVariant === 'error'
+              ? 'bg-rose-50 border-rose-300 text-rose-950'
+              : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            {toastVariant === 'error' ? (
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            )}
             <span>{toastMessage}</span>
           </div>
           <button
             onClick={() => setToastMessage(null)}
-            className="text-emerald-700 hover:text-emerald-950 font-bold px-2 cursor-pointer"
+            className="font-bold px-2 cursor-pointer opacity-75 hover:opacity-100"
           >
             ✕
           </button>
@@ -494,25 +580,32 @@ export const DeliveryStaffPortal: React.FC = () => {
               <span>Request Store Change</span>
             </button>
 
-            {/* Switch Rider Profile for Testing */}
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-              <User className="w-3.5 h-3.5 text-slate-400" />
-              <select
-                value={activeRider.id}
-                onChange={(e) => {
-                  setSelectedRiderId(e.target.value);
-                  setLatestCreatedRemittance(null);
-                }}
-                className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer text-xs"
-                title="Switch Active Rider Profile"
-              >
-                {ridersList.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} ({formatINR(r.codCashInHand)})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* Switch Rider Profile - Strictly Super Admin preview only; riders are locked to own COD account */}
+            {canSwitchRiderProfile ? (
+              <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
+                <User className="w-3.5 h-3.5 text-slate-400" />
+                <select
+                  value={activeRider.id}
+                  onChange={(e) => {
+                    setSelectedRiderId(e.target.value);
+                    setLatestCreatedRemittance(null);
+                  }}
+                  className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer text-xs"
+                  title="Switch Active Rider Profile (Super Admin Preview)"
+                >
+                  {ridersList.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} ({formatINR(r.codCashInHand)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-700">
+                <User className="w-3.5 h-3.5 text-emerald-600" />
+                <span>{activeRider.name} (Own Account Locked)</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -775,8 +868,12 @@ export const DeliveryStaffPortal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
+                            const capped = Math.min(collectedAmt, codInHand);
+                            if (capped % 100 !== 0) {
+                              setDepositMethod('upi_qr');
+                            }
                             setDepositSelectionMode('custom');
-                            setDepositAmount(String(collectedAmt));
+                            setDepositAmount(String(capped));
                             window.scrollTo({ top: 400, behavior: 'smooth' });
                           }}
                           className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold cursor-pointer transition-colors shadow-2xs"
@@ -791,7 +888,7 @@ export const DeliveryStaffPortal: React.FC = () => {
             )}
           </div>
 
-          {/* 3. GENERATE 8-DIGIT COD DEPOSIT CODE (TOTAL OR SPECIFIC AMOUNT) */}
+          {/* 3. COD DEPOSIT: CASH (₹100 NOTES ONLY) VS DYNAMIC UPI QR CODE (ALL EXACT COD AMOUNT) */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -800,53 +897,149 @@ export const DeliveryStaffPortal: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-slate-900">
-                    Generate COD Cash Deposit Code
+                    Deposit Collected COD Amount (Cash Notes or Dynamic QR)
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Deposit the <strong>Total Outstanding Cash</strong> or enter any <strong>Specific Partial Amount</strong>. The remaining balance updates automatically.
+                    <strong>Cash Deposit:</strong> ₹100 note multiples only (max <strong>{formatINR(maxCashDeposit)}</strong>).{' '}
+                    <strong>Dynamic QR Code:</strong> pay <strong>all exact COD ({formatINR(codInHand)})</strong> &amp; trigger instant Finance Dashboard popup.
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 self-start sm:self-center">
                 <span className="text-[11px] font-mono font-bold text-amber-900 bg-amber-50 border border-amber-200 px-3 py-1 rounded-xl">
-                  Wallet Outstanding: {formatINR(activeRider.codCashInHand)}
+                  COD in Hand: {formatINR(codInHand)}
                 </span>
               </div>
             </div>
 
+            {/* COD Policy Breakdown Banner */}
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                <span className="text-[10px] font-bold uppercase text-slate-500 block">Total Collected COD</span>
+                <span className="font-mono text-base font-black text-slate-900">{formatINR(codInHand)}</span>
+              </div>
+              <div className="bg-amber-50/70 p-2.5 rounded-lg border border-amber-200">
+                <span className="text-[10px] font-bold uppercase text-amber-800 block">Max Cash Deposit (₹100 Notes)</span>
+                <span className="font-mono text-base font-black text-amber-950">{formatINR(maxCashDeposit)}</span>
+              </div>
+              <div className="bg-indigo-50/70 p-2.5 rounded-lg border border-indigo-200">
+                <span className="text-[10px] font-bold uppercase text-indigo-800 block">Loose Balance (Dynamic QR)</span>
+                <span className="font-mono text-base font-black text-indigo-950">{formatINR(looseChangeAmount)}</span>
+              </div>
+            </div>
+
             <form onSubmit={handleCreateDepositCode} className="space-y-4 text-xs">
-              {/* Deposit Mode Selector: Total Full Balance vs Specific Custom Amount */}
+              {/* STEP 1: PRIMARY DEPOSIT METHOD TOGGLE (CASH ₹100 NOTES VS DYNAMIC QR CODE) */}
               <div className="space-y-2">
                 <label className="font-bold text-slate-800 block">
-                  Select Deposit Type *
+                  1. Choose COD Deposit Method *
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDepositMethod('cash_deposit');
+                      setDepositSelectionMode('full');
+                      setDepositAmount(String(maxCashDeposit));
+                    }}
+                    className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer flex items-start justify-between gap-2 ${
+                      depositMethod === 'cash_deposit'
+                        ? 'bg-amber-50/80 border-amber-500 shadow-xs'
+                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="font-black text-xs text-slate-900 flex items-center gap-1.5">
+                        <Banknote className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>Cash Deposit (₹100 Notes Only)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        Deposit rounded ₹100 multiples up to <strong>{formatINR(maxCashDeposit)}</strong>.
+                        {looseChangeAmount > 0
+                          ? ` Remaining ${formatINR(looseChangeAmount)} stays in COD wallet for QR.`
+                          : ' Zero loose change.'}
+                      </p>
+                    </div>
+                    <span className="font-mono font-black text-sm text-amber-900 shrink-0">
+                      {formatINR(maxCashDeposit)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDepositMethod('upi_qr');
+                      setDepositSelectionMode('full');
+                      setDepositAmount(String(codInHand));
+                    }}
+                    className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer flex items-start justify-between gap-2 ${
+                      depositMethod === 'upi_qr'
+                        ? 'bg-indigo-50/90 border-indigo-600 shadow-xs'
+                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="font-black text-xs text-slate-900 flex items-center gap-1.5">
+                        <QrCode className="w-4 h-4 text-indigo-600 shrink-0" />
+                        <span>Dynamic QR Code (All Exact COD)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        Deposit <strong>100% exact COD ({formatINR(codInHand)})</strong> or any exact rupee amount. Sends an instant live popup to Finance Dashboard.
+                      </p>
+                    </div>
+                    <span className="font-mono font-black text-sm text-indigo-700 shrink-0">
+                      {formatINR(codInHand)}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* STEP 2: FULL ELIGIBLE VS CUSTOM PARTIAL AMOUNT */}
+              <div className="space-y-2">
+                <label className="font-bold text-slate-800 block">
+                  2. Select Deposit Amount *
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setDepositSelectionMode('full');
-                      setDepositAmount(String(activeRider.codCashInHand || 0));
+                      setDepositAmount(String(depositMethod === 'cash_deposit' ? maxCashDeposit : codInHand));
                     }}
-                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
                       depositSelectionMode === 'full'
-                        ? 'bg-amber-50/80 border-amber-400 shadow-xs'
+                        ? 'bg-emerald-50/80 border-emerald-400 shadow-xs'
                         : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
                     }`}
                   >
                     <div>
                       <div className="font-black text-xs text-slate-900 flex items-center gap-1.5">
-                        <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${depositSelectionMode === 'full' ? 'border-amber-600 bg-amber-500' : 'border-slate-400'}`}>
-                          {depositSelectionMode === 'full' && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        <span
+                          className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
+                            depositSelectionMode === 'full'
+                              ? 'border-emerald-600 bg-emerald-500'
+                              : 'border-slate-400'
+                          }`}
+                        >
+                          {depositSelectionMode === 'full' && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                          )}
                         </span>
-                        <span>Deposit Total Outstanding Balance</span>
+                        <span>
+                          {depositMethod === 'cash_deposit'
+                            ? 'Max Cash Deposit (₹100 Notes)'
+                            : 'Full Exact COD Balance'}
+                        </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-1 pl-5">
-                        Hand over 100% of collected COD cash ({formatINR(activeRider.codCashInHand)}) to clear your wallet.
+                      <p className="text-[11px] text-slate-500 mt-0.5 pl-5">
+                        {depositMethod === 'cash_deposit'
+                          ? `Deposit ${formatINR(maxCashDeposit)} in cash notes (leaves ${formatINR(looseChangeAmount)})`
+                          : `Clear 100% of COD wallet (${formatINR(codInHand)}) via Dynamic QR`}
                       </p>
                     </div>
-                    <span className="font-mono font-black text-sm text-amber-900 ml-2 shrink-0">
-                      {formatINR(activeRider.codCashInHand)}
+                    <span className="font-mono font-black text-sm text-emerald-800 ml-2 shrink-0">
+                      {formatINR(depositMethod === 'cash_deposit' ? maxCashDeposit : codInHand)}
                     </span>
                   </button>
 
@@ -854,11 +1047,13 @@ export const DeliveryStaffPortal: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setDepositSelectionMode('custom');
-                      if (depositAmount === String(activeRider.codCashInHand)) {
-                        setDepositAmount(activeRider.codCashInHand > 1000 ? '1000' : String(activeRider.codCashInHand));
-                      }
+                      const fallback =
+                        depositMethod === 'cash_deposit'
+                          ? Math.min(maxCashDeposit, maxCashDeposit >= 500 ? 500 : maxCashDeposit)
+                          : codInHand;
+                      setDepositAmount(String(fallback));
                     }}
-                    className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
                       depositSelectionMode === 'custom'
                         ? 'bg-indigo-50/80 border-indigo-400 shadow-xs'
                         : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
@@ -866,13 +1061,23 @@ export const DeliveryStaffPortal: React.FC = () => {
                   >
                     <div>
                       <div className="font-black text-xs text-slate-900 flex items-center gap-1.5">
-                        <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${depositSelectionMode === 'custom' ? 'border-indigo-600 bg-indigo-500' : 'border-slate-400'}`}>
-                          {depositSelectionMode === 'custom' && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        <span
+                          className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
+                            depositSelectionMode === 'custom'
+                              ? 'border-indigo-600 bg-indigo-500'
+                              : 'border-slate-400'
+                          }`}
+                        >
+                          {depositSelectionMode === 'custom' && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                          )}
                         </span>
-                        <span>Deposit Specific Partial Amount</span>
+                        <span>Custom COD Amount</span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-1 pl-5">
-                        Deposit a specific amount and keep the remaining cash in hand.
+                      <p className="text-[11px] text-slate-500 mt-0.5 pl-5">
+                        {depositMethod === 'cash_deposit'
+                          ? 'Enter any ₹100 multiple up to max cash limit'
+                          : 'Enter any exact rupee amount up to COD in hand'}
                       </p>
                     </div>
                     <span className="font-bold text-xs text-indigo-700 ml-2 shrink-0">
@@ -882,31 +1087,42 @@ export const DeliveryStaffPortal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Specific Amount Input Field (Active when Custom mode is on or for overrides) */}
+              {/* Specific Amount Input Field */}
               {depositSelectionMode === 'custom' && (
                 <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
                     <label className="font-bold text-slate-800">
-                      Enter Specific Deposit Amount (₹) *
+                      Enter COD Deposit Amount (₹) *
                     </label>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {[500, 1000, 1500, 2000].map((preset) => (
+                      {[100, 500, 1000, 1200]
+                        .filter((p) => p <= (depositMethod === 'cash_deposit' ? maxCashDeposit : codInHand))
+                        .map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setDepositAmount(String(preset))}
+                            className="px-2 py-0.5 bg-white hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 rounded font-mono font-bold text-[10px] border border-slate-200 cursor-pointer shadow-2xs"
+                          >
+                            ₹{preset.toLocaleString('en-IN')}
+                          </button>
+                        ))}
+                      {depositMethod === 'cash_deposit' && maxCashDeposit > 0 && (
                         <button
-                          key={preset}
                           type="button"
-                          onClick={() => setDepositAmount(String(preset))}
-                          className="px-2 py-0.5 bg-white hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 rounded font-mono font-bold text-[10px] border border-slate-200 cursor-pointer shadow-2xs"
-                        >
-                          ₹{preset.toLocaleString('en-IN')}
-                        </button>
-                      ))}
-                      {activeRider.codCashInHand > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setDepositAmount(String(activeRider.codCashInHand))}
+                          onClick={() => setDepositAmount(String(maxCashDeposit))}
                           className="px-2 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded font-bold text-[10px] border border-amber-300 cursor-pointer"
                         >
-                          Max ({formatINR(activeRider.codCashInHand)})
+                          Max Cash ({formatINR(maxCashDeposit)})
+                        </button>
+                      )}
+                      {depositMethod === 'upi_qr' && codInHand > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setDepositAmount(String(codInHand))}
+                          className="px-2 py-0.5 bg-indigo-100 hover:bg-indigo-200 text-indigo-900 rounded font-bold text-[10px] border border-indigo-300 cursor-pointer"
+                        >
+                          Exact Full COD ({formatINR(codInHand)})
                         </button>
                       )}
                     </div>
@@ -918,12 +1134,12 @@ export const DeliveryStaffPortal: React.FC = () => {
                     </span>
                     <input
                       type="number"
-                      min={1}
-                      max={activeRider.codCashInHand > 0 ? activeRider.codCashInHand : undefined}
-                      step="1"
+                      min={depositMethod === 'cash_deposit' ? 100 : 1}
+                      max={depositMethod === 'cash_deposit' ? maxCashDeposit : codInHand}
+                      step={depositMethod === 'cash_deposit' ? '100' : '1'}
                       value={depositAmount}
                       onChange={(e) => setDepositAmount(e.target.value)}
-                      placeholder="e.g. 1000"
+                      placeholder={depositMethod === 'cash_deposit' ? 'e.g. 1200' : String(codInHand)}
                       className="w-full pl-8 pr-4 py-2.5 bg-white border border-slate-300 rounded-xl font-mono font-black text-lg text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                       required
                     />
@@ -931,52 +1147,113 @@ export const DeliveryStaffPortal: React.FC = () => {
                 </div>
               )}
 
+              {/* LIVE DYNAMIC QR PAYMENT CARD (WHEN DYNAMIC QR MODE IS ACTIVE) */}
+              {depositMethod === 'upi_qr' && (
+                <div className="p-4 rounded-2xl bg-linear-to-br from-indigo-50 via-white to-emerald-50 border-2 border-indigo-300 shadow-xs space-y-3">
+                  <div className="flex flex-col sm:flex-row items-center gap-4">
+                    <div className="bg-white p-2.5 rounded-xl border border-indigo-200 shadow-xs shrink-0 text-center">
+                      {qrCodeUrl ? (
+                        <img
+                          src={qrCodeUrl}
+                          alt="Live Dynamic COD UPI QR Code"
+                          className="w-36 h-36 object-contain mx-auto"
+                        />
+                      ) : (
+                        <div className="w-36 h-36 bg-slate-100 rounded-lg flex items-center justify-center text-slate-400">
+                          Generating QR...
+                        </div>
+                      )}
+                      <span className="text-[10px] font-mono font-bold text-indigo-700 block mt-1">
+                        Exact Amount: {formatINR(Number(depositAmount) || 0)}
+                      </span>
+                    </div>
+
+                    <div className="flex-1 space-y-2 w-full">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-extrabold text-[10px] uppercase">
+                        <QrCode className="w-3 h-3" /> Live Dynamic UPI QR Payment
+                      </span>
+                      <h4 className="text-sm font-black text-slate-900">
+                        Scan &amp; Pay Exact {formatINR(Number(depositAmount) || 0)} to Company UPI
+                      </h4>
+                      <p className="text-[11px] text-slate-600">
+                        UPI ID: <strong className="font-mono text-slate-900">{settings.upiId || 'javed.electronics@icici'}</strong> • Ref:{' '}
+                        <strong className="font-mono text-indigo-700">REMIT-{eightDigitCode}</strong>
+                      </p>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          UPI Transaction / UTR Reference (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={upiUtrRef}
+                          onChange={(e) => setUpiUtrRef(e.target.value)}
+                          placeholder="e.g. 429812349012 (auto-generated if blank)"
+                          className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-xl font-mono text-xs text-slate-900 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                        />
+                      </div>
+                      <p className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                        Clicking submit sends an immediate real-time verification popup to the Finance Dashboard!
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* REAL-TIME REMAINING OUTSTANDING BALANCE CALCULATOR BOX */}
               {(() => {
-                const parsedDeposit = Math.max(0, Number(depositAmount) || 0);
-                const currentCash = activeRider.codCashInHand || 0;
-                const remainingAfter = Math.max(0, currentCash - parsedDeposit);
-                const isOverDeposit = parsedDeposit > currentCash && currentCash > 0;
+                const parsedDeposit = Math.max(0, Math.round(Number(depositAmount) || 0));
+                const remainingAfter = Math.max(0, codInHand - parsedDeposit);
+                const isOverDeposit = parsedDeposit > codInHand;
+                const isInvalidCashMultiple =
+                  depositMethod === 'cash_deposit' &&
+                  parsedDeposit > 0 &&
+                  (parsedDeposit % 100 !== 0 || parsedDeposit > maxCashDeposit);
 
                 return (
                   <div className="p-4 rounded-xl bg-linear-to-r from-slate-900 to-indigo-950 text-white shadow-xs space-y-3">
                     <div className="text-[10px] uppercase font-bold text-indigo-300 tracking-wider flex items-center justify-between">
-                      <span>Real-Time Cash Remittance Balance Calculator</span>
-                      <span>Wallet Sync</span>
+                      <span>Real-Time COD Wallet Balance Calculator</span>
+                      <span>{depositMethod === 'upi_qr' ? 'Dynamic QR Mode' : 'Cash ₹100 Notes Mode'}</span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center sm:text-left pt-1">
                       <div className="space-y-0.5 p-2.5 rounded-lg bg-white/5 border border-white/10">
-                        <span className="text-[10px] text-slate-400 block">Current Cash in Hand</span>
+                        <span className="text-[10px] text-slate-400 block">Collected COD in Hand</span>
                         <div className="font-mono text-lg font-black text-white">
-                          {formatINR(currentCash)}
+                          {formatINR(codInHand)}
                         </div>
                       </div>
 
                       <div className="space-y-0.5 p-2.5 rounded-lg bg-white/5 border border-white/10">
-                        <span className="text-[10px] text-amber-300 block">Deposit Code Amount</span>
+                        <span className="text-[10px] text-amber-300 block">
+                          {depositMethod === 'upi_qr' ? 'Dynamic QR Deposit' : 'Cash Notes Deposit'}
+                        </span>
                         <div className="font-mono text-lg font-black text-amber-300">
                           - {formatINR(parsedDeposit)}
                         </div>
                       </div>
 
-                      <div className={`space-y-0.5 p-2.5 rounded-lg border ${
-                        isOverDeposit
-                          ? 'bg-rose-500/20 border-rose-400'
-                          : remainingAfter === 0
-                          ? 'bg-emerald-500/20 border-emerald-400'
-                          : 'bg-indigo-500/20 border-indigo-400'
-                      }`}>
-                        <span className="text-[10px] font-bold block text-slate-200">
-                          Remaining Outstanding Balance
-                        </span>
-                        <div className={`font-mono text-lg font-black ${
-                          isOverDeposit
-                            ? 'text-rose-300'
+                      <div
+                        className={`space-y-0.5 p-2.5 rounded-lg border ${
+                          isOverDeposit || isInvalidCashMultiple
+                            ? 'bg-rose-500/20 border-rose-400'
                             : remainingAfter === 0
-                            ? 'text-emerald-300'
-                            : 'text-amber-200'
-                        }`}>
+                            ? 'bg-emerald-500/20 border-emerald-400'
+                            : 'bg-indigo-500/20 border-indigo-400'
+                        }`}
+                      >
+                        <span className="text-[10px] font-bold block text-slate-200">
+                          Remaining COD Balance
+                        </span>
+                        <div
+                          className={`font-mono text-lg font-black ${
+                            isOverDeposit || isInvalidCashMultiple
+                              ? 'text-rose-300'
+                              : remainingAfter === 0
+                              ? 'text-emerald-300'
+                              : 'text-amber-200'
+                          }`}
+                        >
                           {formatINR(remainingAfter)}
                         </div>
                       </div>
@@ -986,17 +1263,22 @@ export const DeliveryStaffPortal: React.FC = () => {
                       {isOverDeposit ? (
                         <span className="text-rose-300 font-bold flex items-center gap-1">
                           <AlertTriangle className="w-3.5 h-3.5" />
-                          Deposit amount exceeds your current cash in hand!
+                          Deposit cannot exceed collected COD in hand ({formatINR(codInHand)})!
+                        </span>
+                      ) : isInvalidCashMultiple ? (
+                        <span className="text-rose-300 font-bold flex items-center gap-1">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          Cash Deposit must be a ₹100 multiple up to {formatINR(maxCashDeposit)}. Use Dynamic QR for exact rupees.
                         </span>
                       ) : remainingAfter === 0 ? (
                         <span className="text-emerald-300 font-bold flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Zero cash will remain in your hand (100% wallet clearance).
+                          Zero COD balance will remain in hand (100% wallet cleared).
                         </span>
                       ) : (
                         <span className="text-amber-200 font-semibold flex items-center gap-1">
                           <Banknote className="w-3.5 h-3.5" />
-                          <strong>{formatINR(remainingAfter)}</strong> will remain in your cash wallet after generating this code.
+                          <strong>{formatINR(remainingAfter)}</strong> will remain in your COD wallet (settle remaining anytime via Dynamic QR).
                         </span>
                       )}
                     </div>
@@ -1004,36 +1286,27 @@ export const DeliveryStaffPortal: React.FC = () => {
                 );
               })()}
 
-              {/* 8-Digit Code Preview & Customizer */}
-              <div className="p-4 rounded-xl bg-linear-to-r from-indigo-50/80 via-white to-amber-50/70 border border-indigo-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 block">
-                    8-Digit Deposit Verification Code (Preview)
-                  </span>
-                  <div className="font-mono text-2xl font-black text-indigo-950 tracking-widest mt-0.5">
-                    {formatEightDigitCode(eightDigitCode)}
+              {/* 8-Digit Code Preview & Target Store */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 block">
+                      8-Digit Remittance Code
+                    </span>
+                    <div className="font-mono text-xl font-black text-indigo-950 tracking-widest mt-0.5">
+                      {formatEightDigitCode(eightDigitCode)}
+                    </div>
                   </div>
-                  <span className="text-[11px] text-slate-500">
-                    This 8-digit code will be linked to{' '}
-                    <strong className="text-slate-900">
-                      {formatINR(Number(depositAmount) || 0)}
-                    </strong>{' '}
-                    for Store / Admin verification.
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEightDigitCode(generateEightDigitCode())}
+                    className="px-2.5 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>New</span>
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setEightDigitCode(generateEightDigitCode())}
-                  className="px-3 py-2 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-2xs cursor-pointer self-start sm:self-center"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Regenerate 8-Digit Code</span>
-                </button>
-              </div>
-
-              {/* Target Store Outlet & Handover Mode */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-800 block mb-1">
                     Receiving Store / Branch Counter *
@@ -1050,20 +1323,6 @@ export const DeliveryStaffPortal: React.FC = () => {
                     ))}
                   </select>
                 </div>
-
-                <div>
-                  <label className="font-bold text-slate-800 block mb-1">
-                    Cash Deposit Handover Method *
-                  </label>
-                  <select
-                    value={depositMethod}
-                    onChange={(e) => setDepositMethod(e.target.value as 'cash_deposit' | 'upi_qr')}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-semibold"
-                  >
-                    <option value="cash_deposit">Physical Cash Handover at Store Counter</option>
-                    <option value="upi_qr">Rider UPI Transfer / QR Deposit</option>
-                  </select>
-                </div>
               </div>
 
               {/* Optional Handover Notes */}
@@ -1075,20 +1334,40 @@ export const DeliveryStaffPortal: React.FC = () => {
                   type="text"
                   value={depositNotes}
                   onChange={(e) => setDepositNotes(e.target.value)}
-                  placeholder="e.g. 2 x ₹500 notes + ₹99 loose cash handed over at counter"
+                  placeholder={
+                    depositMethod === 'upi_qr'
+                      ? 'e.g. Full exact COD paid via Google Pay / PhonePe Dynamic QR'
+                      : 'e.g. 2 x ₹500 + 1 x ₹200 notes handed over at counter'
+                  }
                   className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900"
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                disabled={codInHand <= 0}
+                className={`w-full py-3 font-black text-xs sm:text-sm rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  depositMethod === 'upi_qr'
+                    ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                }`}
               >
-                <KeyRound className="w-4 h-4 text-slate-950" />
-                <span>
-                  Generate 8-Digit Code ({formatEightDigitCode(eightDigitCode)}) for{' '}
-                  {formatINR(Number(depositAmount) || 0)}
-                </span>
+                {depositMethod === 'upi_qr' ? (
+                  <>
+                    <QrCode className="w-4 h-4" />
+                    <span>
+                      Submit Dynamic QR Payment ({formatINR(Number(depositAmount) || 0)}) &amp; Notify Finance Popup
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <KeyRound className="w-4 h-4 text-slate-950" />
+                    <span>
+                      Generate Cash Deposit Code ({formatEightDigitCode(eightDigitCode)}) for{' '}
+                      {formatINR(Number(depositAmount) || 0)}
+                    </span>
+                  </>
+                )}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -1628,32 +1907,89 @@ export const DeliveryStaffPortal: React.FC = () => {
                 No pending deliveries right now. You are all caught up!
               </div>
             ) : (
-              pendingDeliveries.map((order) => (
-                <div
-                  key={order.id}
-                  className="bg-white rounded-2xl border border-slate-200 px-4 py-3.5 shadow-xs flex items-center justify-between gap-3"
-                >
-                  <span className="font-mono font-bold text-sm text-slate-900">
-                    {order.id}
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedFullScreenOrderId(order.id);
-                      setIsFullScreenMinimized(false);
-                    }}
-                    className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition-colors shrink-0"
+              pendingDeliveries.map((order) => {
+                const isCod = order.paymentMethod === 'cod' || Boolean(order.dispatchDetails?.isCod);
+                return (
+                  <div
+                    key={order.id}
+                    className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3"
                   >
-                    View
-                  </button>
-                </div>
-              ))
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="font-mono font-bold text-sm text-slate-900">
+                          {order.id}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                            isCod
+                              ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                              : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          }`}
+                        >
+                          {isCod ? `COD · ${formatINR(order.finalTotal)}` : 'Prepaid'}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedFullScreenOrderId(order.id);
+                          setIsFullScreenMinimized(false);
+                        }}
+                        className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer transition-colors shrink-0"
+                      >
+                        View
+                      </button>
+                    </div>
+
+                    {/* Assigned Order Products: Product Image, Product Name & Ordered Qty */}
+                    <div className="space-y-2 border-t border-slate-100 pt-2.5">
+                      {order.items.map((item, idx) => {
+                        const imgSrc =
+                          (item.image && item.image.trim()) ||
+                          products.find((p) => p.id === item.productId)?.images?.[0] ||
+                          '';
+                        return (
+                          <div
+                            key={`${item.productId}-${idx}`}
+                            className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 border border-slate-200/70"
+                          >
+                            <div className="w-12 h-12 rounded-lg overflow-hidden bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                              {imgSrc ? (
+                                <img
+                                  src={imgSrc}
+                                  alt={item.productName}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Package className="w-5 h-5 text-slate-400" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-slate-900 leading-snug line-clamp-2">
+                                {item.productName}
+                              </p>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {cleanCustomerName(order.customer.name)}
+                              </p>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-mono text-[11px] font-black shrink-0">
+                              Qty: {item.quantity}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })
             )
           ) : (
             completedDeliveries.map((order) => {
               const feedback = order.deliveryProof?.customerFeedback;
               const podImg = order.deliveryProof?.podImageUrl;
+              const paymentPodImg =
+                order.deliveryProof?.paymentPodImageUrl || order.riderCodPaymentPodImageUrl;
               const isCod = order.paymentMethod === 'cod' || order.dispatchDetails?.isCod;
 
               return (
@@ -1684,6 +2020,34 @@ export const DeliveryStaffPortal: React.FC = () => {
                     </div>
                   </div>
 
+                  {/* Delivered Items Summary */}
+                  <div className="flex flex-wrap gap-2">
+                    {order.items.map((item, idx) => {
+                      const imgSrc =
+                        (item.image && item.image.trim()) ||
+                        products.find((p) => p.id === item.productId)?.images?.[0] ||
+                        '';
+                      return (
+                        <div
+                          key={`${item.productId}-${idx}`}
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80"
+                        >
+                          <div className="w-8 h-8 rounded-lg overflow-hidden bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                            {imgSrc ? (
+                              <img src={imgSrc} alt={item.productName} className="w-full h-full object-cover" />
+                            ) : (
+                              <Package className="w-3.5 h-3.5 text-slate-400" />
+                            )}
+                          </div>
+                          <span className="font-bold text-slate-800 max-w-[180px] truncate">
+                            {item.productName}
+                          </span>
+                          <span className="font-mono font-black text-slate-600">×{item.quantity}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                     <div className="space-y-1">
                       <span className="font-bold text-slate-900 text-sm block">
@@ -1695,36 +2059,68 @@ export const DeliveryStaffPortal: React.FC = () => {
                       </p>
                     </div>
 
-                    {/* POD Image Thumbnail */}
-                    {podImg && (
-                      <div className="flex items-center gap-2 self-start shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setViewingPodImageUrl({
-                              url: podImg,
-                              orderId: order.id,
-                              title: `POD: ${order.customer.name}`,
-                            })
-                          }
-                          className="group relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 bg-black flex items-center justify-center cursor-pointer shadow-2xs hover:opacity-90 transition-opacity"
-                          title="Click to view full Proof of Delivery photo"
-                        >
-                          <img
-                            src={podImg}
-                            alt="POD Thumbnail"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                          />
-                          <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
-                            <Camera className="w-4 h-4" />
+                    {/* POD & Payment POD Thumbnails */}
+                    <div className="flex flex-wrap items-center gap-3 self-start shrink-0">
+                      {paymentPodImg && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewingPodImageUrl({
+                                url: paymentPodImg,
+                                orderId: order.id,
+                                title: `UPI Payment POD: ${order.customer.name}`,
+                              })
+                            }
+                            className="group relative w-16 h-16 rounded-xl overflow-hidden border-2 border-indigo-300 bg-black flex items-center justify-center cursor-pointer shadow-2xs hover:opacity-90 transition-opacity"
+                            title="Click to view UPI Payment POD photo"
+                          >
+                            <img
+                              src={paymentPodImg}
+                              alt="Payment POD Thumbnail"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            />
+                            <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                              <QrCode className="w-4 h-4" />
+                            </div>
+                          </button>
+                          <div className="text-[10px] text-indigo-700">
+                            <strong className="block text-indigo-900">Payment POD</strong>
+                            <span>UPI Proof</span>
                           </div>
-                        </button>
-                        <div className="text-[10px] text-slate-500">
-                          <strong className="block text-slate-800">POD Photo</strong>
-                          <span>Tap to view</span>
                         </div>
-                      </div>
-                    )}
+                      )}
+
+                      {podImg && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewingPodImageUrl({
+                                url: podImg,
+                                orderId: order.id,
+                                title: `POD: ${order.customer.name}`,
+                              })
+                            }
+                            className="group relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 bg-black flex items-center justify-center cursor-pointer shadow-2xs hover:opacity-90 transition-opacity"
+                            title="Click to view full Proof of Delivery photo"
+                          >
+                            <img
+                              src={podImg}
+                              alt="POD Thumbnail"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            />
+                            <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                              <Camera className="w-4 h-4" />
+                            </div>
+                          </button>
+                          <div className="text-[10px] text-slate-500">
+                            <strong className="block text-slate-800">POD Photo</strong>
+                            <span>Tap to view</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Cash Collection details & deposit action */}
@@ -2072,6 +2468,7 @@ export const DeliveryStaffPortal: React.FC = () => {
             completeDelivery(deliveringOrder.id, {
               collectedAmount: params.collectedAmount,
               paymentMethodCollected: params.paymentMethodCollected,
+              paymentPodImageUrl: params.paymentPodImageUrl,
               receiverName: params.receiverName,
               note: params.note,
               podImageUrl: params.podImageUrl,

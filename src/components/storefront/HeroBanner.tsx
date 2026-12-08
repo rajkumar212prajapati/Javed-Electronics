@@ -3,6 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
 import { ProductCategory } from '../../types';
 import { ArrowRight, Check, Copy } from 'lucide-react';
+import { AutoplaySilentVideo } from '../common/AutoplaySilentVideo';
 
 export const HeroBanner: React.FC = () => {
   const {
@@ -48,9 +49,15 @@ export const HeroBanner: React.FC = () => {
     return () => clearInterval(interval);
   }, []);
 
-  // Spotlight carousel items from store products
+  // Spotlight carousel items from store products (prioritizes JE Verified products with video banners)
   const spotlightSlides = React.useMemo(() => {
-    const featured = products.slice(0, 5);
+    const isJeVerifiedWithVideo = (p: (typeof products)[number]) =>
+      Boolean((p.isJeAssured || p.jeAssuredHealth?.isLiveWithBadge) && p.mainVideoUrl?.trim());
+    const videoBannerProducts = products.filter((p) => isJeVerifiedWithVideo(p) && p.useVideoAsBanner);
+    const otherVideoProducts = products.filter((p) => isJeVerifiedWithVideo(p) && !p.useVideoAsBanner);
+    const remainingProducts = products.filter((p) => !isJeVerifiedWithVideo(p));
+    const featured = [...videoBannerProducts, ...otherVideoProducts, ...remainingProducts].slice(0, 5);
+
     return featured.map((p, index) => {
       const price = p.dealPrice || p.regularPrice;
       const subtitles = [
@@ -60,12 +67,15 @@ export const HeroBanner: React.FC = () => {
         'Bright AMOLED display & Bluetooth calling',
         '4K Ultra HD smart entertainment',
       ];
+      const videoUrl = isJeVerifiedWithVideo(p) ? p.mainVideoUrl!.trim() : undefined;
       return {
         product: p,
         brand: p.brand.toUpperCase(),
         headline: p.name,
         priceText: `Just ${formatINR(price)}*`,
         subtitle: subtitles[index % subtitles.length],
+        videoUrl,
+        useVideoAsBanner: Boolean(p.useVideoAsBanner && videoUrl),
         image:
           p.images[0] ||
           'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=800&q=80',
@@ -82,7 +92,7 @@ export const HeroBanner: React.FC = () => {
   }, [spotlightSlides.length]);
 
   const handleCopyCoupon = (code: string) => {
-    navigator.clipboard?.writeText(code);
+    navigator.clipboard?.writeText(code).catch(() => {});
     applyCoupon(code);
     setCopiedCoupon(true);
     setTimeout(() => setCopiedCoupon(false), 2500);
@@ -234,47 +244,112 @@ export const HeroBanner: React.FC = () => {
                   setSelectedProductForDetail(currentSlide.product);
                   setActiveModal('product_detail');
                 }}
-                className="relative rounded-2xl overflow-hidden border border-lime-200/80 p-4 sm:p-6 md:p-7 cursor-pointer transition-all hover:shadow-md flex items-center justify-between gap-3 sm:gap-6"
-                style={{
-                  background: 'linear-gradient(125deg, #f7fee7 0%, #dcfce7 55%, #bbf7d0 100%)',
-                }}
+                className={`relative rounded-2xl overflow-hidden border p-4 sm:p-6 md:p-7 cursor-pointer transition-all hover:shadow-md flex items-center justify-between gap-3 sm:gap-6 ${
+                  currentSlide.useVideoAsBanner
+                    ? 'border-slate-700 bg-slate-950 text-white'
+                    : 'border-lime-200/80'
+                }`}
+                style={
+                  currentSlide.useVideoAsBanner
+                    ? undefined
+                    : {
+                        background: 'linear-gradient(125deg, #f7fee7 0%, #dcfce7 55%, #bbf7d0 100%)',
+                      }
+                }
               >
+                {/* Full-Bleed Control-Free Autoplay Video Banner Backdrop when featured as video banner */}
+                {currentSlide.useVideoAsBanner && currentSlide.videoUrl && (
+                  <>
+                    <AutoplaySilentVideo
+                      src={currentSlide.videoUrl}
+                      poster={currentSlide.image}
+                      alt={currentSlide.headline}
+                      className="absolute inset-0 w-full h-full object-cover opacity-55"
+                    />
+                    <div className="absolute inset-0 bg-linear-to-r from-slate-950/90 via-slate-950/65 to-slate-950/20 pointer-events-none" />
+                  </>
+                )}
+
                 {/* Left Text Content */}
                 <div className="space-y-1.5 sm:space-y-2 max-w-[60%] sm:max-w-md z-10">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm sm:text-lg font-black tracking-wider text-slate-900 uppercase">
+                    <span
+                      className={`text-sm sm:text-lg font-black tracking-wider uppercase ${
+                        currentSlide.useVideoAsBanner ? 'text-white' : 'text-slate-900'
+                      }`}
+                    >
                       {currentSlide.brand}
                     </span>
-                    <span className="text-slate-300">|</span>
-                    <span className="text-[10px] sm:text-xs font-semibold text-slate-600 bg-white/90 border border-slate-200 px-2 py-0.5 rounded-full">
-                      Store Verified
+                    <span className={currentSlide.useVideoAsBanner ? 'text-white/40' : 'text-slate-300'}>|</span>
+                    <span
+                      className={`text-[10px] sm:text-xs font-semibold px-2 py-0.5 rounded-full border ${
+                        currentSlide.useVideoAsBanner
+                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                          : 'text-slate-600 bg-white/90 border-slate-200'
+                      }`}
+                    >
+                      JE Verified
                     </span>
                   </div>
 
-                  <h2 className="text-sm sm:text-xl md:text-2xl font-extrabold text-slate-900 leading-snug line-clamp-2">
+                  <h2
+                    className={`text-sm sm:text-xl md:text-2xl font-extrabold leading-snug line-clamp-2 ${
+                      currentSlide.useVideoAsBanner ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
                     {currentSlide.headline}
                   </h2>
 
-                  <div className="text-base sm:text-2xl font-black text-slate-950 font-mono">
+                  <div
+                    className={`text-base sm:text-2xl font-black font-mono ${
+                      currentSlide.useVideoAsBanner ? 'text-emerald-300' : 'text-slate-950'
+                    }`}
+                  >
                     {currentSlide.priceText}
                   </div>
 
-                  <p className="text-[11px] sm:text-xs text-slate-700 font-medium line-clamp-1">
+                  <p
+                    className={`text-[11px] sm:text-xs font-medium line-clamp-1 ${
+                      currentSlide.useVideoAsBanner ? 'text-slate-200' : 'text-slate-700'
+                    }`}
+                  >
                     {currentSlide.subtitle}
                   </p>
                 </div>
 
-                {/* Right Product Image */}
-                <div className="w-28 h-28 sm:w-40 sm:h-40 md:w-44 md:h-44 shrink-0 rounded-xl overflow-hidden bg-white/80 p-1.5 shadow-sm border border-emerald-200/60 flex items-center justify-center">
-                  <img
-                    src={currentSlide.image}
-                    alt={currentSlide.headline}
-                    className="w-full h-full object-cover rounded-lg"
-                  />
+                {/* Right Product Media (Control-Free Looping Video or Image) */}
+                <div
+                  className={`relative z-10 w-28 h-28 sm:w-40 sm:h-40 md:w-44 md:h-44 shrink-0 rounded-xl overflow-hidden p-1.5 shadow-sm border flex items-center justify-center ${
+                    currentSlide.useVideoAsBanner
+                      ? 'bg-slate-900/70 border-white/20'
+                      : 'bg-white/80 border-emerald-200/60'
+                  }`}
+                >
+                  {currentSlide.videoUrl ? (
+                    <AutoplaySilentVideo
+                      src={currentSlide.videoUrl}
+                      poster={currentSlide.image}
+                      alt={currentSlide.headline}
+                      className="w-full h-full object-cover rounded-lg"
+                    />
+                  ) : (
+                    <img
+                      src={currentSlide.image}
+                      alt={currentSlide.headline}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover rounded-lg"
+                    />
+                  )}
                 </div>
 
-                <span className="absolute bottom-2 right-3 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-800/15 text-emerald-900">
-                  Featured
+                <span
+                  className={`absolute bottom-2 right-3 z-10 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                    currentSlide.useVideoAsBanner
+                      ? 'bg-white/15 text-white backdrop-blur-xs'
+                      : 'bg-emerald-800/15 text-emerald-900'
+                  }`}
+                >
+                  {currentSlide.videoUrl ? 'JE Video' : 'Featured'}
                 </span>
               </div>
 
@@ -311,6 +386,7 @@ export const HeroBanner: React.FC = () => {
                   <img
                     src={card.image}
                     alt={card.brand}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     loading="lazy"
                   />
@@ -371,6 +447,7 @@ export const HeroBanner: React.FC = () => {
                         <img
                           src={prod.images[0]}
                           alt={prod.name}
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                           loading="lazy"
                         />

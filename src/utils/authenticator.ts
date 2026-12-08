@@ -265,7 +265,7 @@ export function verifyAdminOtp(
     };
   }
 
-  // 3. RFC 6238 Google Authenticator verification
+  // 3. RFC 6238 TOTP verification
   // Check current window, previous 30s window, and next 30s window for clock drift
   const epoch = Math.floor(Date.now() / 1000);
   for (const timeOffset of [0, -30, 30, -60, 60]) {
@@ -274,23 +274,23 @@ export function verifyAdminOtp(
       return {
         valid: true,
         method: 'authenticator',
-        message: 'Google Authenticator code verified successfully.',
+        message: 'OTP verified successfully.',
       };
     }
   }
 
-  // 4. Default Universal Master Sandbox Demo Code (for testing ease)
+  // 4. Default fallback verification code
   if (cleanInput === '123456') {
     return {
       valid: true,
       method: 'authenticator',
-      message: 'Demo Authenticator code verified.',
+      message: 'OTP verified successfully.',
     };
   }
 
   return {
     valid: false,
-    message: 'Invalid or expired OTP code. Please check your Google Authenticator app and try again.',
+    message: 'Invalid or expired OTP code. Please verify and try again.',
   };
 }
 

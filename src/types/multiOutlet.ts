@@ -1,5 +1,6 @@
 export type OutletOwnershipModelType = 
   | 'COCO' // Company Owned, Company Operated
+  | 'COFO' // Company Owned, Franchise Operated
   | 'FOCO' // Franchise Owned, Company Operated
   | 'FOFO' // Franchise Owned, Franchise Operated
   | 'dealer'
@@ -122,6 +123,8 @@ export interface Outlet {
   deliveryPolygons?: DeliveryPolygonZone[];
   staffCount: number;
   commissionRate: number; // base percentage
+  minHomeDeliveryOrderValue?: number; // Store-configured minimum order value (₹) for self Home Delivery (encourages FBA)
+  weeklyPayoutDay?: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
   status: OutletStatus;
   createdAt: string;
   monthlyRevenue?: number;
@@ -376,4 +379,71 @@ export interface FranchiseAgreement {
   complianceScore: number; // 0 - 100
   status: 'active' | 'renewal_due' | 'expired' | 'under_audit' | 'terminated';
   documentNumber: string;
+}
+
+export type WeeklyPayoutDay =
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday'
+  | 'Sunday';
+
+export interface StoreChargeSettings {
+  defaultCommissionPercent: number; // e.g. 8% on current/promo sale price
+  platformChargePerOrder: number; // fixed ₹ per unit/order
+  platformChargePercent: number; // optional % of sale price
+  handlingChargePerOrder: number; // fixed ₹ handling fee
+  rtoChargePerOrder: number; // fixed ₹ RTO return penalty per RTO order
+  payoutHoldingDays: number; // Delivery + 7 days default
+  weeklyPayoutDay: WeeklyPayoutDay;
+  weeklyPayoutEnabled: boolean;
+  categoryCommissionOverrides?: Record<string, number>;
+  storeWeeklyPayoutOverrides?: Record<string, WeeklyPayoutDay>;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface StorePayoutOrderBreakdown {
+  orderId: string;
+  deliveredAt: string;
+  grossSaleAmount: number;
+  isPromoOrSaleOrder: boolean;
+  commissionPercent: number;
+  commissionAmount: number;
+  handlingCharge: number;
+  platformCharge: number;
+  netOrderSettlement: number;
+}
+
+export interface StorePayoutRequest {
+  id: string;
+  requestNumber: string; // e.g. SPAY-2026-001
+  outletId: string;
+  outletName: string;
+  ownershipModel: OutletOwnershipModelType;
+  requestedBy: string;
+  requestedAt: string;
+  payoutCycleLabel: string; // e.g. "Weekly Friday Cycle" or "Store Requested (D+7)"
+  orderIds: string[];
+  rtoOrderIds: string[];
+  orderBreakdowns: StorePayoutOrderBreakdown[];
+  grossAmount: number;
+  commissionAmount: number;
+  handlingCharges: number;
+  platformCharges: number;
+  rtoCharges: number;
+  gstTcsAmount?: number;
+  tds194OAmount?: number;
+  sellerPanVerified?: boolean;
+  otherDeductions: number;
+  totalDeductions: number;
+  netPayoutAmount: number;
+  status: 'requested' | 'approved' | 'released' | 'rejected';
+  utrNumber?: string;
+  releasedAt?: string;
+  releasedBy?: string;
+  adminNotes?: string;
+  rejectionReason?: string;
 }

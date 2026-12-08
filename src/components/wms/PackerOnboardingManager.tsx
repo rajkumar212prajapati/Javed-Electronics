@@ -1,7 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { WmsPackerRequest, WmsPermissions } from '../../types';
 import { PackerFacilityType } from '../../types/wms';
+import {
+  HandwrittenCaptcha,
+  generateCaptchaCode,
+  validateCaptchaInput,
+} from '../common/HandwrittenCaptcha';
 import {
   UserPlus,
   CheckCircle2,
@@ -22,6 +27,15 @@ import {
   KeyRound,
   Copy,
 } from 'lucide-react';
+
+const PACKER_REG_TIMEOUT_SEC = 15 * 60;
+
+function formatPackerTimerMMSS(totalSeconds: number): string {
+  const clamped = Math.max(0, totalSeconds);
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 interface PackerOnboardingManagerProps {
   onClose?: () => void;
@@ -92,6 +106,61 @@ export const PackerOnboardingManager: React.FC<PackerOnboardingManagerProps> = (
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
   );
+
+  // Operational Registration 15.00-minute Timer & Handwritten CAPTCHA
+  const [regSecondsLeft, setRegSecondsLeft] = useState<number>(PACKER_REG_TIMEOUT_SEC);
+  const [regTimeoutNotice, setRegTimeoutNotice] = useState<string | null>(null);
+  const [captchaCode, setCaptchaCode] = useState<string>(() => generateCaptchaCode(6));
+  const [captchaInput, setCaptchaInput] = useState('');
+  const [captchaError, setCaptchaError] = useState<string | null>(null);
+
+  const clearPackerRegFields = useCallback(() => {
+    setPackerName('');
+    setMobileNumber('');
+    setAadharNumber('');
+    setPanNumber('');
+    setAadharFrontUrl('');
+    setAadharFrontName('');
+    setAadharBackUrl('');
+    setAadharBackName('');
+    setPanCardUrl('');
+    setPanCardName('');
+    setCaptchaCode(generateCaptchaCode(6));
+    setCaptchaInput('');
+    setCaptchaError(null);
+  }, []);
+
+  // Reset timer & captcha whenever entering new_request tab
+  useEffect(() => {
+    if (activeTab === 'new_request' && !submittedSuccess) {
+      setRegSecondsLeft(PACKER_REG_TIMEOUT_SEC);
+      setRegTimeoutNotice(null);
+      setCaptchaCode(generateCaptchaCode(6));
+      setCaptchaInput('');
+      setCaptchaError(null);
+    }
+  }, [activeTab, submittedSuccess]);
+
+  // 15.00-minute live countdown during Packer Registration
+  useEffect(() => {
+    if (activeTab !== 'new_request' || submittedSuccess) return;
+    const interval = setInterval(() => {
+      setRegSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setTimeout(() => {
+            clearPackerRegFields();
+            setFeedback(null);
+            setRegTimeoutNotice(
+              'Registration time limit (15:00) expired. All entered information has been cleared — please re-enter all details to continue.'
+            );
+          }, 0);
+          return PACKER_REG_TIMEOUT_SEC;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [activeTab, submittedSuccess, clearPackerRegFields]);
 
   // Admin Approval Modal State
   const [reviewingRequest, setReviewingRequest] = useState<WmsPackerRequest | null>(null);
@@ -183,6 +252,17 @@ export const PackerOnboardingManager: React.FC<PackerOnboardingManagerProps> = (
   const handleSubmitRequest = (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    setRegTimeoutNotice(null);
+
+    if (!validateCaptchaInput(captchaInput, captchaCode)) {
+      setCaptchaCode(generateCaptchaCode(6));
+      setCaptchaInput('');
+      setCaptchaError(
+        'Incorrect verification text entered. A new handwritten code has been generated — please try again.'
+      );
+      return;
+    }
+    setCaptchaError(null);
 
     if (!aadharFrontUrl.trim() || !aadharBackUrl.trim() || !panCardUrl.trim()) {
       setFeedback({
@@ -241,8 +321,12 @@ export const PackerOnboardingManager: React.FC<PackerOnboardingManagerProps> = (
       setAadharBackName('');
       setPanCardUrl('');
       setPanCardName('');
+      setCaptchaCode(generateCaptchaCode(6));
+      setCaptchaInput('');
       handleGenerateNewStoreOtp();
     } else {
+      setCaptchaCode(generateCaptchaCode(6));
+      setCaptchaInput('');
       setFeedback({ type: 'error', message: res.message });
     }
   };
@@ -533,6 +617,62 @@ export const PackerOnboardingManager: React.FC<PackerOnboardingManagerProps> = (
                       Onboard New Packer
                     </h3>
                   </div>
+
+                  {/* 15.00-Minute Operational Registration Countdown Timer */}
+                  {(() => {
+                    const regProgressPct = Math.max(
+                      0,
+                      Math.min(100, (regSecondsLeft / PACKER_REG_TIMEOUT_SEC) * 100)
+                    );
+                    const isCriticalRegTime = regSecondsLeft <= 30;
+                    const isWarningRegTime = regSecondsLeft <= 120 && regSecondsLeft > 30;
+                    return (
+                      <div
+                        className={`rounded-xl px-4 py-2.5 border transition-colors ${
+                          isCriticalRegTime
+                            ? 'bg-rose-600 text-white border-rose-700'
+                            : isWarningRegTime
+                              ? 'bg-amber-500 text-slate-950 border-amber-600'
+                              : 'bg-slate-900 text-white border-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-1.5 font-bold">
+                            <Clock className={`w-3.5 h-3.5 ${isCriticalRegTime ? 'animate-pulse' : ''}`} />
+                            <span>Operational Registration Timer</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] opacity-80 hidden sm:inline">Max 15.00 min</span>
+                            <span className="font-mono font-black text-xs sm:text-sm px-2 py-0.5 rounded-lg bg-black/25">
+                              {formatPackerTimerMMSS(regSecondsLeft)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="w-full h-1.5 bg-black/20 rounded-full overflow-hidden mt-1.5">
+                          <div
+                            className={`h-full transition-all duration-1000 ease-linear ${
+                              isCriticalRegTime
+                                ? 'bg-white'
+                                : isWarningRegTime
+                                  ? 'bg-slate-950'
+                                  : 'bg-emerald-400'
+                            }`}
+                            style={{ width: `${regProgressPct}%` }}
+                          />
+                        </div>
+                        <p className="text-[10px] opacity-85 mt-1">
+                          Complete registration within 15:00 minutes, otherwise all entered fields will reset.
+                        </p>
+                      </div>
+                    );
+                  })()}
+
+                  {regTimeoutNotice && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-start gap-2">
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>{regTimeoutNotice}</span>
+                    </div>
+                  )}
 
                   <form onSubmit={handleSubmitRequest} className="space-y-4">
                     {/* 1. Packer Name & Mobile */}
@@ -994,6 +1134,21 @@ export const PackerOnboardingManager: React.FC<PackerOnboardingManagerProps> = (
                         </button>
                       </div>
                     </div>
+
+                    <HandwrittenCaptcha
+                      captchaCode={captchaCode}
+                      value={captchaInput}
+                      onChange={(val) => {
+                        setCaptchaInput(val);
+                        if (captchaError) setCaptchaError(null);
+                      }}
+                      onRefresh={() => {
+                        setCaptchaCode(generateCaptchaCode(6));
+                        setCaptchaInput('');
+                        setCaptchaError(null);
+                      }}
+                      error={captchaError}
+                    />
 
                     <div className="pt-2 flex items-center justify-end gap-3">
                       <button

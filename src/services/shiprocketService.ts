@@ -11,6 +11,7 @@ import {
   ShiprocketSyncResult,
   ShiprocketTrackingActivity,
 } from '../types';
+import { getAdminAuthHeaders } from '../utils/adminServerAuth';
 
 const API_BASE = '/api/shipping/shiprocket';
 
@@ -183,7 +184,10 @@ export async function authenticateShiprocket(credentials?: {
   try {
     const res = await fetch(`${API_BASE}/auth`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAdminAuthHeaders(),
+      },
       body: JSON.stringify(credentials || {}),
     });
 
@@ -220,7 +224,10 @@ export async function createShiprocketOrder(
   try {
     const res = await fetch(`${API_BASE}/create-order`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAdminAuthHeaders(),
+      },
       body: JSON.stringify(payload),
     });
 
@@ -266,7 +273,10 @@ export async function generateShiprocketAWB(
   try {
     const res = await fetch(`${API_BASE}/generate-awb`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAdminAuthHeaders(),
+      },
       body: JSON.stringify(payload),
     });
 
@@ -337,7 +347,10 @@ export async function syncShipmentStatus(
   try {
     const res = await fetch(`${API_BASE}/sync-status`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAdminAuthHeaders(),
+      },
       body: JSON.stringify({
         orderId: order.id,
         awbCode: targetAwb,

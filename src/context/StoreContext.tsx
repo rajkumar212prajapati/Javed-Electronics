@@ -1,5 +1,57 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { getOrderItemReturnBlockInfo } from '../utils/warrantyPolicy';
 import {
+  DEFAULT_SERVICE_CATEGORIES,
+  DEFAULT_SERVICE_TERMS,
+  INITIAL_SERVICE_LISTINGS,
+  buildInitialServiceRequests,
+  resolveEffectiveServiceStatus,
+  resolveServiceCategoryCommission,
+} from '../utils/serviceStoreUtils';
+import {
+  DEFAULT_SMART_SUGGESTION_RULES,
+  DEFAULT_BUY_TOGETHER_COMBOS,
+} from '../utils/smartSuggestionsUtils';
+import {
+  DEFAULT_RBAC_ROLES,
+  computeAuditIntegrityHash,
+  computeSecurityHealthReport,
+  evaluateAccess,
+} from '../utils/rbacEngine';
+import {
+  generateTemporaryOperationalPassword,
+  hashAccountPassword,
+  verifyAccountPassword,
+} from '../utils/passwordHash';
+import {
+  checkOrRefreshDeviceSession,
+  recordDeviceFailedLogin,
+  recordDeviceLogout,
+  registerDeviceLoginSession,
+} from '../services/deviceService';
+import { triggerWhatsAppAutomationEvent } from '../services/whatsappCrmService';
+import {
+  PermissionAction,
+  RbacAuditEventType,
+  RbacAuditLogEntry,
+  RbacDecision,
+  RbacDepartment,
+  RbacModuleId,
+  RbacResourceScope,
+  RbacRoleDefinition,
+  RbacSecurityHealthReport,
+  RbacSubject,
+  RolePermissionMatrix,
+} from '../types/rbac';
+import {
+  ActiveStoreMode,
+  ServiceCategoryItem,
+  ServiceListing,
+  ServiceRequest,
+  ServiceQuotationLineItem,
+  ProductBundleComponent,
+  SmartCategorySuggestionRule,
+  BuyTogetherComboRule,
   Address,
   CartItem,
   CategoryItem,
@@ -38,6 +90,11 @@ import {
   PayoutItem,
   PayoutStatus,
   FinancialLedgerEntry,
+  StoreChargeSettings,
+  StorePayoutRequest,
+  StorePayoutOrderBreakdown,
+  WeeklyPayoutDay,
+  ItemPickupAssignment,
   ProductBarcodeRecord,
   StockTransfer,
   StockTransferStatus,
@@ -132,9 +189,14 @@ import {
   CustomerExecutiveChatSession,
   CustomerExecutiveChatTopic,
   CustomerExecutiveChatMessage,
+  AbandonedCartSnapshotItem,
+  StoreNotification,
+  StoreNotificationType,
+  AbandonedCartTrackerState,
   StoreDiscountGuardrailConfig,
   StoreCatalogueCostOverride,
 } from '../types';
+import { generateAbandonedCartWhatsAppMessage } from '../utils/whatsapp';
 import {
   FbaInboundRequest,
   FbaRequestLineItem,
@@ -189,6 +251,27 @@ import {
 import { verifyAdminOtp } from '../utils/authenticator';
 import { normalizeEanNumbers, getProductEans, matchesProductEan } from '../utils/ean';
 import {
+  DEFAULT_STORE_CHARGE_SETTINGS,
+  isNoRiderCodModel,
+  getOrderPayoutEligibility,
+  isOrderRto,
+  resolveCommissionPercent,
+} from '../utils/settlementCalculator';
+import {
+  AGGREGATOR_SOCIAL_SECURITY_FUND_PCT,
+  MAX_CLOSED_SYSTEM_PPI_WALLET_BALANCE_INR,
+  MAX_PAYMENT_OF_WAGES_DEDUCTION_PCT,
+  RIDER_TDS_NO_PAN_206AA_PCT,
+  RIDER_TDS_WITH_PAN_PCT,
+  appendStatutoryAuditLog,
+  calculateMarketplaceStatutoryTaxDeductions,
+  evaluateCashAndAmlCompliance,
+  isValidBankAccount,
+  isValidIndianPan,
+  issueGstCreditNote,
+  resolveSupplierStateFromSettings,
+} from '../utils/statutoryCompliance';
+import {
   calculateHaversineDistanceKm,
   estimateDeliveryMinutes,
   generateSuggestedRouteSteps,
@@ -230,6 +313,22 @@ import {
   selectActiveFestivalCampaign,
   INITIAL_FESTIVAL_CAMPAIGNS,
 } from '../services/festivalCampaignService';
+import {
+  FraudIncidentLog,
+  FraudIncidentType,
+  syncServerClock,
+  getTrustedNowMs,
+  normalizeUtr,
+  isValidUtrFormat,
+  findDuplicateUtrUsage,
+  evaluateCodFraudRisk,
+  normalizePhoneDigits,
+  MAX_ACTIVE_SERVICE_REQUESTS_PER_CUSTOMER,
+  MAX_SERVICE_WARRANTY_REOPENS,
+  MAX_SINGLE_STOCK_ADJUSTMENT_UNITS,
+  canActorManageOutlet,
+  validateSellerPriceIntegrity,
+} from '../utils/fraudGuards';
 import {
   INITIAL_CATEGORIES,
   INITIAL_COUPONS,
@@ -336,8 +435,8 @@ interface StoreContextType {
     otpCode: string,
     activeSessionOtp?: string
   ) => { success: boolean; message: string; user?: UserProfile };
-  registerCustomer: (data: { name: string; email: string; phone: string; password: string; state?: string; district?: string; city?: string; pincode?: string; addressLine?: string }) => { success: boolean; message: string; user?: UserProfile };
-  initiateCustomerSignupOtp: (data: { name: string; email: string; phone: string; password: string; state?: string; district?: string; city?: string; pincode?: string; addressLine?: string }) => { success: boolean; message: string; otpCode?: string; resendSeconds?: number };
+  registerCustomer: (data: { name: string; email: string; phone: string; isMobileOnWhatsapp?: boolean; whatsappNumber?: string; password: string; state?: string; district?: string; city?: string; pincode?: string; addressLine?: string }) => { success: boolean; message: string; user?: UserProfile };
+  initiateCustomerSignupOtp: (data: { name: string; email: string; phone: string; isMobileOnWhatsapp?: boolean; whatsappNumber?: string; password: string; state?: string; district?: string; city?: string; pincode?: string; addressLine?: string }) => { success: boolean; message: string; otpCode?: string; resendSeconds?: number };
   resendCustomerSignupOtp: (email: string) => { success: boolean; message: string; otpCode?: string; resendSeconds?: number };
   verifyCustomerSignupOtp: (email: string, enteredOtp: string) => { success: boolean; message: string; user?: UserProfile };
   createStoreStaffAccount: (data: {
@@ -348,12 +447,17 @@ interface StoreContextType {
     role: Role;
     outletId?: string;
     outletName?: string;
+    posCounterCode?: string;
     state?: string;
     district?: string;
     marketingPermissions?: MarketingPortalPermissions;
     staffDesignation?: 'growth_operator' | 'customer_executive' | 'campaign_manager';
     isActive?: boolean;
-  }) => { success: boolean; message: string };
+    department?: 'dispatch' | 'finance' | 'store' | 'catalogue' | 'marketing' | 'warehouse' | 'service';
+    requireAdminApproval?: boolean;
+  }) => { success: boolean; message: string; pendingApproval?: boolean };
+  approveStaffAccountByAdmin: (accountId: string, note?: string) => { success: boolean; message: string };
+  rejectStaffAccountByAdmin: (accountId: string, reason: string) => { success: boolean; message: string };
   updateStoreStaffAccount: (id: string, updates: Partial<UserAccount>) => { success: boolean; message: string };
   deleteStoreStaffAccount: (id: string) => { success: boolean; message: string };
   toggleMarketingStaffAccess: (staffId: string, enabled: boolean) => { success: boolean; message: string };
@@ -375,6 +479,8 @@ interface StoreContextType {
     resolutionNote?: string
   ) => { success: boolean; message: string; account?: UserAccount };
   logoutUser: () => void;
+  sessionRevocationNotice: string | null;
+  dismissSessionRevocationNotice: () => void;
 
   // Multi-Outlet Management
   outlets: Outlet[];
@@ -405,6 +511,7 @@ interface StoreContextType {
     settledPaymentsCount: number;
   };
   updateOutletOrderAcceptanceConfig: (id: string, config: StoreOrderAcceptanceConfig) => void;
+  updateOutletMinHomeDeliveryOrderValue: (outletId: string, minOrderValue: number) => { success: boolean; message: string };
 
   // Ownership Models
   ownershipModels: OutletOwnershipRules[];
@@ -457,6 +564,48 @@ interface StoreContextType {
   createPayoutItem: (item: Omit<PayoutItem, 'id' | 'createdAt'>) => void;
   updatePayoutStatus: (payoutId: string, status: PayoutStatus, ref?: string, approvedBy?: string) => void;
   addLedgerEntry: (entry: Omit<FinancialLedgerEntry, 'id' | 'entryDate'>) => void;
+
+  // Store Settlement, Commission/Charges Config & Delivery+7d Store Payouts
+  storeChargeSettings: StoreChargeSettings;
+  updateStoreChargeSettings: (updates: Partial<StoreChargeSettings>) => void;
+  storePayoutRequests: StorePayoutRequest[];
+  // 15-Day Transaction Retention & Daily Cancelled Auto-Purge
+  transactionRetentionStats: {
+    retentionDays: number;
+    lastDailySweepDate: string;
+    lastSweepAt: string;
+    cancelledPurgedTotal: number;
+    expiredBeyond15DaysPurgedTotal: number;
+    lastRunCancelledPurged: number;
+    lastRunExpiredPurged: number;
+  };
+  runTransactionRetentionSweep: (purgeAllCancelledNow?: boolean) => {
+    cancelledPurged: number;
+    expiredPurged: number;
+    message: string;
+  };
+  raiseStorePayoutRequest: (payload: {
+    outletId: string;
+    orderIds: string[];
+    rtoOrderIds?: string[];
+    requestedBy?: string;
+    payoutCycleLabel?: string;
+  }) => { success: boolean; message: string; request?: StorePayoutRequest };
+  releaseStorePayoutRequest: (
+    requestId: string,
+    payload: {
+      commissionAmount: number;
+      handlingCharges: number;
+      platformCharges: number;
+      rtoCharges: number;
+      otherDeductions?: number;
+      utrNumber: string;
+      adminNotes?: string;
+      releasedBy?: string;
+    }
+  ) => { success: boolean; message: string };
+  rejectStorePayoutRequest: (requestId: string, reason: string, rejectedBy?: string) => { success: boolean; message: string };
+  runWeeklyStorePayoutBatch: (targetOutletId?: string) => { success: boolean; message: string; createdCount: number };
 
   // Barcode / EAN / GTIN Management
   barcodeRecords: ProductBarcodeRecord[];
@@ -531,7 +680,9 @@ interface StoreContextType {
       screenshotUrl?: string;
       utrNumber?: string;
     };
+    deferPaymentProof?: boolean;
     pickupCounterId?: string;
+    itemPickupLocations?: ItemPickupAssignment[];
   }) => Promise<Order>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string, updatedBy?: string) => void;
   verifyOrderPayment: (orderId: string, transactionId?: string) => void;
@@ -543,6 +694,7 @@ interface StoreContextType {
     proof: {
       collectedAmount?: number;
       paymentMethodCollected?: 'cash' | 'doorstep_upi_qr';
+      paymentPodImageUrl?: string;
       note?: string;
       receiverName?: string;
       podImageUrl?: string;
@@ -633,7 +785,7 @@ interface StoreContextType {
   // Product & Inventory actions
   addProduct: (product: Omit<Product, 'id'>) => void;
   updateProduct: (product: Product) => void;
-  deleteProduct: (productId: string) => void;
+  deleteProduct: (productId: string) => { success: boolean; message: string };
   adjustStock: (productId: string, newOnHand: number, reason: string, staffName?: string) => void;
   submitProductForApproval: (
     productData: Omit<Product, 'id'>,
@@ -747,7 +899,33 @@ interface StoreContextType {
   activeUpiSession: DynamicUpiQrSession | null;
   setActiveUpiSession: (session: DynamicUpiQrSession | null) => void;
   createUpiCheckoutSession: (orderId: string, amount: number) => Promise<DynamicUpiQrSession>;
-  approveUpiPayment: (orderId: string, notes?: string, adminName?: string) => { success: boolean; message: string };
+  attachUpiIntentToOrder: (
+    orderId: string,
+    meta: {
+      upiIntentId: string;
+      upiIntentToken?: string;
+      upiTxnRef: string;
+      merchantVpa: string;
+      merchantName: string;
+      expectedAmount: number;
+      upiIntentExpiresAt: string;
+      upiUri: string;
+    }
+  ) => void;
+  submitOrderUpiUtr: (
+    orderId: string,
+    proof: {
+      utrNumber: string;
+      screenshotUrl?: string;
+      upiAppSelected?: string;
+    }
+  ) => { success: boolean; message: string };
+  approveUpiPayment: (
+    orderId: string,
+    notes?: string,
+    adminName?: string,
+    bankVerifiedAmount?: number
+  ) => { success: boolean; message: string };
   rejectUpiPayment: (orderId: string, reason: string, adminName?: string) => { success: boolean; message: string };
   updateUpiSettings: (upiId: string, upiName?: string) => { success: boolean; message: string };
   updatePaymentChargeSettings: (config: {
@@ -874,6 +1052,7 @@ interface StoreContextType {
     orderIds?: string[];
     qrDataUrl?: string;
     customCode?: string;
+    upiUtrRef?: string;
     notes?: string;
   }) => { success: boolean; message: string; remittance?: RiderRemittanceSubmission };
   approveRiderCashRemittance: (
@@ -886,6 +1065,7 @@ interface StoreContextType {
     reason: string,
     rejectedBy: string
   ) => { success: boolean; message: string };
+  acknowledgeFinanceRemittancePopup: (remittanceId: string) => void;
   recordCarrierCodSettlement: (payload: {
     carrier: ExpressCarrierName;
     bankUtrNumber: string;
@@ -1519,6 +1699,7 @@ interface StoreContextType {
     riderName?: string;
     collectedAmount?: number;
     paymentMethodCollected?: 'cash' | 'doorstep_upi_qr';
+    paymentPodImageUrl?: string;
     podImageUrl?: string;
     receiverName?: string;
     note?: string;
@@ -1531,7 +1712,15 @@ interface StoreContextType {
     initialMessage: string;
     customerName?: string;
     customerPhone?: string;
+    customerWhatsappNumber?: string;
+    isMobileOnWhatsapp?: boolean;
     customerEmail?: string;
+    abandonedCartItems?: AbandonedCartSnapshotItem[];
+    abandonedCartTotal?: number;
+    cartAbandonedAt?: string;
+    botNudgeSentAt?: string;
+    escalatedReason?: 'cart_no_response_5m' | 'manual_customer' | 'keyword_match';
+    premadeWhatsappMessage?: string;
     existingMessages?: Array<{ sender: 'user' | 'bot'; text: string; timestamp?: string }>;
   }) => CustomerExecutiveChatSession;
   sendCustomerChatMessage: (sessionId: string, text: string) => { success: boolean; message: string };
@@ -1549,6 +1738,20 @@ interface StoreContextType {
     sessionId: string,
     resolvedBy?: string
   ) => { success: boolean; message: string };
+  markSessionWhatsappFollowupSent: (sessionId: string) => void;
+
+  // Storefront Automated Notifications & Abandoned Cart Recovery Engine
+  storeNotifications: StoreNotification[];
+  latestNotificationToast: StoreNotification | null;
+  pushStoreNotification: (notif: Omit<StoreNotification, 'id' | 'createdAt' | 'isRead'>) => StoreNotification;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+  clearStoreNotifications: () => void;
+  dismissLatestNotificationToast: () => void;
+  abandonedCartTracker: AbandonedCartTrackerState;
+  markCustomerRespondedToBot: () => void;
+  triggerAbandonedCartBotNudgeNow: () => { success: boolean; message: string };
+  triggerAbandonedCartEscalationNow: () => { success: boolean; message: string; sessionId?: string };
 
   // FBA Inbound to HubOS -> Receiving Scan (Partial Short/DEQ Reject) -> Auto GRN -> Pallet Putaway
   fbaInboundRequests: FbaInboundRequest[];
@@ -1613,6 +1816,268 @@ interface StoreContextType {
     outletId: string,
     productIds?: string[]
   ) => { success: boolean; message: string; clampedCount: number };
+
+  // Service Store Mode Switcher (Sale Store <-> Service Store) & Complete Service Lifecycle
+  activeStoreMode: ActiveStoreMode;
+  setActiveStoreMode: (mode: ActiveStoreMode) => void;
+  serviceCategories: ServiceCategoryItem[];
+  addServiceCategory: (payload: {
+    name: string;
+    description: string;
+    subCategories?: Array<{ name: string; defaultBasicCharge: number }>;
+  }) => { success: boolean; message: string; category?: ServiceCategoryItem };
+  updateServiceCategory: (
+    categoryId: string,
+    updates: { name?: string; description?: string }
+  ) => { success: boolean; message: string };
+  deleteServiceCategory: (categoryId: string) => { success: boolean; message: string };
+  addServiceSubCategory: (
+    categoryId: string,
+    payload: { name: string; defaultBasicCharge: number }
+  ) => { success: boolean; message: string };
+  updateServiceSubCategory: (
+    categoryId: string,
+    subCategoryId: string,
+    updates: { name?: string; defaultBasicCharge?: number }
+  ) => { success: boolean; message: string };
+  deleteServiceSubCategory: (
+    categoryId: string,
+    subCategoryId: string
+  ) => { success: boolean; message: string };
+  bulkUpsertServiceCategories: (
+    rows: Array<{
+      categoryName: string;
+      categoryDescription?: string;
+      subCategoryName: string;
+      defaultBasicCharge: number;
+    }>
+  ) => { success: boolean; message: string; createdCategories: number; addedSubCategories: number };
+  updateServiceCategoryCommission: (
+    categoryId: string,
+    payload: {
+      adminCommissionPercent: number;
+      adminFixedFee?: number;
+      subCategoryOverrides?: Record<string, number | undefined>;
+    }
+  ) => { success: boolean; message: string };
+  serviceListings: ServiceListing[];
+  serviceRequests: ServiceRequest[];
+  addServiceListing: (
+    payload: Omit<ServiceListing, 'id' | 'createdAt' | 'updatedAt' | 'providerId' | 'providerName' | 'providerPhone' | 'outletId' | 'outletName'> & {
+      providerName?: string;
+      providerPhone?: string;
+    }
+  ) => { success: boolean; message: string; listing?: ServiceListing };
+  updateServiceListing: (id: string, updates: Partial<ServiceListing>) => { success: boolean; message: string };
+  deleteServiceListing: (id: string) => { success: boolean; message: string };
+  toggleServiceListingActive: (id: string) => void;
+  submitServiceRequest: (payload: {
+    serviceListingId?: string;
+    categoryId: string;
+    subCategoryId: string;
+    productName: string;
+    issueDescription: string;
+    basicCharge: number;
+    termsAccepted: boolean;
+    termsTextSnapshot?: string;
+    customerName: string;
+    customerPhone: string;
+    customerEmail?: string;
+    customerAddress: string;
+    customerPincode: string;
+  }) => { success: boolean; message: string; request?: ServiceRequest };
+  acceptServiceRequest: (
+    requestId: string,
+    assignedServiceManId?: string
+  ) => { success: boolean; message: string };
+  rejectServiceRequest: (
+    requestId: string,
+    reason: string
+  ) => { success: boolean; message: string };
+  assignServiceManToRequest: (
+    requestId: string,
+    serviceManId: string
+  ) => { success: boolean; message: string };
+  createServiceQuotation: (
+    requestId: string,
+    payload: {
+      items: Omit<ServiceQuotationLineItem, 'id'>[];
+      basicChargeAdjusted: boolean;
+      warrantyDays: number;
+      notes: string;
+    }
+  ) => { success: boolean; message: string };
+  acceptServiceQuotation: (requestId: string) => { success: boolean; message: string };
+  generateServiceInvoice: (
+    requestId: string,
+    payload?: { taxPercent?: number; notes?: string }
+  ) => { success: boolean; message: string; invoiceNumber?: string };
+  markServiceRequestCompleted: (
+    requestId: string,
+    completionNote?: string
+  ) => { success: boolean; message: string };
+  submitCustomerServicePayment: (
+    requestId: string,
+    payload: { method: 'upi' | 'cash' | 'card' | 'online'; referenceId?: string }
+  ) => { success: boolean; message: string };
+  collectPaymentAndCloseServiceRequest: (
+    requestId: string,
+    note?: string,
+    paymentMethod?: 'upi' | 'cash' | 'card' | 'online'
+  ) => { success: boolean; message: string };
+  reopenServiceRequestUnderWarranty: (
+    requestId: string,
+    reason: string
+  ) => { success: boolean; message: string };
+  providerReopenServiceTicket: (
+    requestId: string,
+    reason: string
+  ) => { success: boolean; message: string };
+  providerCloseServiceTicket: (
+    requestId: string,
+    note?: string
+  ) => { success: boolean; message: string };
+  createServiceManStaff: (payload: {
+    name: string;
+    phone: string;
+    email: string;
+    password: string;
+    specialization?: string;
+    outletId?: string;
+  }) => { success: boolean; message: string; account?: UserAccount };
+  updateServiceManStaff: (
+    id: string,
+    updates: Partial<UserAccount>
+  ) => { success: boolean; message: string };
+  deleteServiceManStaff: (id: string) => { success: boolean; message: string };
+
+  // Catalogue Manager & Staff: SKU Bundles / Qty Packs, Store Relisting, Smart Suggestions & Buy Together Combos
+  smartSuggestionRules: SmartCategorySuggestionRule[];
+  buyTogetherCombos: BuyTogetherComboRule[];
+  createBundleProduct: (payload: {
+    title: string;
+    sku?: string;
+    brand?: string;
+    description: string;
+    categoryId: ProductCategory;
+    subCategoryId?: string;
+    subCategoryName?: string;
+    bundleType: 'qty_pack' | 'multi_product';
+    items: Array<{ productId: string; qty: number }>;
+    sellingPrice: number;
+    mrp?: number;
+    images: string[];
+    stockOnHand: number;
+    targetOutletId?: string; // 'all' or specific outletId
+    warrantyMonths?: number;
+  }) => { success: boolean; message: string; product?: Product };
+  updateBundleProduct: (
+    productId: string,
+    payload: {
+      title: string;
+      sku?: string;
+      brand?: string;
+      description: string;
+      categoryId: ProductCategory;
+      subCategoryId?: string;
+      subCategoryName?: string;
+      bundleType: 'qty_pack' | 'multi_product';
+      items: Array<{ productId: string; qty: number }>;
+      sellingPrice: number;
+      mrp?: number;
+      images: string[];
+      stockOnHand: number;
+      targetOutletId?: string;
+      warrantyMonths?: number;
+    }
+  ) => { success: boolean; message: string };
+  deleteBundleProduct: (productId: string) => { success: boolean; message: string };
+  saveSmartSuggestionRule: (
+    rule: Omit<SmartCategorySuggestionRule, 'id' | 'createdBy' | 'createdByRole' | 'updatedAt'> & {
+      id?: string;
+    }
+  ) => { success: boolean; message: string };
+  deleteSmartSuggestionRule: (ruleId: string) => { success: boolean; message: string };
+  toggleSmartSuggestionRule: (ruleId: string) => { success: boolean; message: string };
+  saveBuyTogetherCombo: (
+    combo: Omit<BuyTogetherComboRule, 'id' | 'createdBy' | 'createdByRole' | 'updatedAt'> & {
+      id?: string;
+    }
+  ) => { success: boolean; message: string };
+  deleteBuyTogetherCombo: (comboId: string) => { success: boolean; message: string };
+  toggleBuyTogetherCombo: (comboId: string) => { success: boolean; message: string };
+  createCatalogueStaffAccount: (payload: {
+    name: string;
+    phone: string;
+    email: string;
+    password: string;
+  }) => { success: boolean; message: string; account?: UserAccount };
+  toggleCatalogueStaffAccount: (id: string) => { success: boolean; message: string };
+  deleteCatalogueStaffAccount: (id: string) => { success: boolean; message: string };
+
+  // Anti-Fraud & Risk Shield Audit Logs
+  fraudIncidentLogs: FraudIncidentLog[];
+  clearFraudIncidentLogs: () => void;
+
+  // Centralized RBAC, Granular Permissions, Immutable Audit Logs & Security Health
+  rbacRoles: RbacRoleDefinition[];
+  rbacAuditLogs: RbacAuditLogEntry[];
+  currentRbacSubject: RbacSubject;
+  securityHealthReport: RbacSecurityHealthReport;
+  checkPermission: (
+    module: RbacModuleId,
+    action: PermissionAction,
+    resource?: RbacResourceScope
+  ) => RbacDecision;
+  logRbacAudit: (entry: {
+    eventType: RbacAuditEventType;
+    action: string;
+    module: RbacModuleId | 'auth' | 'routing' | 'api';
+    recordRef?: string;
+    status?: 'success' | 'denied' | 'error';
+    detail: string;
+  }) => void;
+  createRbacRole: (payload: {
+    id?: string;
+    name: string;
+    description: string;
+    department: RbacDepartment;
+    allowedDepartments: RbacDepartment[];
+    permissions: RolePermissionMatrix;
+  }) => { success: boolean; message: string; role?: RbacRoleDefinition };
+  updateRbacRole: (
+    roleId: string,
+    updates: Partial<
+      Pick<RbacRoleDefinition, 'name' | 'description' | 'department' | 'allowedDepartments' | 'permissions'>
+    >
+  ) => { success: boolean; message: string };
+  duplicateRbacRole: (
+    sourceRoleId: string,
+    newName: string
+  ) => { success: boolean; message: string; role?: RbacRoleDefinition };
+  toggleRbacRoleActive: (roleId: string, isActive: boolean) => { success: boolean; message: string };
+  updateUserRbacAssignment: (
+    userId: string,
+    updates: {
+      role?: Role;
+      additionalRoles?: string[];
+      department?: UserAccount['department'];
+      allowedDepartments?: RbacDepartment[];
+      allowedOutletIds?: string[];
+      allowedWarehouseIds?: string[];
+    }
+  ) => { success: boolean; message: string };
+  grantTemporaryPermission: (
+    userId: string,
+    payload: {
+      module: RbacModuleId;
+      actions: PermissionAction[];
+      expiresAt: string;
+      reason: string;
+      departmentOverride?: RbacDepartment;
+    }
+  ) => { success: boolean; message: string };
+  revokeTemporaryPermission: (userId: string, grantId: string) => { success: boolean; message: string };
 }
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
@@ -2236,6 +2701,59 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [activePromotionalPage, setActivePromotionalPage] = useState<PromotionalPage | null>(null);
 
+  // Anti-Fraud Incident Logs & Authoritative Server Clock Sync
+  const [fraudIncidentLogs, setFraudIncidentLogs] = useState<FraudIncidentLog[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}fraud_incident_logs`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    syncServerClock();
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `${STORAGE_KEY_PREFIX}fraud_incident_logs`,
+        JSON.stringify(fraudIncidentLogs.slice(0, 200))
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }, [fraudIncidentLogs]);
+
+  const recordFraudIncident = (params: {
+    type: FraudIncidentType;
+    severity: 'high' | 'medium';
+    actorName?: string;
+    actorPhone?: string;
+    actorEmail?: string;
+    summary: string;
+    detail: string;
+  }) => {
+    const entry: FraudIncidentLog = {
+      id: `frd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: params.type,
+      severity: params.severity,
+      actorName: params.actorName || currentUser?.name || 'Customer',
+      actorPhone: params.actorPhone || currentUser?.phone,
+      actorEmail: params.actorEmail || currentUser?.email,
+      summary: params.summary,
+      detail: params.detail,
+      timestamp: new Date(getTrustedNowMs()).toISOString(),
+    };
+    setFraudIncidentLogs((prev) => [entry, ...prev].slice(0, 200));
+  };
+
+  const clearFraudIncidentLogs = () => {
+    if (currentRole !== 'super_admin') return;
+    setFraudIncidentLogs([]);
+  };
+
   // Return, Refund, Replacement & Exchange Structure as per Category
   const [categoryReturnPolicies, setCategoryReturnPolicies] = useState<CategoryReturnPolicy[]>(() => {
     try {
@@ -2564,6 +3082,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return saved ? JSON.parse(saved) : INITIAL_LEDGER_ENTRIES;
   });
 
+  const [storeChargeSettings, setStoreChargeSettings] = useState<StoreChargeSettings>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}storeChargeSettings`);
+      return saved ? { ...DEFAULT_STORE_CHARGE_SETTINGS, ...JSON.parse(saved) } : DEFAULT_STORE_CHARGE_SETTINGS;
+    } catch {
+      return DEFAULT_STORE_CHARGE_SETTINGS;
+    }
+  });
+
+  const [storePayoutRequests, setStorePayoutRequests] = useState<StorePayoutRequest[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}storePayoutRequests`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}storeChargeSettings`, JSON.stringify(storeChargeSettings));
+  }, [storeChargeSettings]);
+
+  useEffect(() => {
+    safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}storePayoutRequests`, JSON.stringify(storePayoutRequests));
+  }, [storePayoutRequests]);
+
   const [barcodeRecords, setBarcodeRecords] = useState<ProductBarcodeRecord[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}barcodeRecords`);
     return saved ? JSON.parse(saved) : INITIAL_BARCODE_RECORDS;
@@ -2630,6 +3174,180 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}paymentTransactions`);
     return saved ? JSON.parse(saved) : [];
   });
+
+  // 15-Day Transaction Retention & Daily Auto-Delete Cancelled Transactions Stats
+  const [transactionRetentionStats, setTransactionRetentionStats] = useState<{
+    retentionDays: number;
+    lastDailySweepDate: string;
+    lastSweepAt: string;
+    cancelledPurgedTotal: number;
+    expiredBeyond15DaysPurgedTotal: number;
+    lastRunCancelledPurged: number;
+    lastRunExpiredPurged: number;
+  }>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}txn_retention_stats_v1`);
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore
+    }
+    return {
+      retentionDays: 15,
+      lastDailySweepDate: '',
+      lastSweepAt: new Date().toISOString(),
+      cancelledPurgedTotal: 0,
+      expiredBeyond15DaysPurgedTotal: 0,
+      lastRunCancelledPurged: 0,
+      lastRunExpiredPurged: 0,
+    };
+  });
+
+  useEffect(() => {
+    safeLocalStorageSetItem(
+      `${STORAGE_KEY_PREFIX}txn_retention_stats_v1`,
+      JSON.stringify(transactionRetentionStats)
+    );
+  }, [transactionRetentionStats]);
+
+  const runTransactionRetentionSweep = (
+    purgeAllCancelledNow: boolean = false
+  ): { cancelledPurged: number; expiredPurged: number; message: string } => {
+    const RETENTION_MS = 15 * 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    const cutoff15Ms = nowMs - RETENTION_MS;
+    const todayKey = new Date(nowMs).toISOString().slice(0, 10);
+
+    const parseTs = (iso?: string): number => {
+      if (!iso) return nowMs;
+      const ms = new Date(iso).getTime();
+      return Number.isNaN(ms) ? nowMs : ms;
+    };
+
+    const isBeforeToday = (iso?: string): boolean => {
+      if (!iso) return false;
+      return iso.slice(0, 10) < todayKey;
+    };
+
+    let cancelledPurged = 0;
+    let expiredPurged = 0;
+
+    // 1. Orders: auto-delete cancelled transactions every day & retain only last 15 days
+    const nextOrders = orders.filter((ord) => {
+      const ts = parseTs(ord.createdAt);
+      const isCancelled = ord.orderStatus === 'cancelled';
+      if (isCancelled && (purgeAllCancelledNow || isBeforeToday(ord.createdAt))) {
+        cancelledPurged += 1;
+        return false;
+      }
+      if (ts < cutoff15Ms) {
+        expiredPurged += 1;
+        return false;
+      }
+      return true;
+    });
+    if (nextOrders.length !== orders.length) {
+      setOrders(nextOrders);
+    }
+
+    // 2. Payment Transactions: auto-delete cancelled/failed daily & retain only 15 days
+    const nextPaymentTxns = paymentTransactions.filter((txn) => {
+      const ts = parseTs(txn.createdAt);
+      const isCancelled =
+        txn.status === 'payment_failed' ||
+        txn.status === 'payment_expired' ||
+        txn.status === 'refunded';
+      if (isCancelled && (purgeAllCancelledNow || isBeforeToday(txn.createdAt))) {
+        cancelledPurged += 1;
+        return false;
+      }
+      if (ts < cutoff15Ms) {
+        expiredPurged += 1;
+        return false;
+      }
+      return true;
+    });
+    if (nextPaymentTxns.length !== paymentTransactions.length) {
+      setPaymentTransactions(nextPaymentTxns);
+    }
+
+    // 3. JE Cash Wallet Transactions: retain only 15 days
+    const nextJeCashTxns = jeCashTransactions.filter((txn) => {
+      const ts = parseTs(txn.timestamp);
+      if (ts < cutoff15Ms) {
+        expiredPurged += 1;
+        return false;
+      }
+      return true;
+    });
+    if (nextJeCashTxns.length !== jeCashTransactions.length) {
+      setJeCashTransactions(nextJeCashTxns);
+    }
+
+    // 4. WMS Transaction Logs: retain only 15 days
+    const nextWmsLogs = wmsTransactionLogs.filter((log) => {
+      const ts = parseTs(log.timestamp);
+      if (ts < cutoff15Ms) {
+        expiredPurged += 1;
+        return false;
+      }
+      return true;
+    });
+    if (nextWmsLogs.length !== wmsTransactionLogs.length) {
+      setWmsTransactionLogs(nextWmsLogs);
+    }
+
+    // 5. Payout Ledger Items: auto-delete cancelled/failed/reversed daily & retain only 15 days
+    const nextPayoutItems = payoutItems.filter((item) => {
+      const ts = parseTs(item.createdAt);
+      const isCancelled = item.status === 'failed' || item.status === 'reversed';
+      if (isCancelled && (purgeAllCancelledNow || isBeforeToday(item.createdAt))) {
+        cancelledPurged += 1;
+        return false;
+      }
+      if (ts < cutoff15Ms) {
+        expiredPurged += 1;
+        return false;
+      }
+      return true;
+    });
+    if (nextPayoutItems.length !== payoutItems.length) {
+      setPayoutItems(nextPayoutItems);
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    setTransactionRetentionStats((prev) => ({
+      retentionDays: 15,
+      lastDailySweepDate: todayKey,
+      lastSweepAt: nowIso,
+      cancelledPurgedTotal: prev.cancelledPurgedTotal + cancelledPurged,
+      expiredBeyond15DaysPurgedTotal: prev.expiredBeyond15DaysPurgedTotal + expiredPurged,
+      lastRunCancelledPurged: cancelledPurged,
+      lastRunExpiredPurged: expiredPurged,
+    }));
+
+    return {
+      cancelledPurged,
+      expiredPurged,
+      message:
+        cancelledPurged > 0 || expiredPurged > 0
+          ? `Retention sweep complete: ${cancelledPurged} cancelled & ${expiredPurged} expired (>15 days) transaction(s) removed.`
+          : 'All transactions are already clean within the 15-day retention window with no pending cancelled records.',
+    };
+  };
+
+  // Automatic Daily Cancelled Purge & 15-Day Transaction Retention Enforcement
+  useEffect(() => {
+    const checkAndRunDailySweep = () => {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      if (transactionRetentionStats.lastDailySweepDate !== todayKey) {
+        runTransactionRetentionSweep(true);
+      }
+    };
+    checkAndRunDailySweep();
+    const timer = window.setInterval(checkAndRunDailySweep, 60 * 60 * 1000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [whatsAppPaymentSubmissions, setWhatsAppPaymentSubmissions] = useState<WhatsAppPaymentSubmission[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}whatsAppSubmissions`);
@@ -2955,12 +3673,73 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
     const now = new Date();
     const tenMinsAgo = new Date(now.getTime() - 10 * 60000).toISOString();
+    const sixtyFiveMinsAgo = new Date(now.getTime() - 65 * 60000).toISOString();
+    const fiveMinsAgo = new Date(now.getTime() - 5 * 60000).toISOString();
+    const sampleAbandonedItems: AbandonedCartSnapshotItem[] = [
+      {
+        productId: 'prod-002',
+        productName: 'boAt Airdopes 141 ANC True Wireless Earbuds',
+        sku: 'JE-AU-BOAT-141',
+        quantity: 1,
+        unitPrice: 1299,
+      },
+      {
+        productId: 'prod-003',
+        productName: 'Anker PowerPort III 65W GaN Fast Wall Charger',
+        sku: 'JE-CH-AN-65W',
+        quantity: 1,
+        unitPrice: 2199,
+      },
+    ];
     return [
+      {
+        id: 'CHAT-2026-1002',
+        customerId: 'cust_demo_02',
+        customerName: 'Priya Nair',
+        customerPhone: '+91 98204 77612',
+        customerWhatsappNumber: '+91 98204 77612',
+        isMobileOnWhatsapp: true,
+        customerEmail: 'priya.nair@example.com',
+        topic: 'abandoned_cart',
+        status: 'waiting_for_executive',
+        createdAt: fiveMinsAgo,
+        updatedAt: fiveMinsAgo,
+        abandonedCartItems: sampleAbandonedItems,
+        abandonedCartTotal: 3498,
+        cartAbandonedAt: sixtyFiveMinsAgo,
+        botNudgeSentAt: fiveMinsAgo,
+        escalatedReason: 'cart_no_response_5m',
+        premadeWhatsappMessage: generateAbandonedCartWhatsAppMessage({
+          customerName: 'Priya Nair',
+          storeName: 'Javed Electronics',
+          items: sampleAbandonedItems,
+          cartTotal: 3498,
+          supportPhone: '+91 98390 12345',
+        }),
+        messages: [
+          {
+            id: 'msg_abnd_1',
+            sender: 'bot',
+            senderName: 'Javed Support AI',
+            text: 'Hi Priya! You added boAt Airdopes 141 ANC (JE-AU-BOAT-141) & Anker 65W GaN Charger (JE-CH-AN-65W) to your cart 1 hour ago. Would you like help completing your checkout?',
+            timestamp: new Date(now.getTime() - 5 * 60000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+          {
+            id: 'msg_abnd_2',
+            sender: 'system',
+            senderName: 'Auto-Escalation Engine',
+            text: 'Customer did not respond within 5 minutes of chatbot cart reminder. Automatically connected to Chat Executive with pre-made WhatsApp outreach message.',
+            timestamp: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+        ],
+      },
       {
         id: 'CHAT-2026-1001',
         customerId: 'cust_demo_01',
         customerName: 'Aarav Sharma',
         customerPhone: '+91 98201 44510',
+        customerWhatsappNumber: '+91 98201 44510',
+        isMobileOnWhatsapp: true,
         customerEmail: 'aarav.sharma@example.com',
         topic: 'refund',
         status: 'waiting_for_executive',
@@ -2991,6 +3770,117 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.setItem(`${STORAGE_KEY_PREFIX}customer_exec_chats_v1`, JSON.stringify(customerChatSessions));
     } catch {}
   }, [customerChatSessions]);
+
+  // Automated Storefront Notifications State (New Product, Price Drop, Sale Start, New Category, Abandoned Cart)
+  const [storeNotifications, setStoreNotifications] = useState<StoreNotification[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}store_notifications_v1`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    const now = Date.now();
+    return [
+      {
+        id: 'notif_seed_sale',
+        type: 'sale_start',
+        title: 'Festive & Maha Sale is LIVE!',
+        message: 'Exclusive deals are now live across Mobiles, Audio, and Smart Appliances with express delivery.',
+        createdAt: new Date(now - 25 * 60000).toISOString(),
+        isRead: false,
+        actionLabel: 'Explore Sale Deals',
+      },
+      {
+        id: 'notif_seed_drop',
+        type: 'price_drop',
+        title: 'Price Drop: boAt Airdopes 141 ANC',
+        message: 'Price dropped from ₹1,799 to ₹1,299! Grab yours before stock runs out.',
+        createdAt: new Date(now - 55 * 60000).toISOString(),
+        isRead: false,
+        productId: 'prod-002',
+        oldPrice: 1799,
+        newPrice: 1299,
+        actionLabel: 'View Deal',
+      },
+    ];
+  });
+
+  const [latestNotificationToast, setLatestNotificationToast] = useState<StoreNotification | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${STORAGE_KEY_PREFIX}store_notifications_v1`, JSON.stringify(storeNotifications.slice(0, 60)));
+    } catch {}
+  }, [storeNotifications]);
+
+  const pushStoreNotification = (
+    notif: Omit<StoreNotification, 'id' | 'createdAt' | 'isRead'>
+  ): StoreNotification => {
+    const created: StoreNotification = {
+      ...notif,
+      id: `notif_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`,
+      createdAt: new Date().toISOString(),
+      isRead: false,
+    };
+    setStoreNotifications((prev) => [created, ...prev].slice(0, 60));
+    setLatestNotificationToast(created);
+
+    // Trigger native browser notification if user has granted permission
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification(created.title, { body: created.message });
+      } catch {
+        // ignore in restricted iframes
+      }
+    }
+    return created;
+  };
+
+  useEffect(() => {
+    if (!latestNotificationToast) return;
+    const timer = setTimeout(() => {
+      setLatestNotificationToast((curr) => (curr?.id === latestNotificationToast.id ? null : curr));
+    }, 6500);
+    return () => clearTimeout(timer);
+  }, [latestNotificationToast]);
+
+  const markNotificationRead = (id: string) => {
+    setStoreNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+  };
+
+  const markAllNotificationsRead = () => {
+    setStoreNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+  };
+
+  const clearStoreNotifications = () => {
+    setStoreNotifications([]);
+  };
+
+  const dismissLatestNotificationToast = () => {
+    setLatestNotificationToast(null);
+  };
+
+  // Abandoned Cart 1-Hour Chatbot Nudge + 5-Minute No-Response Executive Auto-Escalation State
+  const [abandonedCartTracker, setAbandonedCartTracker] = useState<AbandonedCartTrackerState>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}abandoned_cart_tracker_v1`);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      cartUpdatedAt: null,
+      botReminderSentAt: null,
+      customerRespondedAfterBot: false,
+      escalatedToExecutiveAt: null,
+      escalatedSessionId: null,
+    };
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${STORAGE_KEY_PREFIX}abandoned_cart_tracker_v1`, JSON.stringify(abandonedCartTracker));
+    } catch {}
+  }, [abandonedCartTracker]);
 
   // FBA Inbound Requests (FOCO / FOFO / Seller -> HubOS Receiving -> Auto GRN -> Pallet Putaway)
   const [fbaInboundRequests, setFbaInboundRequests] = useState<FbaInboundRequest[]>(() => {
@@ -3730,9 +4620,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (currentUser.storeId && activeOutletId !== currentUser.storeId) {
         setActiveOutletId(currentUser.storeId);
       }
+    } else if (isAuthenticated && currentUser.role === 'pos_user') {
+      if (currentRole !== 'pos_user') {
+        setCurrentRoleState('pos_user');
+      }
+      if (currentUser.storeId && activeOutletId !== currentUser.storeId) {
+        setActiveOutletId(currentUser.storeId);
+      }
     } else if (isAuthenticated && currentUser.role === 'delivery_staff') {
       if (currentRole !== 'delivery_staff') {
         setCurrentRoleState('delivery_staff');
+      }
+    } else if (isAuthenticated && currentUser.role === 'service_provider') {
+      if (currentRole !== 'service_provider') {
+        setCurrentRoleState('service_provider');
+      }
+    } else if (isAuthenticated && currentUser.role === 'service_man') {
+      if (currentRole !== 'service_man') {
+        setCurrentRoleState('service_man');
       }
     }
   }, [isAuthenticated, currentUser, currentRole, activeOutletId]);
@@ -3842,6 +4747,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Comprehensive Indian GST Calculation on Cart
   const cartGstCalculation = useMemo(() => {
+    const supplierState = resolveSupplierStateFromSettings(settings);
     return calculateOrderGstBreakdown({
       items: cart.map((it) => ({
         product: it.product,
@@ -3851,10 +4757,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       })),
       couponDiscount: cartCouponDiscount + cartBulkDiscount.discountAmount,
       deliveryFee: cartDeliveryFee,
-      customerState: currentUser.savedAddresses[0]?.state || 'Uttar Pradesh',
-      supplierStateCode: settings.gstStateCode || '09',
+      customerState: currentUser.savedAddresses[0]?.state || supplierState.stateName,
+      supplierStateCode: supplierState.stateCode,
     });
-  }, [cart, cartCouponDiscount, cartBulkDiscount.discountAmount, cartDeliveryFee, currentUser.savedAddresses, settings.gstStateCode]);
+  }, [cart, cartCouponDiscount, cartBulkDiscount.discountAmount, cartDeliveryFee, currentUser.savedAddresses, settings]);
 
   const cartTaxAmount = cartGstCalculation.totalTax;
 
@@ -3885,6 +4791,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCart((prev) => [...prev, { productId: product.id, quantity, selectedVariant: variant, product }]);
     }
 
+    // Start/refresh abandoned-cart 1-hour timer whenever SKU is added to cart
+    setAbandonedCartTracker({
+      cartUpdatedAt: new Date().toISOString(),
+      botReminderSentAt: null,
+      customerRespondedAfterBot: false,
+      escalatedToExecutiveAt: null,
+      escalatedSessionId: null,
+    });
+
     return {
       success: true,
       message: `Added ${product.name} to cart.`,
@@ -3892,7 +4807,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const removeFromCart = (productId: string) => {
-    setCart((prev) => prev.filter((item) => item.productId !== productId));
+    setCart((prev) => {
+      const next = prev.filter((item) => item.productId !== productId);
+      if (next.length === 0) {
+        setAbandonedCartTracker({
+          cartUpdatedAt: null,
+          botReminderSentAt: null,
+          customerRespondedAfterBot: false,
+          escalatedToExecutiveAt: null,
+          escalatedSessionId: null,
+        });
+      }
+      return next;
+    });
   };
 
   const updateCartQuantity = (productId: string, quantity: number) => {
@@ -3911,11 +4838,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCart((prev) =>
       prev.map((i) => (i.productId === productId ? { ...i, quantity } : i))
     );
+    setAbandonedCartTracker({
+      cartUpdatedAt: new Date().toISOString(),
+      botReminderSentAt: null,
+      customerRespondedAfterBot: false,
+      escalatedToExecutiveAt: null,
+      escalatedSessionId: null,
+    });
   };
 
   const clearCart = () => {
     setCart([]);
     setAppliedCoupon(null);
+    setAbandonedCartTracker({
+      cartUpdatedAt: null,
+      botReminderSentAt: null,
+      customerRespondedAfterBot: false,
+      escalatedToExecutiveAt: null,
+      escalatedSessionId: null,
+    });
   };
 
   const applyCoupon = (code: string) => {
@@ -3926,8 +4867,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { success: false, message: 'Invalid or expired coupon code.' };
     }
 
-    if (new Date(coupon.validUntil) < new Date()) {
+    if (new Date(coupon.validUntil).getTime() < getTrustedNowMs()) {
       return { success: false, message: 'This coupon has expired.' };
+    }
+
+    if (coupon.usageLimit > 0 && coupon.timesUsed >= coupon.usageLimit) {
+      recordFraudIncident({
+        type: 'coupon_abuse',
+        severity: 'medium',
+        summary: `Exhausted coupon attempt (${coupon.code})`,
+        detail: `Coupon reached usage limit (${coupon.timesUsed}/${coupon.usageLimit}).`,
+      });
+      return { success: false, message: 'This coupon has reached its maximum redemption limit.' };
+    }
+
+    // Per-customer single-use guard: prevent same customer/phone/email from reusing the same promo code
+    const userPhoneKey = normalizePhoneDigits(currentUser?.phone);
+    const userEmailKey = (currentUser?.email || '').trim().toLowerCase();
+    const alreadyUsedByCustomer = orders.some((ord) => {
+      if (ord.orderStatus === 'cancelled') return false;
+      if ((ord.couponCode || '').toUpperCase() !== normalized) return false;
+      const ordPhone = normalizePhoneDigits(ord.customer?.phone);
+      const ordEmail = (ord.customer?.email || '').trim().toLowerCase();
+      return (
+        (currentUser?.id && ord.userId === currentUser.id) ||
+        (userPhoneKey && ordPhone === userPhoneKey) ||
+        (userEmailKey && ordEmail === userEmailKey)
+      );
+    });
+
+    if (alreadyUsedByCustomer) {
+      recordFraudIncident({
+        type: 'coupon_abuse',
+        severity: 'medium',
+        summary: `Duplicate coupon reuse blocked (${coupon.code})`,
+        detail: `Customer attempted to reuse promo code ${coupon.code} already claimed on a previous order.`,
+      });
+      return {
+        success: false,
+        message: `You have already used coupon ${coupon.code} on a previous order (limit: 1 per customer).`,
+      };
     }
 
     if (cartSubtotal < coupon.minOrderValue) {
@@ -3945,28 +4924,62 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setAppliedCoupon(null);
   };
 
-  // JE Cash (Store Wallet) Balance Refill & Debit Engine
+  // JE Cash (Store Wallet) Balance Refill & Debit Engine (Protected against unverified customer self-refill)
   const refillJeCashBalance = (
     amount: number,
-    paymentMethodName = 'Instant UPI (PhonePe / GPay)',
-    transactionNote = 'JE Cash Balance Refill'
+    paymentMethodName = 'Admin Verified Settlement',
+    transactionNote = 'JE Cash Balance Credit'
   ) => {
-    if (amount <= 0) {
+    if (currentRole !== 'super_admin') {
+      recordFraudIncident({
+        type: 'wallet_self_refill_blocked',
+        severity: 'high',
+        summary: `Blocked unverified JE Cash self-refill (₹${amount})`,
+        detail: 'Unverified customer wallet self-credit attempt blocked by Fraud Shield.',
+      });
       return {
         success: false,
-        message: 'Please enter a valid amount (minimum ₹10).',
+        message:
+          'Direct JE Cash self-refill is disabled for fraud protection. JE Cash is credited only via verified refunds, delivered referral rewards, or Super Admin approval.',
         transactionId: '',
         newBalance: currentUser.rewardBalance || currentUser.jeCashBalance || 0,
       };
     }
 
-    // Refill incentive: ₹1,000+ receives 2% instant cashback bonus into JE Cash
-    const bonus = amount >= 1000 ? Math.round(amount * 0.02) : 0;
-    const totalCredit = amount + bonus;
     const currentBal = currentUser.rewardBalance || currentUser.jeCashBalance || 0;
+    if (amount <= 0 || amount > MAX_CLOSED_SYSTEM_PPI_WALLET_BALANCE_INR) {
+      return {
+        success: false,
+        message: `RBI Closed-System Store Credit cap: Maximum ₹${MAX_CLOSED_SYSTEM_PPI_WALLET_BALANCE_INR.toLocaleString('en-IN')} allowed per credit without full KYC.`,
+        transactionId: '',
+        newBalance: currentBal,
+      };
+    }
+
+    const totalCredit = Math.round(amount);
+    const bonus = 0;
     const updatedBal = currentBal + totalCredit;
-    const nowIso = new Date().toISOString();
+    if (updatedBal > MAX_CLOSED_SYSTEM_PPI_WALLET_BALANCE_INR) {
+      return {
+        success: false,
+        message: `RBI PPI Master Directions Limit: Closed-System JE Cash balance cannot exceed ₹${MAX_CLOSED_SYSTEM_PPI_WALLET_BALANCE_INR.toLocaleString('en-IN')} (current balance: ₹${currentBal.toLocaleString('en-IN')}). Refund excess directly to bank/UPI.`,
+        transactionId: '',
+        newBalance: currentBal,
+      };
+    }
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
     const txnId = `JECASH-REF-${Date.now().toString().slice(-6)}`;
+    appendStatutoryAuditLog({
+      authority: 'RBI_AML_269ST',
+      eventType: 'CLOSED_PPI_CREDIT',
+      severity: 'info',
+      actorName: currentUser.name || 'Super Admin',
+      actorRole: currentRole,
+      referenceId: txnId,
+      amountInr: totalCredit,
+      summary: `Credited ₹${totalCredit.toLocaleString('en-IN')} to Closed-System Store Credit (New Balance: ₹${updatedBal.toLocaleString('en-IN')} / ₹${MAX_CLOSED_SYSTEM_PPI_WALLET_BALANCE_INR.toLocaleString('en-IN')} cap).`,
+      legalBasis: 'RBI Master Directions on PPIs — Closed-System non-withdrawable store credit cap',
+    });
 
     setCurrentUser((prev) => ({
       ...prev,
@@ -4060,7 +5073,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       screenshotUrl?: string;
       utrNumber?: string;
     };
+    deferPaymentProof?: boolean;
     pickupCounterId?: string;
+    itemPickupLocations?: ItemPickupAssignment[];
   }): Promise<Order> => {
     // 0. Surge Throttling Protection Check
     if (isSurgeThrottleActive) {
@@ -4070,14 +5085,39 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
     }
 
-    // Segment D Fraud Protection Check: 100% COD blocked
+    // 0b. FOFO / COFO / FOCO Store Rider COD Guard
+    if (payload.deliveryType === 'delivery' && payload.paymentMethod === 'cod') {
+      const checkoutOutlet = activeOutlet || outlets[0];
+      if (checkoutOutlet && isNoRiderCodModel(checkoutOutlet.ownershipModel)) {
+        throw new Error(
+          `Rider COD is not allowed for ${checkoutOutlet.ownershipModel} store (${checkoutOutlet.name}). Please pay online or choose Store Pickup.`
+        );
+      }
+    }
+
+    // Anti-Fraud COD Risk Guard: blocks Segment D, 2+ RTO/failed history, and >2 open COD orders
     const currentCustomerPhone = payload.customer.phone || currentUser?.phone;
     const customerSegment = getCustomerSegment(currentCustomerPhone || currentUser?.id);
     const shouldBlockCod = settings.blockCodForSegmentD !== false;
-    if (shouldBlockCod && customerSegment === 'D' && payload.paymentMethod === 'cod' && !payload.isPartialPrepaidCod) {
-      throw new Error(
-        '100% Cash on Delivery is currently unavailable for this account. Please use Partial COD (advance booking deposit) or Full Prepaid.'
-      );
+    if (payload.paymentMethod === 'cod' && !payload.isPartialPrepaidCod) {
+      const codRisk = evaluateCodFraudRisk({
+        phone: currentCustomerPhone,
+        orders,
+        customerSegment,
+        blockCodForSegmentD: shouldBlockCod,
+      });
+      if (!codRisk.allowed) {
+        recordFraudIncident({
+          type: codRisk.incidentType || 'cod_rto_blocked',
+          severity: 'high',
+          actorName: payload.customer.name,
+          actorPhone: currentCustomerPhone,
+          actorEmail: payload.customer.email,
+          summary: `100% COD blocked (${codRisk.rtoCount} RTOs · ${codRisk.openCodCount} open COD)`,
+          detail: codRisk.reason || 'High-risk COD order blocked.',
+        });
+        throw new Error(codRisk.reason);
+      }
     }
 
     // 1. Generate collision-safe unique ID
@@ -4105,7 +5145,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const appliedCodExtraCharge = Math.max(0, payload.codExtraCharge || 0);
     const finalAmount = Math.max(0, baseFinalAmount - appliedPrepaidDiscount + appliedCodExtraCharge);
 
-    // Calculate comprehensive GST breakdown for the order
+    // 2b. Statutory Cash / COD Ceiling (Income Tax Act Sec 269ST < ₹2,00,000) & Rule 114B / PMLA ₹50k Cash Flag
+    const cashPayablePortion = payload.isPartialPrepaidCod
+      ? Math.max(0, payload.codBalanceOnDelivery ?? finalAmount)
+      : finalAmount;
+    const cashAmlCheck = evaluateCashAndAmlCompliance({
+      paymentMethod: payload.paymentMethod,
+      orderCashAmount: cashPayablePortion,
+      customerPhone: currentCustomerPhone,
+      existingOrders: orders,
+    });
+    if (!cashAmlCheck.allowed) {
+      appendStatutoryAuditLog({
+        authority: 'RBI_AML_269ST',
+        eventType: 'SEC_269ST_CASH_BLOCKED',
+        severity: 'critical',
+        actorName: payload.customer.name || 'Customer',
+        actorRole: currentRole,
+        referenceId: orderId,
+        amountInr: cashPayablePortion,
+        summary: `Blocked Cash/COD order of ₹${cashPayablePortion.toLocaleString('en-IN')} (Daily aggregate: ₹${cashAmlCheck.dailyCashAggregateAfterOrder.toLocaleString('en-IN')}).`,
+        legalBasis: 'Income Tax Act 1961 Section 269ST & Section 271DA (Cash receipt >= ₹2,00,000 prohibited)',
+      });
+      throw new Error(cashAmlCheck.reason);
+    }
+    if (cashAmlCheck.requiresPanAmlFlag) {
+      appendStatutoryAuditLog({
+        authority: 'RBI_AML_269ST',
+        eventType: 'HIGH_VALUE_CASH_PAN_ALERT',
+        severity: 'warning',
+        actorName: payload.customer.name || 'Customer',
+        actorRole: currentRole,
+        referenceId: orderId,
+        amountInr: cashPayablePortion,
+        summary: `High-value Cash/COD order ₹${cashPayablePortion.toLocaleString('en-IN')} flagged for PAN/KYC verification at delivery (${payload.customer.phone}).`,
+        legalBasis: 'Income Tax Rule 114B & PMLA High-Value Cash Reporting Threshold (>= ₹50,000)',
+      });
+    }
+
+    // Calculate comprehensive GST breakdown for the order using dynamic supplier state code
+    const supplierState = resolveSupplierStateFromSettings(settings);
     const gstCalc = calculateOrderGstBreakdown({
       items: cart.map((cartItem) => {
         const prod = products.find((p) => p.id === cartItem.productId) || cartItem.product;
@@ -4118,13 +5197,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }),
       couponDiscount: cartCouponDiscount + cartBulkDiscount.discountAmount,
       deliveryFee: deliveryFeeActual,
-      customerState: payload.customer.state || 'Uttar Pradesh',
-      supplierStateCode: settings.gstStateCode || '09',
+      customerState: payload.customer.state || supplierState.stateName,
+      supplierStateCode: supplierState.stateCode,
     });
 
     const isB2B = !!payload.customer.isB2B || !!payload.customer.gstin;
     const eWayBillNumber = finalAmount >= (settings.eWayBillThreshold || 50000)
-      ? `EWB-09-${Date.now().toString().slice(-8)}`
+      ? `EWB-${supplierState.stateCode}-${Date.now().toString().slice(-8)}`
       : undefined;
 
     const orderItems = cart.map((cartItem) => {
@@ -4219,10 +5298,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const isPureCod = payload.paymentMethod === 'cod' && !isPartialCod;
     const isPayOnCounter = payload.paymentMethod === 'store_pickup_pay';
     const isJeCashWallet = payload.paymentMethod === 'je_cash';
+    const isDeferredDirectUpi = Boolean(
+      payload.deferPaymentProof &&
+        (payload.paymentMethod === 'upi_qr' || (isPartialCod && (payload.partialPrepaidMethod || 'upi_qr') === 'upi_qr'))
+    );
 
-    // Payment screenshot is ONLY required for online prepaid transfers (UPI QR) or Partial COD advance deposits.
-    // Store Counter pickup (in-person settlement), Pure COD (collected by rider), and JE Cash NEVER require a screenshot.
-    const requiresPaymentVerification = !isPureCod && !isPayOnCounter && !isJeCashWallet;
+    // Payment screenshot is ONLY required upfront when proof is NOT deferred to the Direct UPI App return step.
+    // Direct UPI orders start strictly as payment_pending / pending and require UTR verification before confirmation.
+    const requiresPaymentVerification = !isPureCod && !isPayOnCounter && !isJeCashWallet && !isDeferredDirectUpi;
 
     if (requiresPaymentVerification && !payload.paymentProof?.screenshotUrl) {
       throw new Error(
@@ -4232,6 +5315,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
     }
 
+    // Anti-Fraud Unique UTR Verification: block missing, dummy, or reused UTR numbers
+    if (requiresPaymentVerification) {
+      const submittedUtr = normalizeUtr(payload.paymentProof?.utrNumber);
+      if (!isValidUtrFormat(submittedUtr)) {
+        recordFraudIncident({
+          type: 'invalid_utr',
+          severity: 'medium',
+          actorName: payload.customer.name,
+          actorPhone: currentCustomerPhone,
+          actorEmail: payload.customer.email,
+          summary: 'Invalid or missing UPI UTR reference rejected',
+          detail: `Submitted UTR "${payload.paymentProof?.utrNumber || '(empty)'}" failed 10-24 char bank reference validation.`,
+        });
+        throw new Error(
+          'A valid 12-digit UPI UTR / Bank Reference Number is mandatory for payment verification (e.g., 432198765432).'
+        );
+      }
+
+      const dupCheck = findDuplicateUtrUsage(submittedUtr, orders, serviceRequests);
+      if (dupCheck.isDuplicate) {
+        recordFraudIncident({
+          type: 'duplicate_utr',
+          severity: 'high',
+          actorName: payload.customer.name,
+          actorPhone: currentCustomerPhone,
+          actorEmail: payload.customer.email,
+          summary: `Duplicate UTR reuse blocked (${submittedUtr})`,
+          detail: `UTR ${submittedUtr} was already submitted on ${dupCheck.usedInRef}.`,
+        });
+        throw new Error(
+          `Duplicate payment reference detected! UTR "${submittedUtr}" has already been used on ${dupCheck.usedInRef}. Please enter the unique UTR for this transaction.`
+        );
+      }
+    }
+
     const isUpiPayment = payload.paymentMethod === 'upi_qr' || Boolean(payload.paymentProof?.screenshotUrl);
     const isOnlinePrepaid =
       isJeCash ||
@@ -4239,11 +5357,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         payload.paymentMethod
       );
 
-    // Pure COD and Store Counter pickup orders do not require advance payment verification,
-    // whereas Full Prepaid and Partial COD orders require payment verification first.
-    const initialStatus: OrderStatus = requiresPaymentVerification ? 'payment_verifying' : 'pending';
+    // Direct UPI deferred orders start in payment_pending until UTR is submitted & Admin verifies exact bank credit.
+    const initialStatus: OrderStatus = isDeferredDirectUpi
+      ? 'payment_pending'
+      : requiresPaymentVerification
+      ? 'payment_verifying'
+      : 'pending';
 
-    const paymentStatus: PaymentStatus = isJeCash ? 'paid' : requiresPaymentVerification ? 'verifying' : 'pending';
+    const paymentStatus: PaymentStatus = isJeCash
+      ? 'paid'
+      : isDeferredDirectUpi
+      ? 'pending'
+      : requiresPaymentVerification
+      ? 'verifying'
+      : 'pending';
 
     // 4. Generate dynamic QR code for order
     const trackingUrl = buildOrderTrackingUrl(orderId);
@@ -4314,6 +5441,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         chosenCounter?.contactPerson || activeOutlet?.managerName || 'Imran Siddiqui (Store Counter Head)',
       pickupStoreContactPhone:
         chosenCounter?.contactPhone || settings.phone || '+91 98390 11223',
+      itemPickupLocations:
+        payload.deliveryType === 'store_pickup' && payload.itemPickupLocations && payload.itemPickupLocations.length > 0
+          ? payload.itemPickupLocations
+          : undefined,
       customerPickupCode8Digit: generatedCustomerCode8Digit,
       riderPickupCode8Digit: generatedRiderCode8Digit,
       customer: {
@@ -4364,8 +5495,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             transactionId: payload.paymentProof?.utrNumber || generatedTxnId,
             utrNumber: payload.paymentProof?.utrNumber,
             screenshotUrl: payload.paymentProof?.screenshotUrl,
-            paidAt: nowIso,
-            submittedAt: nowIso,
+            expectedAmount: isPartialCod ? payload.partialPrepaidAmount || finalAmount : finalAmount,
+            paidAt: isDeferredDirectUpi ? undefined : nowIso,
+            submittedAt: isDeferredDirectUpi ? undefined : nowIso,
             verifiedBy: isUpiPayment
               ? undefined
               : isJeCash
@@ -4380,7 +5512,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         {
           status: initialStatus,
           timestamp: nowIso,
-          note: isPartialCod
+          note: isDeferredDirectUpi
+            ? `Direct UPI App Payment initiated for ₹${(isPartialCod ? payload.partialPrepaidAmount || finalAmount : finalAmount).toLocaleString('en-IN')}. Awaiting UPI payment & UTR submission (Status: PENDING).`
+            : isPartialCod
             ? `Partial Prepaid (₹${(payload.partialPrepaidAmount || 0).toLocaleString('en-IN')}) screenshot submitted for verification; balance ₹${(payload.codBalanceOnDelivery || 0).toLocaleString('en-IN')} payable to rider on delivery (COD).`
             : requiresPaymentVerification
             ? `Full Prepaid payment proof submitted by customer (UTR/Ref: ${payload.paymentProof?.utrNumber || 'Attached'}). Awaiting Admin/Store payment verification.`
@@ -4507,8 +5641,47 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     note?: string,
     updatedBy: string = 'Authorized Staff'
   ) => {
-    // Check strict progression ranking: Once status advances, cannot revert to previous stages
     const targetOrder = orders.find((o) => o.id === orderId);
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+
+    // Cross-store isolation: store/seller roles cannot mutate orders belonging to another outlet
+    if (
+      targetOrder &&
+      ['store_manager', 'outlet_owner', 'pos_user'].includes(currentRole) &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetOrder.outletId || targetOrder.dispatchDetails?.outletId,
+      })
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Cross-store order mutation blocked (#${orderId})`,
+        detail: `Store staff (${currentUser?.storeId || 'unassigned'}) attempted to move Order #${orderId} belonging to outlet "${targetOrder.outletId || 'unknown'}" to "${newStatus}".`,
+      });
+      return;
+    }
+
+    // Prevent sellers from marking an unverified prepaid order as Delivered to trigger false payouts
+    if (
+      targetOrder &&
+      newStatus === 'delivered' &&
+      !isSuperAdminActor &&
+      targetOrder.paymentMethod !== 'cod' &&
+      targetOrder.paymentMethod !== 'store_pickup_pay' &&
+      targetOrder.paymentStatus !== 'verified_paid'
+    ) {
+      recordFraudIncident({
+        type: 'seller_payout_fraud_blocked',
+        severity: 'high',
+        summary: `Premature delivery of unpaid prepaid order blocked (#${orderId})`,
+        detail: `Attempted to mark prepaid Order #${orderId} as delivered while paymentStatus is "${targetOrder.paymentStatus}".`,
+      });
+      return;
+    }
+
     if (targetOrder && settings.strictStatusProgression !== false) {
       const currentRank = ORDER_STATUS_PROGRESSION_RANK[targetOrder.orderStatus] || 0;
       const targetRank = ORDER_STATUS_PROGRESSION_RANK[newStatus] || 0;
@@ -4650,9 +5823,575 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       })
     );
+
+    // Non-blocking WhatsApp CRM Automation lifecycle hook
+    if (targetOrder && targetOrder.customer?.phone) {
+      const triggerMap: Partial<Record<OrderStatus, 'order_packed' | 'order_dispatched' | 'order_delivered' | 'order_cancelled'>> = {
+        packed: 'order_packed',
+        out_for_delivery: 'order_dispatched',
+        delivered: 'order_delivered',
+        cancelled: 'order_cancelled',
+      };
+      const waTrigger = triggerMap[newStatus];
+      if (waTrigger) {
+        void triggerWhatsAppAutomationEvent({
+          triggerType: waTrigger,
+          phone: targetOrder.customer.phone,
+          customerName: targetOrder.customer.name,
+          orderId: targetOrder.id,
+          orderValue: targetOrder.finalTotal,
+          paymentStatus: targetOrder.paymentStatus,
+        }).catch(() => {
+          // Non-blocking: never interfere with core order status updates
+        });
+      }
+    }
+  };
+
+  // ============================================================================
+  // CENTRALIZED RBAC STATE, DENY-BY-DEFAULT ENGINE & IMMUTABLE AUDIT LOGS
+  // ============================================================================
+  const [rbacRoles, setRbacRoles] = useState<RbacRoleDefinition[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}rbac_roles`);
+      if (saved) {
+        const parsed: RbacRoleDefinition[] = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const existingIds = new Set(parsed.map((r) => r.id));
+          const missingDefaults = DEFAULT_RBAC_ROLES.filter((d) => !existingIds.has(d.id));
+          return [...parsed, ...missingDefaults];
+        }
+      }
+    } catch {
+      // Fall back to default role matrix
+    }
+    return DEFAULT_RBAC_ROLES;
+  });
+
+  const [rbacAuditLogs, setRbacAuditLogs] = useState<RbacAuditLogEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}rbac_audit_logs`);
+      if (saved) {
+        const parsed: RbacAuditLogEntry[] = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Fall back to empty log
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${STORAGE_KEY_PREFIX}rbac_roles`, JSON.stringify(rbacRoles));
+    } catch {
+      // Storage quota fallback
+    }
+  }, [rbacRoles]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${STORAGE_KEY_PREFIX}rbac_audit_logs`, JSON.stringify(rbacAuditLogs.slice(0, 1500)));
+    } catch {
+      // Storage quota fallback
+    }
+  }, [rbacAuditLogs]);
+
+  const currentRbacSubject: RbacSubject = useMemo(() => {
+    const liveAccount = accounts.find(
+      (a) =>
+        a.id === currentUser.id ||
+        (currentUser.email && a.email.toLowerCase() === currentUser.email.toLowerCase())
+    );
+    const effectiveRole = liveAccount?.role || currentRole || currentUser.role || 'customer';
+    const matchedRider =
+      effectiveRole === 'delivery_staff'
+        ? ridersList.find(
+            (r) =>
+              r.id === liveAccount?.linkedRiderId ||
+              (liveAccount?.email && r.email?.toLowerCase() === liveAccount.email.toLowerCase()) ||
+              (liveAccount?.phone &&
+                normalizeMobileForCheck(r.phone) === normalizeMobileForCheck(liveAccount.phone))
+          )
+        : undefined;
+
+    return {
+      id: liveAccount?.id || currentUser.id,
+      name: liveAccount?.name || currentUser.name,
+      email: liveAccount?.email || currentUser.email,
+      role: effectiveRole,
+      additionalRoles: liveAccount?.additionalRoles || currentUser.additionalRoles || [],
+      department: liveAccount?.department || currentUser.department,
+      allowedDepartments: liveAccount?.allowedDepartments || currentUser.allowedDepartments,
+      outletId: liveAccount?.outletId || currentUser.storeId,
+      storeId: liveAccount?.outletId || currentUser.storeId,
+      allowedOutletIds: liveAccount?.allowedOutletIds || currentUser.allowedOutletIds,
+      allowedWarehouseIds: liveAccount?.allowedWarehouseIds || currentUser.allowedWarehouseIds,
+      isAuthenticated,
+      isActive: liveAccount ? liveAccount.isActive !== false : true,
+      accountStatus: liveAccount?.accountStatus || 'active',
+      adminApprovalStatus: liveAccount?.adminApprovalStatus || 'approved',
+      temporaryGrants: liveAccount?.temporaryGrants || currentUser.temporaryGrants || [],
+      linkedRiderId: matchedRider?.id || liveAccount?.linkedRiderId || currentUser.linkedRiderId,
+    };
+  }, [accounts, currentUser, currentRole, isAuthenticated, ridersList]);
+
+  const logRbacAudit = (entry: {
+    eventType: RbacAuditEventType;
+    action: string;
+    module: RbacModuleId | 'auth' | 'routing' | 'api';
+    recordRef?: string;
+    status?: 'success' | 'denied' | 'error';
+    detail: string;
+    actorOverride?: { id: string; name: string; role: string; effectiveRoles?: string[] };
+  }) => {
+    const timestamp = new Date().toISOString();
+    const actorId = entry.actorOverride?.id || currentRbacSubject.id || 'anonymous';
+    const actorName = entry.actorOverride?.name || currentRbacSubject.name || 'Guest User';
+    const actorRole = entry.actorOverride?.role || currentRbacSubject.role || 'customer';
+    const effectiveRoles = entry.actorOverride?.effectiveRoles || [
+      actorRole,
+      ...(currentRbacSubject.additionalRoles || []),
+    ];
+    const status = entry.status || 'success';
+
+    setRbacAuditLogs((prev) => {
+      const prevHash = prev.length > 0 ? prev[0].integrityHash : 'GENESIS';
+      const integrityHash = computeAuditIntegrityHash(
+        `${timestamp}|${actorId}|${entry.action}|${entry.module}|${status}`,
+        prevHash
+      );
+      const newEntry: RbacAuditLogEntry = {
+        id: `audit-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        timestamp,
+        userId: actorId,
+        userName: actorName,
+        role: actorRole,
+        effectiveRoles,
+        eventType: entry.eventType,
+        action: entry.action,
+        module: entry.module,
+        recordRef: entry.recordRef,
+        department: String(currentRbacSubject.department || ''),
+        ipAddress: 'client-session',
+        status,
+        detail: entry.detail,
+        integrityHash,
+      };
+      return [newEntry, ...prev].slice(0, 1500);
+    });
+  };
+
+  const checkPermission = (
+    module: RbacModuleId,
+    action: PermissionAction,
+    resource?: RbacResourceScope
+  ): RbacDecision => {
+    return evaluateAccess(currentRbacSubject, module, action, rbacRoles, resource);
+  };
+
+  const securityHealthReport: RbacSecurityHealthReport = useMemo(() => {
+    return computeSecurityHealthReport({
+      accounts,
+      roles: rbacRoles,
+      auditLogs: rbacAuditLogs,
+    });
+  }, [accounts, rbacRoles, rbacAuditLogs]);
+
+  const createRbacRole = (payload: {
+    id?: string;
+    name: string;
+    description: string;
+    department: RbacDepartment;
+    allowedDepartments: RbacDepartment[];
+    permissions: RolePermissionMatrix;
+  }) => {
+    const perm = checkPermission('rbac_security', 'create');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'rbac.role.create',
+        module: 'rbac_security',
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return { success: false, message: perm.reason };
+    }
+    const cleanName = payload.name.trim();
+    if (!cleanName) return { success: false, message: 'Role name is required.' };
+    const cleanId = (payload.id || cleanName)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    if (!cleanId) return { success: false, message: 'Valid role identifier is required.' };
+    if (rbacRoles.some((r) => r.id === cleanId)) {
+      return { success: false, message: `Role ID "${cleanId}" already exists.` };
+    }
+    const now = new Date().toISOString();
+    const newRole: RbacRoleDefinition = {
+      id: cleanId,
+      name: cleanName,
+      description: payload.description.trim() || `Custom role for ${payload.department} department`,
+      department: payload.department,
+      allowedDepartments:
+        payload.allowedDepartments.length > 0 ? payload.allowedDepartments : [payload.department],
+      isSystem: false,
+      isActive: true,
+      permissions: payload.permissions,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: currentRbacSubject.name,
+    };
+    setRbacRoles((prev) => [...prev, newRole]);
+    logRbacAudit({
+      eventType: 'role_created',
+      action: 'rbac.role.create',
+      module: 'rbac_security',
+      recordRef: newRole.id,
+      status: 'success',
+      detail: `Created role "${newRole.name}" (${newRole.id}) in ${newRole.department} department.`,
+    });
+    return { success: true, message: `Role "${newRole.name}" created.`, role: newRole };
+  };
+
+  const updateRbacRole = (
+    roleId: string,
+    updates: Partial<
+      Pick<RbacRoleDefinition, 'name' | 'description' | 'department' | 'allowedDepartments' | 'permissions'>
+    >
+  ) => {
+    const perm = checkPermission('rbac_security', 'edit');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'rbac.role.update',
+        module: 'rbac_security',
+        recordRef: roleId,
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return { success: false, message: perm.reason };
+    }
+    const target = rbacRoles.find((r) => r.id === roleId);
+    if (!target) return { success: false, message: 'Role not found.' };
+    if (roleId === 'super_admin' && updates.permissions) {
+      return { success: false, message: 'Super Admin master permissions cannot be stripped.' };
+    }
+    setRbacRoles((prev) =>
+      prev.map((r) =>
+        r.id === roleId
+          ? {
+              ...r,
+              ...updates,
+              updatedAt: new Date().toISOString(),
+            }
+          : r
+      )
+    );
+    logRbacAudit({
+      eventType: updates.permissions ? 'permission_updated' : 'role_updated',
+      action: 'rbac.role.update',
+      module: 'rbac_security',
+      recordRef: roleId,
+      status: 'success',
+      detail: `Updated role "${target.name}" (${roleId}) — permissions refreshed live.`,
+    });
+    return { success: true, message: `Role "${target.name}" updated and live permissions refreshed.` };
+  };
+
+  const duplicateRbacRole = (sourceRoleId: string, newName: string) => {
+    const perm = checkPermission('rbac_security', 'create');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'rbac.role.duplicate',
+        module: 'rbac_security',
+        recordRef: sourceRoleId,
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return { success: false, message: perm.reason };
+    }
+    const source = rbacRoles.find((r) => r.id === sourceRoleId);
+    if (!source) return { success: false, message: 'Source role not found.' };
+    const cleanName = newName.trim() || `${source.name} Copy`;
+    const baseId = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40);
+    let candidateId = baseId || `${source.id}_copy`;
+    let suffix = 2;
+    while (rbacRoles.some((r) => r.id === candidateId)) {
+      candidateId = `${baseId || source.id}_${suffix++}`;
+    }
+    const now = new Date().toISOString();
+    const duplicated: RbacRoleDefinition = {
+      ...source,
+      id: candidateId,
+      name: cleanName,
+      isSystem: false,
+      isDeprecated: false,
+      canonicalRoleId: undefined,
+      isActive: true,
+      allowedDepartments: [...source.allowedDepartments],
+      permissions: Object.fromEntries(
+        Object.entries(source.permissions).map(([k, v]) => [k, [...(v || [])]])
+      ),
+      createdAt: now,
+      updatedAt: now,
+      createdBy: currentRbacSubject.name,
+    };
+    setRbacRoles((prev) => [...prev, duplicated]);
+    logRbacAudit({
+      eventType: 'role_duplicated',
+      action: 'rbac.role.duplicate',
+      module: 'rbac_security',
+      recordRef: `${sourceRoleId} -> ${duplicated.id}`,
+      status: 'success',
+      detail: `Duplicated role "${source.name}" into "${duplicated.name}" (${duplicated.id}).`,
+    });
+    return { success: true, message: `Duplicated "${source.name}" as "${duplicated.name}".`, role: duplicated };
+  };
+
+  const toggleRbacRoleActive = (roleId: string, isActive: boolean) => {
+    const perm = checkPermission('rbac_security', 'manage');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'rbac.role.toggle_status',
+        module: 'rbac_security',
+        recordRef: roleId,
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return { success: false, message: perm.reason };
+    }
+    if (roleId === 'super_admin' && !isActive) {
+      return { success: false, message: 'Protected: Super Admin role can never be deactivated.' };
+    }
+    const target = rbacRoles.find((r) => r.id === roleId);
+    if (!target) return { success: false, message: 'Role not found.' };
+    setRbacRoles((prev) =>
+      prev.map((r) =>
+        r.id === roleId ? { ...r, isActive, updatedAt: new Date().toISOString() } : r
+      )
+    );
+    logRbacAudit({
+      eventType: 'role_status_changed',
+      action: isActive ? 'rbac.role.activate' : 'rbac.role.deactivate',
+      module: 'rbac_security',
+      recordRef: roleId,
+      status: 'success',
+      detail: `${isActive ? 'Activated' : 'Deactivated'} role "${target.name}" (${roleId}).`,
+    });
+    return {
+      success: true,
+      message: `Role "${target.name}" is now ${isActive ? 'ACTIVE' : 'INACTIVE'}.`,
+    };
+  };
+
+  const updateUserRbacAssignment = (
+    userId: string,
+    updates: {
+      role?: Role;
+      additionalRoles?: string[];
+      department?: UserAccount['department'];
+      allowedDepartments?: RbacDepartment[];
+      allowedOutletIds?: string[];
+      allowedWarehouseIds?: string[];
+    }
+  ) => {
+    const perm = checkPermission('rbac_security', 'assign');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'rbac.user.assign_scope',
+        module: 'rbac_security',
+        recordRef: userId,
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return { success: false, message: perm.reason };
+    }
+    const target = accounts.find((a) => a.id === userId);
+    if (!target) return { success: false, message: 'User account not found.' };
+
+    // Last Super Admin protection
+    if (target.role === 'super_admin' && updates.role && updates.role !== 'super_admin') {
+      const otherActiveSuperAdmins = accounts.filter(
+        (a) =>
+          a.id !== userId &&
+          a.role === 'super_admin' &&
+          a.isActive !== false &&
+          a.accountStatus !== 'terminated' &&
+          a.accountStatus !== 'suspended'
+      );
+      if (otherActiveSuperAdmins.length === 0) {
+        return {
+          success: false,
+          message: 'Safety Lock: Cannot demote the last active Super Admin account.',
+        };
+      }
+    }
+
+    setAccounts((prev) =>
+      prev.map((acc) =>
+        acc.id === userId
+          ? {
+              ...acc,
+              ...(updates.role ? { role: updates.role } : {}),
+              ...(updates.additionalRoles !== undefined ? { additionalRoles: updates.additionalRoles } : {}),
+              ...(updates.department !== undefined ? { department: updates.department } : {}),
+              ...(updates.allowedDepartments !== undefined
+                ? { allowedDepartments: updates.allowedDepartments }
+                : {}),
+              ...(updates.allowedOutletIds !== undefined
+                ? { allowedOutletIds: updates.allowedOutletIds }
+                : {}),
+              ...(updates.allowedWarehouseIds !== undefined
+                ? { allowedWarehouseIds: updates.allowedWarehouseIds }
+                : {}),
+            }
+          : acc
+      )
+    );
+
+    logRbacAudit({
+      eventType: 'user_scope_updated',
+      action: 'rbac.user.assign_scope',
+      module: 'rbac_security',
+      recordRef: `${target.name} (${target.id})`,
+      status: 'success',
+      detail: `Updated roles/scopes for ${target.name}: primary=${updates.role || target.role}, extra=[${(updates.additionalRoles ?? target.additionalRoles ?? []).join(', ')}].`,
+    });
+    return { success: true, message: `Access roles and department/location scopes updated for ${target.name}.` };
+  };
+
+  const grantTemporaryPermission = (
+    userId: string,
+    payload: {
+      module: RbacModuleId;
+      actions: PermissionAction[];
+      expiresAt: string;
+      reason: string;
+      departmentOverride?: RbacDepartment;
+    }
+  ) => {
+    const perm = checkPermission('rbac_security', 'assign');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'rbac.temp_grant.issue',
+        module: 'rbac_security',
+        recordRef: userId,
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return { success: false, message: perm.reason };
+    }
+    const target = accounts.find((a) => a.id === userId);
+    if (!target) return { success: false, message: 'User account not found.' };
+    if (!payload.actions.length) return { success: false, message: 'Select at least one permission action.' };
+    const expMs = new Date(payload.expiresAt).getTime();
+    if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+      return { success: false, message: 'Expiry date/time must be in the future.' };
+    }
+    const grant = {
+      id: `tgrant-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      module: payload.module,
+      actions: payload.actions,
+      expiresAt: new Date(expMs).toISOString(),
+      grantedBy: currentRbacSubject.name,
+      grantedAt: new Date().toISOString(),
+      reason: payload.reason.trim() || 'Authorized temporary operational access',
+      departmentOverride: payload.departmentOverride,
+    };
+    setAccounts((prev) =>
+      prev.map((acc) =>
+        acc.id === userId
+          ? { ...acc, temporaryGrants: [grant, ...(acc.temporaryGrants || [])] }
+          : acc
+      )
+    );
+    logRbacAudit({
+      eventType: 'temp_grant_issued',
+      action: `temp_grant.${payload.module}`,
+      module: 'rbac_security',
+      recordRef: `${target.name} (${grant.id})`,
+      status: 'success',
+      detail: `Granted temporary [${payload.actions.join(', ')}] on ${payload.module} to ${target.name} until ${grant.expiresAt}. Reason: ${grant.reason}`,
+    });
+    return { success: true, message: `Temporary permission granted to ${target.name} until ${new Date(expMs).toLocaleString('en-IN')}.` };
+  };
+
+  const revokeTemporaryPermission = (userId: string, grantId: string) => {
+    const perm = checkPermission('rbac_security', 'manage');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'rbac.temp_grant.revoke',
+        module: 'rbac_security',
+        recordRef: `${userId}/${grantId}`,
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return { success: false, message: perm.reason };
+    }
+    const target = accounts.find((a) => a.id === userId);
+    if (!target) return { success: false, message: 'User account not found.' };
+    const nowIso = new Date().toISOString();
+    setAccounts((prev) =>
+      prev.map((acc) =>
+        acc.id === userId
+          ? {
+              ...acc,
+              temporaryGrants: (acc.temporaryGrants || []).map((g) =>
+                g.id === grantId
+                  ? { ...g, revokedAt: nowIso, revokedBy: currentRbacSubject.name }
+                  : g
+              ),
+            }
+          : acc
+      )
+    );
+    logRbacAudit({
+      eventType: 'temp_grant_revoked',
+      action: 'rbac.temp_grant.revoke',
+      module: 'rbac_security',
+      recordRef: `${target.name} (${grantId})`,
+      status: 'success',
+      detail: `Immediately revoked temporary grant ${grantId} for ${target.name}.`,
+    });
+    return { success: true, message: `Temporary permission immediately revoked for ${target.name}.` };
   };
 
   const verifyOrderPayment = (orderId: string, transactionId?: string) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    const isOwnCustomerOrder =
+      currentRbacSubject.role === 'customer' &&
+      Boolean(
+        targetOrder &&
+          (targetOrder.userId === currentRbacSubject.id ||
+            (currentRbacSubject.email &&
+              targetOrder.customer?.email?.toLowerCase() === currentRbacSubject.email.toLowerCase()))
+      );
+    const financePerm = checkPermission('finance', 'approve');
+    const orderPerm = checkPermission('orders', 'edit');
+
+    if (!isOwnCustomerOrder && !financePerm.allowed && !orderPerm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'finance.verify_order_payment',
+        module: 'finance',
+        recordRef: orderId,
+        status: 'denied',
+        detail: `Blocked unauthorized payment verification for order ${orderId}.`,
+      });
+      return;
+    }
+
     const txId = transactionId || `TXN-UPI-${Math.floor(1000000000 + Math.random() * 9000000000)}`;
     const nowIso = new Date().toISOString();
 
@@ -4666,7 +6405,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           paymentDetails: {
             transactionId: txId,
             paidAt: nowIso,
-            verifiedBy: 'Secure Payment Gateway Webhook',
+            verifiedBy: isOwnCustomerOrder ? 'Secure Payment Gateway Webhook' : currentRbacSubject.name,
           },
           statusHistory: [
             ...order.statusHistory,
@@ -4674,29 +6413,248 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               status: 'paid',
               timestamp: nowIso,
               note: `Payment verified successfully (Ref: ${txId})`,
-              updatedBy: 'Razorpay / UPI Gateway',
+              updatedBy: isOwnCustomerOrder ? 'Razorpay / UPI Gateway' : currentRbacSubject.name,
             },
           ],
         };
       })
     );
+    logRbacAudit({
+      eventType: 'approval_action',
+      action: 'finance.verify_order_payment',
+      module: 'finance',
+      recordRef: orderId,
+      status: 'success',
+      detail: `Verified payment for order ${orderId} (Ref: ${txId}).`,
+    });
   };
 
-  const approveUpiPayment = (orderId: string, notes?: string, adminName?: string) => {
-    const nowIso = new Date().toISOString();
+  const attachUpiIntentToOrder = (
+    orderId: string,
+    meta: {
+      upiIntentId: string;
+      upiIntentToken?: string;
+      upiTxnRef: string;
+      merchantVpa: string;
+      merchantName: string;
+      expectedAmount: number;
+      upiIntentExpiresAt: string;
+      upiUri: string;
+    }
+  ) => {
+    setOrders((prev) =>
+      prev.map((order) => {
+        if (order.id !== orderId) return order;
+        return {
+          ...order,
+          paymentDetails: {
+            ...order.paymentDetails,
+            upiIntentId: meta.upiIntentId,
+            upiIntentToken: meta.upiIntentToken,
+            upiTxnRef: meta.upiTxnRef,
+            merchantVpa: meta.merchantVpa,
+            merchantName: meta.merchantName,
+            expectedAmount: meta.expectedAmount,
+            upiIntentExpiresAt: meta.upiIntentExpiresAt,
+            upiUri: meta.upiUri,
+          },
+        };
+      })
+    );
+    setSelectedOrderForModal((prev) =>
+      prev && prev.id === orderId
+        ? {
+            ...prev,
+            paymentDetails: {
+              ...prev.paymentDetails,
+              upiIntentId: meta.upiIntentId,
+              upiIntentToken: meta.upiIntentToken,
+              upiTxnRef: meta.upiTxnRef,
+              merchantVpa: meta.merchantVpa,
+              merchantName: meta.merchantName,
+              expectedAmount: meta.expectedAmount,
+              upiIntentExpiresAt: meta.upiIntentExpiresAt,
+              upiUri: meta.upiUri,
+            },
+          }
+        : prev
+    );
+  };
+
+  const submitOrderUpiUtr = (
+    orderId: string,
+    proof: {
+      utrNumber: string;
+      screenshotUrl?: string;
+      upiAppSelected?: string;
+    }
+  ) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (!targetOrder) {
+      return { success: false, message: `Order ${orderId} not found.` };
+    }
+    const normalizedUtr = normalizeUtr(proof.utrNumber);
+    if (!isValidUtrFormat(normalizedUtr)) {
+      return {
+        success: false,
+        message: 'Enter a valid 10–24 character UPI UTR / Bank Reference number (minimum 6 digits).',
+      };
+    }
+    const dupCheck = findDuplicateUtrUsage(
+      normalizedUtr,
+      orders.filter((o) => o.id !== orderId),
+      serviceRequests
+    );
+    if (dupCheck.isDuplicate) {
+      recordFraudIncident({
+        type: 'duplicate_utr',
+        severity: 'high',
+        actorName: targetOrder.customer.name,
+        actorPhone: targetOrder.customer.phone,
+        summary: `Duplicate UTR reuse blocked (${normalizedUtr})`,
+        detail: `UTR ${normalizedUtr} submitted on Order ${orderId} was already used on ${dupCheck.usedInRef}.`,
+      });
+      return {
+        success: false,
+        message: `Duplicate payment reference detected! UTR "${normalizedUtr}" was already used on ${dupCheck.usedInRef}.`,
+      };
+    }
+
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
+    let updatedOrder: Order | null = null;
+    setOrders((prev) =>
+      prev.map((order) => {
+        if (order.id !== orderId) return order;
+        const nextOrder: Order = {
+          ...order,
+          paymentStatus: 'verifying',
+          orderStatus: 'payment_verifying',
+          paymentDetails: {
+            ...order.paymentDetails,
+            transactionId: normalizedUtr,
+            utrNumber: normalizedUtr,
+            screenshotUrl: proof.screenshotUrl || order.paymentDetails?.screenshotUrl,
+            upiAppSelected: proof.upiAppSelected || order.paymentDetails?.upiAppSelected || 'upi_app',
+            submittedAt: nowIso,
+            rejectionReason: undefined,
+          },
+          statusHistory: [
+            ...order.statusHistory,
+            {
+              status: 'payment_verifying',
+              timestamp: nowIso,
+              note: `Customer submitted UPI UTR ${normalizedUtr}${proof.upiAppSelected ? ` via ${proof.upiAppSelected}` : ''}. Status remains PENDING until Admin verifies exact bank credit.`,
+              updatedBy: order.customer.name,
+            },
+          ],
+        };
+        updatedOrder = nextOrder;
+        return nextOrder;
+      })
+    );
+    if (updatedOrder) {
+      setSelectedOrderForModal((prev) => (prev && prev.id === orderId ? updatedOrder : prev));
+    }
+
+    return {
+      success: true,
+      message: `UTR ${normalizedUtr} submitted for Order ${orderId}. Awaiting manual bank verification by Admin.`,
+    };
+  };
+
+  const approveUpiPayment = (
+    orderId: string,
+    notes?: string,
+    adminName?: string,
+    bankVerifiedAmount?: number
+  ) => {
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    const isFinanceActor = ['finance_admin', 'finance_manager'].includes(currentRole);
+    const isAuthorizedRole =
+      isSuperAdminActor || isFinanceActor || ['store_manager', 'outlet_owner'].includes(currentRole);
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (!targetOrder) {
+      return { success: false, message: `Order ${orderId} not found.` };
+    }
+    if (
+      !isAuthorizedRole ||
+      (!isFinanceActor &&
+        !canActorManageOutlet({
+          role: currentRole,
+          userRole: currentUser?.role,
+          userStoreId: currentUser?.storeId,
+          targetOutletId: targetOrder.outletId || targetOrder.dispatchDetails?.outletId,
+        }))
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Unauthorized UPI payment approval blocked (#${orderId})`,
+        detail: `Role "${currentRole}" attempted to approve UPI payment on Order #${orderId} outside authorized store/finance scope.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: Only Super Admin, Finance Admin/Manager, or the owning Store Manager can approve payment proofs.',
+      };
+    }
+
+    const expectedPayable =
+      targetOrder.paymentDetails?.expectedAmount ??
+      (targetOrder.isPartialPrepaidCod ? targetOrder.partialPrepaidAmount : undefined) ??
+      targetOrder.finalTotal;
+
+    if (bankVerifiedAmount !== undefined) {
+      const roundedVerified = Math.round(Number(bankVerifiedAmount) * 100) / 100;
+      const roundedExpected = Math.round(Number(expectedPayable) * 100) / 100;
+      if (!Number.isFinite(roundedVerified) || Math.abs(roundedVerified - roundedExpected) > 0.005) {
+        recordFraudIncident({
+          type: 'seller_payout_fraud_blocked',
+          severity: 'high',
+          summary: `UPI bank amount mismatch blocked (#${orderId})`,
+          detail: `Attempted to approve Order #${orderId} with bank credit ₹${roundedVerified.toFixed(2)} instead of locked payable ₹${roundedExpected.toFixed(2)}.`,
+        });
+        return {
+          success: false,
+          message: `Amount mismatch! Bank credited ₹${roundedVerified.toFixed(2)} does not match locked order payable ₹${roundedExpected.toFixed(2)}. Reject this payment instead.`,
+        };
+      }
+    }
+
+    const hasScreenshot = Boolean(targetOrder.paymentDetails?.screenshotUrl);
+    const hasValidUtr = isValidUtrFormat(
+      targetOrder.paymentDetails?.utrNumber || targetOrder.paymentDetails?.transactionId
+    );
+    if (!isSuperAdminActor && !hasScreenshot && !hasValidUtr) {
+      recordFraudIncident({
+        type: 'seller_payout_fraud_blocked',
+        severity: 'high',
+        summary: `Proof-less UPI approval blocked (#${orderId})`,
+        detail: `Attempted to approve UPI payment on Order #${orderId} without either a valid UTR or payment screenshot.`,
+      });
+      return {
+        success: false,
+        message: 'Cannot approve UPI payment without a valid UTR reference or uploaded payment screenshot.',
+      };
+    }
+
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
     let found = false;
 
     setOrders((prev) =>
       prev.map((order) => {
         if (order.id !== orderId) return order;
         found = true;
+        const verifiedAmt = bankVerifiedAmount !== undefined ? bankVerifiedAmount : expectedPayable;
         const updatedDetails = {
           ...order.paymentDetails,
           transactionId: order.paymentDetails?.transactionId || `UPI-APPROVED-${Date.now().toString().slice(-6)}`,
           paidAt: order.paymentDetails?.paidAt || nowIso,
           verifiedAt: nowIso,
-          verifiedBy: adminName || currentUser.name || 'Store Admin',
-          verificationNote: notes || 'UPI payment proof verified and approved by Store Admin',
+          verifiedBy: adminName || currentUser.name || 'Finance / Store Admin',
+          bankVerifiedAmount: verifiedAmt,
+          verificationNote:
+            notes || `Exact bank credit ₹${verifiedAmt.toFixed(2)} verified and approved by ${adminName || currentUser.name || 'Admin'}`,
+          rejectionReason: undefined,
         };
 
         return {
@@ -4710,8 +6668,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               status: 'in_progress',
               timestamp: nowIso,
               note: notes
-                ? `Payment approved: ${notes}. Order moved to In Progress.`
-                : `Payment approved by ${adminName || currentUser.name || 'Admin'}. Order moved to In Progress.`,
+                ? `Payment approved (₹${verifiedAmt.toFixed(2)} verified): ${notes}. Order moved to In Progress.`
+                : `Payment approved (₹${verifiedAmt.toFixed(2)} bank credit verified) by ${adminName || currentUser.name || 'Admin'}. Order moved to In Progress.`,
               updatedBy: adminName || currentUser.name || 'Admin',
             },
           ],
@@ -4726,7 +6684,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const rejectUpiPayment = (orderId: string, reason: string, adminName?: string) => {
-    const nowIso = new Date().toISOString();
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    const isFinanceActor = ['finance_admin', 'finance_manager'].includes(currentRole);
+    const isAuthorizedRole =
+      isSuperAdminActor || isFinanceActor || ['store_manager', 'outlet_owner'].includes(currentRole);
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (!targetOrder) {
+      return { success: false, message: `Order ${orderId} not found.` };
+    }
+    if (
+      !isAuthorizedRole ||
+      (!isFinanceActor &&
+        !canActorManageOutlet({
+          role: currentRole,
+          userRole: currentUser?.role,
+          userStoreId: currentUser?.storeId,
+          targetOutletId: targetOrder.outletId || targetOrder.dispatchDetails?.outletId,
+        }))
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Unauthorized UPI payment rejection blocked (#${orderId})`,
+        detail: `Role "${currentRole}" attempted to reject UPI payment on Order #${orderId} belonging to another store.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: Only Super Admin, Finance Admin/Manager, or the owning Store Manager can reject payment proofs.',
+      };
+    }
+
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
     let found = false;
 
     setOrders((prev) =>
@@ -4736,6 +6724,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return {
           ...order,
           paymentStatus: 'failed',
+          orderStatus: 'payment_pending',
           paymentDetails: {
             ...order.paymentDetails,
             rejectionReason: reason,
@@ -5463,6 +7452,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     proof: {
       collectedAmount?: number;
       paymentMethodCollected?: 'cash' | 'doorstep_upi_qr';
+      paymentPodImageUrl?: string;
       note?: string;
       receiverName?: string;
       podImageUrl?: string;
@@ -5497,14 +7487,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders((prev) =>
       prev.map((order) => {
         if (order.id !== orderId) return order;
+        const resolvedPaymentPod =
+          proof.paymentPodImageUrl ||
+          order.riderCodPaymentPodImageUrl ||
+          order.deliveryProof?.paymentPodImageUrl;
         return {
           ...order,
           orderStatus: 'delivered',
           paymentStatus: 'verified_paid',
           awaitingCustomerFeedback: !proof.customerFeedback,
+          riderCodPaymentPodImageUrl: resolvedPaymentPod,
           deliveryProof: {
             ...order.deliveryProof,
             ...proof,
+            paymentPodImageUrl: resolvedPaymentPod,
             timestamp: nowIso,
           },
           dispatchDetails: order.dispatchDetails
@@ -5647,12 +7643,47 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const approveDeliveryWithoutOtp = (orderId: string, approvalNote?: string) => {
     const targetOrder = orders.find((o) => o.id === orderId);
     if (!targetOrder) return { success: false, message: 'Order not found.' };
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    const isAuthorizedRole = isSuperAdminActor || ['store_manager', 'outlet_owner'].includes(currentRole);
+    if (
+      !isAuthorizedRole ||
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetOrder.outletId || targetOrder.dispatchDetails?.outletId,
+      })
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Unauthorized OTP-bypass approval blocked (#${orderId})`,
+        detail: `Role "${currentRole}" attempted to approve OTP-bypass delivery on Order #${orderId} outside its store scope.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: Only Super Admin or the owning Store Manager can approve OTP-bypass deliveries.',
+      };
+    }
+
     const bypassReq = targetOrder.otpBypassRequest;
     if (!bypassReq) {
       return { success: false, message: 'No OTP bypass request found for this order.' };
     }
+    if (!bypassReq.podImageUrl || !bypassReq.podImageUrl.trim()) {
+      recordFraudIncident({
+        type: 'otp_bypass_collusion_blocked',
+        severity: 'high',
+        summary: `No-POD OTP bypass approval blocked (#${orderId})`,
+        detail: `Blocked attempt to approve OTP-bypass delivery on Order #${orderId} without mandatory Proof-of-Delivery photo.`,
+      });
+      return {
+        success: false,
+        message: 'Blocked: Compulsory Proof-of-Delivery (POD) photo is missing. Cannot approve delivery without OTP.',
+      };
+    }
 
-    const nowIso = new Date().toISOString();
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
 
     // Call completeDelivery with verified POD
     completeDelivery(orderId, {
@@ -5993,8 +8024,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }),
         couponDiscount: newCouponDiscount + newBulkDiscount,
         deliveryFee: newDeliveryFee,
-        customerState: targetOrder.customer.state || 'Uttar Pradesh',
-        supplierStateCode: settings.gstStateCode || '09',
+        customerState: targetOrder.customer.state || resolveSupplierStateFromSettings(settings).stateName,
+        supplierStateCode: resolveSupplierStateFromSettings(settings).stateCode,
       });
 
       newTaxAmount = gstCalc.totalTax;
@@ -6308,28 +8339,102 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pickupAddress: string;
     pickupSlot?: string;
   }): { success: boolean; message: string; request?: ReturnExchangeRequest } => {
+    const matchedOrder = orders.find((o) => o.id === reqData.orderId);
+    const matchedProduct = products.find((p) => p.id === reqData.productId);
+    if (matchedOrder) {
+      if (matchedOrder.orderStatus !== 'delivered' && matchedOrder.orderStatus !== 'return_requested') {
+        recordFraudIncident({
+          type: 'return_window_blocked',
+          severity: 'medium',
+          actorName: reqData.customerName,
+          actorPhone: reqData.customerPhone,
+          summary: `Return attempted on undelivered Order #${matchedOrder.id}`,
+          detail: `Order status was "${matchedOrder.orderStatus}".`,
+        });
+        return {
+          success: false,
+          message: 'Returns or refunds can only be requested after the order has been delivered.',
+        };
+      }
+
+      // Block duplicate active or completed return/refund requests on the same order item
+      const existingDuplicate = returnExchangeRequests.find(
+        (r) =>
+          r.orderId === reqData.orderId &&
+          r.productId === reqData.productId &&
+          !['rejected', 'cancelled'].includes(r.status)
+      );
+      if (existingDuplicate) {
+        recordFraudIncident({
+          type: 'duplicate_return_blocked',
+          severity: 'high',
+          actorName: reqData.customerName,
+          actorPhone: reqData.customerPhone,
+          summary: `Duplicate return claim blocked for Order #${reqData.orderId}`,
+          detail: `Active/completed request #${existingDuplicate.id} (${existingDuplicate.status}) already exists for ${reqData.productName}.`,
+        });
+        return {
+          success: false,
+          message: `A ${existingDuplicate.requestType} request (#${existingDuplicate.id}) already exists for this item. Duplicate claims are not permitted.`,
+        };
+      }
+
+      const blockInfo = getOrderItemReturnBlockInfo(matchedOrder, matchedProduct);
+      if (blockInfo.blocked) {
+        return {
+          success: false,
+          message: blockInfo.message,
+        };
+      }
+    } else if (matchedProduct && (matchedProduct.isReturnable === false || matchedProduct.returnEligibleDays === 0)) {
+      return {
+        success: false,
+        message: 'This product is marked as Non-Returnable and is not eligible for return or replacement.',
+      };
+    }
+
     const policy = getCategoryReturnPolicy(reqData.categoryId);
-    const delivTime = new Date(reqData.deliveredAt).getTime();
-    const now = Date.now();
+    const authoritativeDeliveredIso =
+      matchedOrder?.deliveryProof?.timestamp || matchedOrder?.createdAt || reqData.deliveredAt;
+    const delivTime = new Date(authoritativeDeliveredIso).getTime();
+    const now = getTrustedNowMs();
     const windowMs = policy.windowDays > 0 ? policy.windowDays * 86400000 : (policy.windowHours || 48) * 3600000;
     const windowClosingAt = new Date(delivTime + windowMs).toISOString();
-    const isWithinWindow = now <= (delivTime + windowMs);
-    const diffMs = (delivTime + windowMs) - now;
+    const isWithinWindow = Number.isFinite(delivTime) && now <= delivTime + windowMs;
+    const diffMs = delivTime + windowMs - now;
     const daysRemaining = Math.max(0, Math.ceil(diffMs / 86400000));
 
     if (!isWithinWindow && policy.windowDays > 0) {
+      recordFraudIncident({
+        type: 'return_window_blocked',
+        severity: 'medium',
+        actorName: reqData.customerName,
+        actorPhone: reqData.customerPhone,
+        summary: `Expired return window blocked (Order #${reqData.orderId})`,
+        detail: `Server-verified return window closed on ${new Date(windowClosingAt).toLocaleDateString('en-IN')}.`,
+      });
       return {
         success: false,
         message: `The return/replacement window of ${policy.windowDays} days for this ${policy.categoryName} product closed on ${new Date(windowClosingAt).toLocaleDateString('en-IN')}.`,
       };
     }
 
+    // Clamp refundAmount strictly to the matched order item's paid total (never trust inflated client amounts)
+    const matchedOrderItem = matchedOrder?.items.find((it) => it.productId === reqData.productId);
+    const maxRefundAllowed = matchedOrderItem
+      ? matchedOrderItem.total
+      : Math.max(0, reqData.itemTotal);
+    const safeRefundAmount = Math.max(0, Math.min(reqData.refundAmount, maxRefundAllowed));
+
     const newId = `RET-${Date.now().toString().slice(-6)}`;
+    const nowIso = new Date(now).toISOString();
     const newRequest: ReturnExchangeRequest = {
       ...reqData,
+      deliveredAt: authoritativeDeliveredIso,
+      refundAmount: safeRefundAmount,
       id: newId,
       customerId: reqData.customerId || currentUser.id || 'cust_guest',
-      requestedAt: new Date().toISOString(),
+      requestedAt: nowIso,
       windowClosingAt,
       isWithinWindow: true,
       daysRemaining,
@@ -6337,7 +8442,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       statusHistory: [
         {
           status: 'requested',
-          timestamp: new Date().toISOString(),
+          timestamp: nowIso,
           note: `Customer submitted ${reqData.requestType.toUpperCase()} request. Reason: ${reqData.reason.replace(/_/g, ' ')}`,
           updatedBy: `${reqData.customerName} (Customer)`,
         },
@@ -6423,8 +8528,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const target = returnExchangeRequests.find((r) => r.id === requestId);
     if (!target) return { success: false, message: 'Return request not found.' };
 
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    const isAuthorizedRole = isSuperAdminActor || ['store_manager', 'outlet_owner'].includes(currentRole);
+    const linkedOrder = orders.find((o) => o.id === target.orderId);
+    if (
+      !isAuthorizedRole ||
+      (linkedOrder &&
+        !canActorManageOutlet({
+          role: currentRole,
+          userRole: currentUser?.role,
+          userStoreId: currentUser?.storeId,
+          targetOutletId: linkedOrder.outletId || linkedOrder.dispatchDetails?.outletId,
+        }))
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Unauthorized refund processing blocked (#${requestId})`,
+        detail: `Role "${currentRole}" attempted to process refund for Return #${requestId} outside authorized store scope.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: Only Super Admin or the owning Store Manager can settle return refunds.',
+      };
+    }
+
+    if (target.status === 'refund_processed') {
+      recordFraudIncident({
+        type: 'double_refund_blocked',
+        severity: 'high',
+        summary: `Duplicate return refund settlement blocked (#${requestId})`,
+        detail: `Return #${requestId} (Order #${target.orderId}) was already refunded via ${target.refundTransactionId || 'prior transaction'}.`,
+      });
+      return {
+        success: false,
+        message: `Refund for Return #${requestId} has already been processed and cannot be issued twice.`,
+      };
+    }
+
     const approver = approverName || currentUser.name || 'Finance Manager';
-    const nowIso = new Date().toISOString();
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
     const finalRefundTotal = target.refundAmount + (target.walletBonusAmount || 0);
     const txnId = transactionId || `RFD-TXN-${Date.now().toString().slice(-6)}`;
 
@@ -6476,6 +8619,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       })
     );
 
+    // Issue mandatory CGST Section 34 Credit Note for Tax Reversal & GSTR-1 CDNR Filing
+    const issuedCreditNote = issueGstCreditNote({
+      order: linkedOrder,
+      orderId: target.orderId,
+      returnRequestId: target.id,
+      customerName: target.customerName || linkedOrder?.customer?.name || 'Customer',
+      grossRefundAmount: target.refundAmount,
+      reason: `Sales Return Refund (${target.reason || 'Approved Return'}) — Item: ${target.productName}`,
+      issuedBy: approver,
+      settings,
+    });
+
     // Update order status
     setOrders((prev) =>
       prev.map((ord) => {
@@ -6490,7 +8645,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             {
               status: 'refunded',
               timestamp: nowIso,
-              note: `Refund of ₹${finalRefundTotal.toLocaleString('en-IN')} approved for item ${target.productName} by ${approver}`,
+              note: `Refund of ₹${finalRefundTotal.toLocaleString('en-IN')} approved for item ${target.productName} by ${approver} · GST Credit Note: ${issuedCreditNote.creditNoteNumber}`,
               updatedBy: approver,
             },
           ],
@@ -6581,8 +8736,39 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Product & Inventory actions
   const addProduct = (newProd: Omit<Product, 'id'>) => {
     const newId = `prod-${Date.now()}`;
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
     const isCatalogueOrAdmin = ['super_admin', 'category_manager', 'catalogue_manager'].includes(currentRole);
     const isStoreRole = ['store_manager', 'outlet_owner'].includes(currentRole);
+
+    // Block suspended/inactive stores from listing new products
+    if (isStoreRole) {
+      const myOutlet = outlets.find((o) => o.id === (currentUser?.storeId || activeOutletId));
+      if (myOutlet && myOutlet.status !== 'active') {
+        recordFraudIncident({
+          type: 'seller_price_hijack_blocked',
+          severity: 'high',
+          summary: `Suspended store product listing blocked (${myOutlet.name})`,
+          detail: `Store "${myOutlet.name}" (${myOutlet.status}) attempted to add new product "${newProd.name}".`,
+        });
+        return;
+      }
+      const priceCheck = validateSellerPriceIntegrity({
+        sellingPrice: newProd.regularPrice,
+        mrp: newProd.mrp,
+        dealPrice: newProd.dealPrice,
+        isSuperAdmin: isSuperAdminActor,
+      });
+      if (!priceCheck.valid) {
+        recordFraudIncident({
+          type: 'seller_price_hijack_blocked',
+          severity: 'medium',
+          summary: `Invalid product price blocked ("${newProd.name}")`,
+          detail: priceCheck.reason || 'Product price failed MRP/anti-bait integrity check.',
+        });
+        return;
+      }
+    }
+
     const normalizedEans = normalizeEanNumbers(newProd.eanNumbers, newProd.barcode);
 
     const product: Product = {
@@ -6638,11 +8824,55 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...prev,
       ]);
     }
+
+    // Trigger New Product Uploaded Notification
+    if (product.status === 'published' && product.approvalStatus !== 'pending') {
+      const displayPrice = product.dealPrice && product.dealPrice > 0 ? product.dealPrice : product.regularPrice;
+      pushStoreNotification({
+        type: 'new_product',
+        title: `New Product Uploaded: ${product.name}`,
+        message: `${product.brand} ${product.name} (SKU: ${product.sku}) is now available at ₹${displayPrice.toLocaleString('en-IN')}.`,
+        productId: product.id,
+        newPrice: displayPrice,
+        actionLabel: 'View Product',
+      });
+    }
   };
 
   const updateProduct = (updated: Product) => {
+    const existingProduct = products.find((p) => p.id === updated.id);
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
     const isCatalogueOrAdmin = ['super_admin', 'category_manager', 'catalogue_manager'].includes(currentRole);
     const isStoreRole = ['store_manager', 'outlet_owner'].includes(currentRole);
+
+    if (isStoreRole) {
+      const myOutlet = outlets.find((o) => o.id === (currentUser?.storeId || activeOutletId));
+      if (myOutlet && myOutlet.status !== 'active') {
+        recordFraudIncident({
+          type: 'seller_price_hijack_blocked',
+          severity: 'high',
+          summary: `Suspended store product edit blocked (${myOutlet.name})`,
+          detail: `Store "${myOutlet.name}" (${myOutlet.status}) attempted to modify product "${updated.name}".`,
+        });
+        return;
+      }
+      const priceCheck = validateSellerPriceIntegrity({
+        sellingPrice: updated.regularPrice,
+        mrp: updated.mrp,
+        dealPrice: updated.dealPrice,
+        isSuperAdmin: isSuperAdminActor,
+      });
+      if (!priceCheck.valid) {
+        recordFraudIncident({
+          type: 'seller_price_hijack_blocked',
+          severity: 'medium',
+          summary: `Invalid product price update blocked ("${updated.name}")`,
+          detail: priceCheck.reason || 'Product update failed MRP/anti-bait price check.',
+        });
+        return;
+      }
+    }
+
     const normalizedEans = normalizeEanNumbers(updated.eanNumbers, updated.barcode);
     const updatedWithEans: Product = {
       ...updated,
@@ -6687,10 +8917,80 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       })
     );
     syncProductEansToRegistry(updatedWithEans);
+
+    // Detect Price Drop or Sale Activation and notify customers
+    if (existingProduct) {
+      const oldEffective =
+        existingProduct.dealPrice && existingProduct.dealPrice > 0
+          ? Math.min(existingProduct.dealPrice, existingProduct.regularPrice)
+          : existingProduct.regularPrice;
+      const newEffective =
+        updatedWithEans.dealPrice && updatedWithEans.dealPrice > 0
+          ? Math.min(updatedWithEans.dealPrice, updatedWithEans.regularPrice)
+          : updatedWithEans.regularPrice;
+
+      if (newEffective > 0 && oldEffective > 0 && newEffective < oldEffective) {
+        pushStoreNotification({
+          type: 'price_drop',
+          title: `Price Drop Alert: ${updatedWithEans.name}`,
+          message: `Now ₹${newEffective.toLocaleString('en-IN')} (down from ₹${oldEffective.toLocaleString('en-IN')}). Save ₹${(oldEffective - newEffective).toLocaleString('en-IN')}!`,
+          productId: updatedWithEans.id,
+          oldPrice: oldEffective,
+          newPrice: newEffective,
+          actionLabel: 'Grab Price Drop',
+        });
+      }
+
+      const newlyOnSale =
+        (!existingProduct.isMahaSaleActive && updatedWithEans.isMahaSaleActive) ||
+        (!existingProduct.isFestiveDeal && updatedWithEans.isFestiveDeal);
+      if (newlyOnSale) {
+        pushStoreNotification({
+          type: 'sale_start',
+          title: `Sale Live on ${updatedWithEans.name}!`,
+          message: `${updatedWithEans.name} is now live in ${updatedWithEans.isMahaSaleActive ? 'Maha Sale' : 'Festive Sale'} at ₹${newEffective.toLocaleString('en-IN')}.`,
+          productId: updatedWithEans.id,
+          newPrice: newEffective,
+          actionLabel: 'Shop Sale',
+        });
+      }
+    }
   };
 
-  const deleteProduct = (productId: string) => {
+  const deleteProduct = (productId: string): { success: boolean; message: string } => {
+    const perm = checkPermission('catalogue', 'delete');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'catalogue.delete_product',
+        module: 'catalogue',
+        recordRef: productId,
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return {
+        success: false,
+        message: perm.reason || 'Only authorized Catalogue Manager or Super Admin can delete products.',
+      };
+    }
+    const target = products.find((p) => p.id === productId);
     setProducts((prev) => prev.filter((p) => p.id !== productId));
+    setCart((prev) => prev.filter((item) => item.productId !== productId));
+    setWishlist((prev) => prev.filter((id) => id !== productId));
+    logRbacAudit({
+      eventType: 'data_delete',
+      action: 'catalogue.delete_product',
+      module: 'catalogue',
+      recordRef: target ? `${target.name} (${target.sku})` : productId,
+      status: 'success',
+      detail: `Deleted product ${target?.name || productId}.`,
+    });
+    return {
+      success: true,
+      message: target
+        ? `Product "${target.name}" (${target.sku}) permanently deleted.`
+        : 'Product permanently deleted.',
+    };
   };
 
   const adjustStock = (productId: string, newOnHand: number, reason: string, staffName: string = 'Store Manager') => {
@@ -6699,10 +8999,43 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
+    const safeOnHand = Math.round(Number(newOnHand));
+    if (!Number.isFinite(safeOnHand) || safeOnHand < 0) {
+      recordFraudIncident({
+        type: 'seller_price_hijack_blocked',
+        severity: 'medium',
+        summary: `Invalid negative stock adjustment blocked (${productId})`,
+        detail: `Attempted to set stock to ${newOnHand} for product ${productId}.`,
+      });
+      return;
+    }
+
+    const myOutlet = outlets.find((o) => o.id === (currentUser?.storeId || activeOutletId));
+    if (myOutlet && myOutlet.status !== 'active') {
+      recordFraudIncident({
+        type: 'seller_price_hijack_blocked',
+        severity: 'high',
+        summary: `Suspended store stock adjustment blocked (${myOutlet.name})`,
+        detail: `Store "${myOutlet.name}" (${myOutlet.status}) attempted to change live stock on ${productId}.`,
+      });
+      return;
+    }
+
+    const existingProd = products.find((p) => p.id === productId);
+    if (existingProd && Math.abs(safeOnHand - existingProd.stock.onHand) > MAX_SINGLE_STOCK_ADJUSTMENT_UNITS) {
+      recordFraudIncident({
+        type: 'seller_price_hijack_blocked',
+        severity: 'high',
+        summary: `Abnormal phantom stock jump blocked (${existingProd.sku})`,
+        detail: `Single-step stock change from ${existingProd.stock.onHand} to ${safeOnHand} exceeded the ${MAX_SINGLE_STOCK_ADJUSTMENT_UNITS}-unit safety ceiling.`,
+      });
+      return;
+    }
+
     setProducts((prev) =>
       prev.map((p) => {
         if (p.id !== productId) return p;
-        const diff = newOnHand - p.stock.onHand;
+        const diff = safeOnHand - p.stock.onHand;
         const type: StockMovement['type'] = diff >= 0 ? 'received' : 'adjustment';
 
         setStockMovements((sm) => [
@@ -6713,7 +9046,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             type,
             quantity: Math.abs(diff),
             previousStock: p.stock.onHand,
-            newStock: newOnHand,
+            newStock: safeOnHand,
             referenceId: 'MANUAL-ADJUSTMENT',
             note: reason,
             timestamp: new Date().toISOString(),
@@ -6728,7 +9061,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ...p,
           stock: {
             ...p.stock,
-            onHand: newOnHand,
+            onHand: safeOnHand,
           },
         };
       })
@@ -6791,6 +9124,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const approveProduct = (productId: string, feedback?: string) => {
+    const canApprove = ['super_admin', 'category_manager', 'catalogue_manager'].includes(currentRole);
+    if (!canApprove) {
+      recordFraudIncident({
+        type: 'seller_self_approval_blocked',
+        severity: 'high',
+        summary: `Product self-approval blocked (${productId})`,
+        detail: `Role "${currentRole}" attempted to approve product ${productId} without Catalogue Manager or Super Admin privileges.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: Only Super Admin or Catalogue Manager can approve & publish store products.',
+      };
+    }
+
+    const targetProduct = products.find((p) => p.id === productId);
     const reviewerLabel = `${currentUser.name || 'Catalogue Manager'} (${currentRole === 'super_admin' ? 'Admin' : 'Catalogue Manager'})`;
     setProducts((prev) =>
       prev.map((p) => {
@@ -6803,10 +9151,38 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       })
     );
+    if (targetProduct) {
+      const displayPrice =
+        targetProduct.dealPrice && targetProduct.dealPrice > 0
+          ? targetProduct.dealPrice
+          : targetProduct.regularPrice;
+      pushStoreNotification({
+        type: 'new_product',
+        title: `New Product Live: ${targetProduct.name}`,
+        message: `${targetProduct.brand} ${targetProduct.name} is now approved and live at ₹${displayPrice.toLocaleString('en-IN')}.`,
+        productId: targetProduct.id,
+        newPrice: displayPrice,
+        actionLabel: 'View Product',
+      });
+    }
     return { success: true, message: 'Store product approved and published to the catalogue by Catalogue Manager.' };
   };
 
   const rejectProduct = (productId: string, feedback: string) => {
+    const canReject = ['super_admin', 'category_manager', 'catalogue_manager'].includes(currentRole);
+    if (!canReject) {
+      recordFraudIncident({
+        type: 'seller_self_approval_blocked',
+        severity: 'high',
+        summary: `Unauthorized product rejection blocked (${productId})`,
+        detail: `Role "${currentRole}" attempted to reject product ${productId} without Catalogue Manager or Super Admin privileges.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: Only Super Admin or Catalogue Manager can reject store products.',
+      };
+    }
+
     const reviewerLabel = `${currentUser.name || 'Catalogue Manager'} (${currentRole === 'super_admin' ? 'Admin' : 'Catalogue Manager'})`;
     setProducts((prev) =>
       prev.map((p) => {
@@ -6829,8 +9205,66 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const target = products.find((p) => p.id === productId);
     if (!target) return { success: false, message: 'Target catalogue product not found.' };
 
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    const listingOutletId = listing.outletId || listing.sellerId;
+
+    if (
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: listingOutletId,
+        allowCatalogueRoles: true,
+      })
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Competitor offer hijack blocked ("${target.name}")`,
+        detail: `Role "${currentRole}" (store ${currentUser?.storeId || 'unassigned'}) attempted to map/overwrite seller offer for "${listingOutletId}".`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: You can only map or update offers for your own assigned store.',
+      };
+    }
+
+    const sellerOutlet = outlets.find((o) => o.id === listingOutletId);
+    if (sellerOutlet && sellerOutlet.status !== 'active' && !isSuperAdminActor) {
+      recordFraudIncident({
+        type: 'seller_price_hijack_blocked',
+        severity: 'high',
+        summary: `Suspended store offer blocked (${sellerOutlet.name})`,
+        detail: `Store "${sellerOutlet.name}" (${sellerOutlet.status}) attempted to list offer on "${target.name}".`,
+      });
+      return {
+        success: false,
+        message: `Store "${sellerOutlet.name}" is currently ${sellerOutlet.status.toUpperCase()} and cannot list offers.`,
+      };
+    }
+
+    const priceCheck = validateSellerPriceIntegrity({
+      sellingPrice: listing.sellingPrice,
+      mrp: listing.mrp || target.mrp,
+      isSuperAdmin: isSuperAdminActor,
+    });
+    if (!priceCheck.valid) {
+      recordFraudIncident({
+        type: 'seller_price_hijack_blocked',
+        severity: 'medium',
+        summary: `Seller offer price violation blocked ("${target.name}")`,
+        detail: priceCheck.reason || 'Offer price failed MRP/anti-bait integrity check.',
+      });
+      return { success: false, message: priceCheck.reason || 'Invalid seller offer price.' };
+    }
+
+    if (Number(listing.stock) < 0) {
+      return { success: false, message: 'Seller stock quantity cannot be negative.' };
+    }
+
     const newListing: SellerListing = {
       ...listing,
+      stock: Math.max(0, Math.round(Number(listing.stock) || 0)),
       id: `sl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       lastUpdated: new Date().toISOString(),
     };
@@ -6868,6 +9302,52 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     newPrice: number,
     newStock?: number
   ) => {
+    const targetProd = products.find((p) => p.id === productId);
+    const prevListing = targetProd?.sellerListings?.find((l) => l.sellerId === sellerId);
+    const oldPrice = prevListing?.sellingPrice ?? targetProd?.regularPrice ?? 0;
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+
+    const targetOutletId = prevListing?.outletId || sellerId;
+    if (
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId,
+        allowCatalogueRoles: true,
+      })
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Competitor price sabotage blocked (${productId})`,
+        detail: `Role "${currentRole}" attempted to modify another seller's (${sellerId}) offer price/stock on "${targetProd?.name || productId}".`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: You cannot modify a competitor seller’s price or stock.',
+      };
+    }
+
+    const priceCheck = validateSellerPriceIntegrity({
+      sellingPrice: newPrice,
+      mrp: prevListing?.mrp || targetProd?.mrp,
+      isSuperAdmin: isSuperAdminActor,
+    });
+    if (!priceCheck.valid) {
+      recordFraudIncident({
+        type: 'seller_price_hijack_blocked',
+        severity: 'medium',
+        summary: `Seller price update blocked ("${targetProd?.name || productId}")`,
+        detail: priceCheck.reason || 'Updated price violated MRP/anti-bait bounds.',
+      });
+      return { success: false, message: priceCheck.reason || 'Invalid price update.' };
+    }
+
+    if (typeof newStock === 'number' && newStock < 0) {
+      return { success: false, message: 'Seller stock cannot be negative.' };
+    }
+
     setProducts((prev) =>
       prev.map((p) => {
         if (p.id !== productId) return p;
@@ -6876,7 +9356,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return {
             ...l,
             sellingPrice: newPrice,
-            stock: typeof newStock === 'number' ? newStock : l.stock,
+            stock: typeof newStock === 'number' ? Math.max(0, Math.round(newStock)) : l.stock,
             lastUpdated: new Date().toISOString(),
           };
         });
@@ -6886,6 +9366,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       })
     );
+
+    if (targetProd && oldPrice > 0 && newPrice > 0 && newPrice < oldPrice) {
+      pushStoreNotification({
+        type: 'price_drop',
+        title: `Price Drop Alert: ${targetProd.name}`,
+        message: `Store offer dropped from ₹${oldPrice.toLocaleString('en-IN')} to ₹${newPrice.toLocaleString('en-IN')}!`,
+        productId: targetProd.id,
+        oldPrice,
+        newPrice,
+        actionLabel: 'View Deal',
+      });
+    }
     return { success: true, message: 'Seller listing price updated successfully.' };
   };
 
@@ -6927,12 +9419,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       id: `camp-${Date.now()}`,
     };
     setCampaigns((prev) => [newCampaign, ...prev]);
+    if (newCampaign.isActive) {
+      pushStoreNotification({
+        type: 'sale_start',
+        title: `Sale Started: ${newCampaign.name}`,
+        message: newCampaign.bannerHeadline || newCampaign.bannerSubtext || `${newCampaign.name} is now live!`,
+        actionLabel: 'Shop Sale',
+      });
+    }
   };
 
   const toggleCampaignStatus = (id: string) => {
+    const target = campaigns.find((c) => c.id === id);
     setCampaigns((prev) =>
       prev.map((c) => (c.id === id ? { ...c, isActive: !c.isActive } : c))
     );
+    if (target && !target.isActive) {
+      pushStoreNotification({
+        type: 'sale_start',
+        title: `Sale Live Now: ${target.name}`,
+        message: target.bannerHeadline || `${target.name} has just gone live with special offers!`,
+        actionLabel: 'Shop Sale',
+      });
+    }
   };
 
   const addCoupon = (coup: Omit<Coupon, 'id' | 'timesUsed'>) => {
@@ -7222,7 +9731,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateSettings = (newSettings: Partial<StoreSettings>) => {
+    const perm = checkPermission('system_settings', 'configure');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'system_settings.configure',
+        module: 'system_settings',
+        recordRef: Object.keys(newSettings).join(', '),
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return;
+    }
     setSettings((prev) => ({ ...prev, ...newSettings }));
+    logRbacAudit({
+      eventType: 'config_change',
+      action: 'system_settings.configure',
+      module: 'system_settings',
+      recordRef: Object.keys(newSettings).join(', '),
+      status: 'success',
+      detail: `Updated system settings keys: ${Object.keys(newSettings).join(', ')}.`,
+    });
   };
 
   // User Actions
@@ -7337,20 +9866,64 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!clean || clean.length < 4) {
       return { success: false, message: 'Please enter a valid referral code.' };
     }
-    if (clean === currentUser.referralCode.toUpperCase()) {
+    if (clean === (currentUser.referralCode || '').toUpperCase()) {
+      recordFraudIncident({
+        type: 'referral_abuse',
+        severity: 'medium',
+        summary: 'Self-referral attempt blocked',
+        detail: `Account attempted to redeem its own referral code (${clean}).`,
+      });
       return { success: false, message: 'You cannot redeem your own referral code.' };
     }
     if (!referralProgramConfig.isEnabled) {
       return { success: false, message: 'The Refer & Earn program is currently paused.' };
     }
 
-    const bonus = referralProgramConfig.refereeRewardAmount || 100;
-    setCurrentUser((prev) => ({
-      ...prev,
-      rewardBalance: (prev.rewardBalance || 0) + bonus,
-    }));
+    // 1. Validate that the referral code belongs to a REAL existing account (prevents random code farming)
+    const referrerAccount = accounts.find(
+      (acc) => acc.isActive && (acc.referralCode || '').trim().toUpperCase() === clean
+    );
+    if (!referrerAccount) {
+      recordFraudIncident({
+        type: 'referral_abuse',
+        severity: 'medium',
+        summary: `Fake/unknown referral code rejected (${clean})`,
+        detail: `Referral code "${clean}" does not match any active registered member.`,
+      });
+      return {
+        success: false,
+        message: `Referral code "${clean}" was not found. Please enter a valid code shared by an existing member.`,
+      };
+    }
 
-    // Create a usable referral discount coupon if not already present
+    // 2. Enforce 1-time lifetime referral redemption per customer (by phone, email, or account)
+    const custPhoneKey = normalizePhoneDigits(currentUser.phone);
+    const custEmailKey = (currentUser.email || '').trim().toLowerCase();
+    const alreadyClaimedReferral = referralRecords.some((rec) => {
+      const recPhone = normalizePhoneDigits(rec.refereePhone);
+      const recEmail = (rec.refereeEmail || '').trim().toLowerCase();
+      return (
+        (custPhoneKey && recPhone === custPhoneKey) ||
+        (custEmailKey && recEmail === custEmailKey)
+      );
+    });
+    if (alreadyClaimedReferral) {
+      recordFraudIncident({
+        type: 'referral_abuse',
+        severity: 'high',
+        summary: `Repeat referral farming blocked (${clean})`,
+        detail: `Customer already redeemed a welcome referral code previously.`,
+      });
+      return {
+        success: false,
+        message: 'You have already redeemed a referral code on this account (limit: 1 welcome referral per customer).',
+      };
+    }
+
+    const bonus = referralProgramConfig.refereeRewardAmount || 100;
+
+    // 3. Do NOT credit instant free spendable wallet cash before first qualifying order is delivered.
+    // Unlock the first-order referral discount coupon and log the pending referral record for delivery verification.
     const refCouponCode = `${referralProgramConfig.referralCouponCodePrefix || 'REF'}${bonus}`;
     const exists = coupons.some((c) => c.code.toUpperCase() === refCouponCode.toUpperCase());
     if (!exists) {
@@ -7360,22 +9933,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         discountType: 'fixed',
         value: bonus,
         minOrderValue: referralProgramConfig.minOrderValueToQualify || 499,
-        validUntil: new Date(Date.now() + 86400000 * (referralProgramConfig.referralCouponValidityDays || 30)).toISOString(),
+        validUntil: new Date(
+          getTrustedNowMs() + 86400000 * (referralProgramConfig.referralCouponValidityDays || 30)
+        ).toISOString(),
         usageLimit: 100,
         timesUsed: 0,
         description: `₹${bonus} Referral Bonus Discount (Claimed via code ${clean})`,
         isActive: true,
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(getTrustedNowMs()).toISOString(),
       };
       setCoupons((prev) => [newRefCoupon, ...prev]);
     }
 
-    // Add entry into referral audit trail records for admin visibility
     const newRecord: ReferralRecord = {
       id: `ref-rec-${Date.now()}`,
       referrerCode: clean,
-      referrerName: `Member (${clean})`,
-      referrerPhone: clean,
+      referrerName: referrerAccount.name,
+      referrerPhone: referrerAccount.phone,
       refereeName: currentUser.name || 'App Customer',
       refereePhone: currentUser.phone,
       refereeEmail: currentUser.email,
@@ -7383,15 +9957,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       rewardAmount: bonus,
       status: 'pending_order',
       bonusCouponCode: refCouponCode,
-      redeemedAt: new Date().toISOString(),
-      notes: `Claimed via customer account with referral code ${clean}`,
+      redeemedAt: new Date(getTrustedNowMs()).toISOString(),
+      notes: `Verified referrer: ${referrerAccount.name}. Reward credits after first qualifying delivered order.`,
     };
     setReferralRecords((prev) => [newRecord, ...prev]);
 
     return {
       success: true,
-      bonusAdded: bonus,
-      message: `Referral code ${clean} applied! ₹${bonus} credited to your Reward Wallet + promo code ${refCouponCode} unlocked!`,
+      bonusAdded: 0,
+      message: `Referral code ${clean} (${referrerAccount.name}) linked! Use promo code ${refCouponCode} on your first qualifying order — wallet reward credits automatically after delivery.`,
     };
   };
 
@@ -7420,6 +9994,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
 
     if (!account) {
+      void recordDeviceFailedLogin({
+        attemptedIdentifier: cleanId,
+        reason: 'Account not found',
+      });
       return {
         success: false,
         message: 'No account registered with this email, phone, or username.',
@@ -7485,6 +10063,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
     }
 
+    // Mandatory Super Admin Approval Gate for all Staff & Manager roles
+    if (account.role !== 'customer' && account.role !== 'super_admin') {
+      if (account.adminApprovalStatus === 'pending_admin_approval') {
+        return {
+          success: false,
+          message:
+            'Pending Super Admin Approval: Your staff/manager account must be approved by Super Admin before you can sign in.',
+        };
+      }
+      if (account.adminApprovalStatus === 'rejected') {
+        return {
+          success: false,
+          message: `Account Access Rejected by Super Admin: ${
+            account.rejectedByAdminReason || 'Please contact Super Admin.'
+          }`,
+        };
+      }
+    }
+
     if (!account.isActive && effectiveStatus !== 're_verification') {
       return {
         success: false,
@@ -7492,7 +10089,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
     }
 
-    if (account.password && account.password !== cleanPass) {
+    if (account.password && !verifyAccountPassword(cleanPass, account.password)) {
+      void recordDeviceFailedLogin({
+        userId: account.id,
+        attemptedIdentifier: account.email,
+        reason: 'Incorrect password',
+      });
       return {
         success: false,
         message: 'Incorrect password. Please verify and try again.',
@@ -7509,7 +10111,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           success: false,
           requires2FA: true,
           account,
-          message: 'Authenticator OTP verification required for Admin access.',
+          message: 'Two-step OTP verification required.',
         };
       }
 
@@ -7519,6 +10121,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
 
       if (!otpResult.valid) {
+        void recordDeviceFailedLogin({
+          userId: account.id,
+          attemptedIdentifier: account.email,
+          reason: 'Invalid 2FA OTP',
+        });
         return {
           success: false,
           requires2FA: true,
@@ -7538,11 +10145,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       name: account.name,
       email: account.email,
       phone: account.phone,
+      isMobileOnWhatsapp: account.isMobileOnWhatsapp,
+      whatsappNumber: account.whatsappNumber,
       role: account.role,
       storeId: account.outletId,
+      posCounterCode: account.posCounterCode,
       referralCode: account.referralCode || `JAVED-${account.name.slice(0, 3).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
       savedAddresses: currentUser.savedAddresses || [],
       rewardBalance: currentUser.rewardBalance || 350,
+      additionalRoles: account.additionalRoles,
+      department: account.department,
+      allowedDepartments: account.allowedDepartments,
+      allowedOutletIds: account.allowedOutletIds,
+      allowedWarehouseIds: account.allowedWarehouseIds,
+      temporaryGrants: account.temporaryGrants,
+      linkedRiderId: account.linkedRiderId,
     };
 
     setCurrentUser(profile);
@@ -7555,6 +10172,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsOperationalView(true);
       setIsPartnerPortalOpen(false);
     }
+
+    logRbacAudit({
+      eventType: 'auth_login',
+      action: 'auth.login',
+      module: 'auth',
+      recordRef: account.email,
+      status: 'success',
+      detail: `User "${account.name}" authenticated with role "${account.role}".`,
+      actorOverride: {
+        id: account.id,
+        name: account.name,
+        role: account.role,
+        effectiveRoles: [account.role, ...(account.additionalRoles || [])],
+      },
+    });
+
+    void registerDeviceLoginSession({
+      userId: account.id,
+      userName: account.name,
+      userEmail: account.email,
+      userRole: account.role,
+      eventKind: 'login',
+    });
 
     return {
       success: true,
@@ -7593,8 +10233,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       name: account.name,
       email: account.email,
       phone: account.phone,
+      isMobileOnWhatsapp: account.isMobileOnWhatsapp,
+      whatsappNumber: account.whatsappNumber,
       role: account.role,
       storeId: account.outletId,
+      posCounterCode: account.posCounterCode,
       referralCode:
         account.referralCode ||
         `JAVED-${account.name.slice(0, 3).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
@@ -7613,9 +10256,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsPartnerPortalOpen(false);
     }
 
+    void registerDeviceLoginSession({
+      userId: account.id,
+      userName: account.name,
+      userEmail: account.email,
+      userRole: account.role,
+      eventKind: 'login',
+    });
+
     return {
       success: true,
-      message: `2FA Authenticator verified! Welcome to the Admin Console, ${account.name}.`,
+      message: `Verification successful! Welcome, ${account.name}.`,
       user: profile,
     };
   };
@@ -7628,6 +10279,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         name: string;
         email: string;
         phone: string;
+        isMobileOnWhatsapp?: boolean;
+        whatsappNumber?: string;
         password: string;
         state?: string;
         district?: string;
@@ -7645,6 +10298,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     name: string;
     email: string;
     phone: string;
+    isMobileOnWhatsapp?: boolean;
+    whatsappNumber?: string;
     password: string;
     state?: string;
     district?: string;
@@ -7680,6 +10335,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Generate random 6-digit numeric OTP code
     const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
     const now = Date.now();
+    const resolvedWhatsapp = data.isMobileOnWhatsapp
+      ? cleanPhone
+      : data.whatsappNumber?.trim() || undefined;
 
     setPendingCustomerSignups((prev) => ({
       ...prev,
@@ -7687,7 +10345,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         name: data.name.trim(),
         email: cleanEmail,
         phone: cleanPhone,
-        password: data.password.trim(),
+        isMobileOnWhatsapp: Boolean(data.isMobileOnWhatsapp),
+        whatsappNumber: resolvedWhatsapp,
+        password: hashAccountPassword(data.password.trim()),
         state: data.state,
         district: data.district,
         city: data.city,
@@ -7783,6 +10443,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       name: pending.name,
       email: pending.email,
       phone: pending.phone,
+      isMobileOnWhatsapp: pending.isMobileOnWhatsapp,
+      whatsappNumber: pending.whatsappNumber,
       password: pending.password,
       state: pending.state,
       district: pending.district,
@@ -7807,6 +10469,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     name: string;
     email: string;
     phone: string;
+    isMobileOnWhatsapp?: boolean;
+    whatsappNumber?: string;
     password: string;
     state?: string;
     district?: string;
@@ -7832,13 +10496,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const newAccId = `acc_cust_${Date.now()}`;
     const refCode = `JAVED-${data.name.replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase() || 'USER'}${Math.floor(100 + Math.random() * 900)}`;
+    const resolvedWhatsapp = data.isMobileOnWhatsapp
+      ? cleanPhone
+      : data.whatsappNumber?.trim() || undefined;
 
     const newAccount: UserAccount = {
       id: newAccId,
       name: data.name.trim(),
       email: cleanEmail,
       phone: cleanPhone,
-      password: data.password.trim(),
+      isMobileOnWhatsapp: Boolean(data.isMobileOnWhatsapp),
+      whatsappNumber: resolvedWhatsapp,
+      password: hashAccountPassword(data.password.trim()),
       role: 'customer',
       referralCode: refCode,
       state: data.state,
@@ -7870,6 +10539,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       name: data.name.trim(),
       email: cleanEmail,
       phone: cleanPhone,
+      isMobileOnWhatsapp: Boolean(data.isMobileOnWhatsapp),
+      whatsappNumber: resolvedWhatsapp,
       role: 'customer',
       referralCode: refCode,
       savedAddresses: newAddress ? [newAddress] : [],
@@ -7879,6 +10550,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentUser(profile);
     setCurrentRoleState('customer');
     setIsAuthenticated(true);
+
+    void registerDeviceLoginSession({
+      userId: profile.id,
+      userName: profile.name,
+      userEmail: profile.email,
+      userRole: 'customer',
+      eventKind: 'register',
+    });
 
     return {
       success: true,
@@ -7895,12 +10574,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     role: Role;
     outletId?: string;
     outletName?: string;
+    posCounterCode?: string;
     state?: string;
     district?: string;
     marketingPermissions?: MarketingPortalPermissions;
     staffDesignation?: 'growth_operator' | 'customer_executive' | 'campaign_manager';
     isActive?: boolean;
-  }): { success: boolean; message: string } => {
+    department?: 'dispatch' | 'finance' | 'store' | 'catalogue' | 'marketing' | 'warehouse' | 'service';
+    requireAdminApproval?: boolean;
+  }): { success: boolean; message: string; pendingApproval?: boolean } => {
     const cleanEmail = data.email.trim().toLowerCase();
     const dup = findPlatformDuplicateIdentity({
       phones: [{ value: data.phone, label: 'mobile number' }],
@@ -7912,6 +10594,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         message:
           dup.message ||
           'An account with this mobile number or email ID already exists on the platform.',
+      };
+    }
+
+    const isPosUserRole = data.role === 'pos_user';
+    if (isPosUserRole && !data.outletId) {
+      return {
+        success: false,
+        message: 'Please select an assigned Store Outlet for this POS User account.',
       };
     }
 
@@ -7929,27 +10619,70 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const isMarketingRole = data.role === 'marketing_manager' || data.role === 'marketing_staff';
-    const isEnabled = data.isActive !== false;
+    const isDispatchRole = data.role === 'dispatch_manager' || data.role === 'dispatch_staff';
+    const isFinanceRole =
+      data.role === 'finance_admin' || data.role === 'finance_manager' || data.role === 'finance_staff';
 
+    // Mandatory Governance Rule: Only Super Admin can immediately activate a staff/manager account.
+    // All staff/manager accounts requested by department managers or self-registered MUST await Super Admin approval.
+    const isCreatorSuperAdmin =
+      isAuthenticated && currentUser.role === 'super_admin' && !data.requireAdminApproval;
+    const needsAdminApproval =
+      data.role !== 'customer' && data.role !== 'super_admin' && !isCreatorSuperAdmin;
+    const isEnabled = needsAdminApproval ? false : data.isActive !== false;
+
+    const resolvedOutletName = isMarketingRole
+      ? 'StudioOS Portal'
+      : isDispatchRole
+      ? data.outletName || targetOutlet?.name || 'Central Dispatch Control Hub'
+      : isFinanceRole
+      ? data.outletName || 'Central Finance & Treasury Desk'
+      : data.outletName || targetOutlet?.name || 'Independent Seller';
+
+    const resolvedDepartment =
+      data.department ||
+      (isDispatchRole
+        ? 'dispatch'
+        : isFinanceRole
+        ? 'finance'
+        : isMarketingRole
+        ? 'marketing'
+        : data.role === 'category_manager' || data.role === 'catalogue_manager' || data.role === 'catalogue_staff'
+        ? 'catalogue'
+        : 'store');
+
+    const nowIso = new Date().toISOString();
     const newStaffAcc: UserAccount = {
-      id: `acc_staff_${Date.now()}`,
+      id: isPosUserRole
+        ? `acc_pos_${Date.now()}`
+        : isDispatchRole
+        ? `acc_disp_${Date.now()}`
+        : isFinanceRole
+        ? `acc_fin_${Date.now()}`
+        : `acc_staff_${Date.now()}`,
       name: data.name.trim(),
       email: cleanEmail,
       phone: data.phone.trim(),
-      password: data.password.trim(),
+      password: hashAccountPassword(data.password.trim()),
       role: data.role,
-      outletId: isMarketingRole ? undefined : data.outletId,
-      outletName: isMarketingRole ? 'StudioOS Portal' : data.outletName || targetOutlet?.name || 'Independent Seller',
+      department: resolvedDepartment,
+      outletId: isMarketingRole || isFinanceRole ? undefined : data.outletId,
+      outletName: resolvedOutletName,
+      posCounterCode: isPosUserRole ? data.posCounterCode?.trim() || 'POS-01' : undefined,
       state: data.state,
       district: data.district,
       staffDesignation: isMarketingRole
         ? data.staffDesignation || (data.role === 'marketing_manager' ? 'campaign_manager' : 'growth_operator')
         : undefined,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
       isActive: isEnabled,
-      accountStatus: isEnabled ? 'active' : 'suspended',
+      accountStatus: needsAdminApproval ? 'on_hold' : isEnabled ? 'active' : 'suspended',
+      adminApprovalStatus: needsAdminApproval ? 'pending_admin_approval' : 'approved',
+      approvedByAdminName: needsAdminApproval ? undefined : currentUser.name || 'Super Admin',
+      approvedByAdminAt: needsAdminApproval ? undefined : nowIso,
+      requestedByName: needsAdminApproval ? currentUser.name || 'Department Manager' : undefined,
       twoFactorEnabled: false,
-      createdBy: currentUser.name || 'StudioOS Admin',
+      createdBy: currentUser.name || 'Super Admin',
       ...(isMarketingRole
         ? {
             marketingPermissions:
@@ -7961,20 +10694,138 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     setAccounts((prev) => [newStaffAcc, ...prev]);
+
+    if (needsAdminApproval) {
+      return {
+        success: true,
+        pendingApproval: true,
+        message: `Account request submitted for ${data.name} (${data.role
+          .replace(/_/g, ' ')
+          .toUpperCase()}). Login is locked until approved by Super Admin.`,
+      };
+    }
+
     return {
       success: true,
-      message: `${
-        isMarketingRole ? 'StudioOS Portal' : data.outletName || targetOutlet?.name || 'Seller'
-      } credentials created for ${data.name} (${
-        data.staffDesignation === 'customer_executive'
-          ? 'CUSTOMER EXECUTIVE'
-          : data.role.replace(/_/g, ' ').toUpperCase()
-      }).`,
+      pendingApproval: false,
+      message: isPosUserRole
+        ? `POS User account created & approved for ${data.name} (${targetOutlet?.name || data.outletName || 'Assigned Store'} • ${newStaffAcc.posCounterCode}).`
+        : `${resolvedOutletName} credentials created & approved by Super Admin for ${data.name} (${
+            data.staffDesignation === 'customer_executive'
+              ? 'CUSTOMER EXECUTIVE'
+              : data.role.replace(/_/g, ' ').toUpperCase()
+          }).`,
+    };
+  };
+
+  const approveStaffAccountByAdmin = (
+    accountId: string,
+    note?: string
+  ): { success: boolean; message: string } => {
+    if (!isAuthenticated || currentUser.role !== 'super_admin') {
+      return {
+        success: false,
+        message: 'Forbidden: Only Super Admin can approve staff and manager accounts.',
+      };
+    }
+    const target = accounts.find((a) => a.id === accountId);
+    if (!target) {
+      return { success: false, message: 'Account not found.' };
+    }
+    const nowIso = new Date().toISOString();
+    setAccounts((prev) =>
+      prev.map((a) =>
+        a.id === accountId
+          ? {
+              ...a,
+              adminApprovalStatus: 'approved',
+              approvedByAdminName: currentUser.name || 'Super Admin',
+              approvedByAdminAt: nowIso,
+              rejectedByAdminReason: undefined,
+              isActive: true,
+              accountStatus: 'active',
+            }
+          : a
+      )
+    );
+    return {
+      success: true,
+      message: `Approved ${target.name} (${target.role.replace(/_/g, ' ').toUpperCase()}). Login & password are now active.${
+        note ? ` Note: ${note}` : ''
+      }`,
+    };
+  };
+
+  const rejectStaffAccountByAdmin = (
+    accountId: string,
+    reason: string
+  ): { success: boolean; message: string } => {
+    if (!isAuthenticated || currentUser.role !== 'super_admin') {
+      return {
+        success: false,
+        message: 'Forbidden: Only Super Admin can reject staff and manager accounts.',
+      };
+    }
+    const target = accounts.find((a) => a.id === accountId);
+    if (!target) {
+      return { success: false, message: 'Account not found.' };
+    }
+    const cleanReason = reason.trim() || 'Rejected by Super Admin during onboarding verification.';
+    setAccounts((prev) =>
+      prev.map((a) =>
+        a.id === accountId
+          ? {
+              ...a,
+              adminApprovalStatus: 'rejected',
+              rejectedByAdminReason: cleanReason,
+              isActive: false,
+              accountStatus: 'suspended',
+            }
+          : a
+      )
+    );
+    return {
+      success: true,
+      message: `Rejected account request for ${target.name}. Access remains blocked.`,
     };
   };
 
   const updateStoreStaffAccount = (id: string, updates: Partial<UserAccount>) => {
+    const govPerm = checkPermission('users_governance', 'edit');
+    const hrPerm = checkPermission('hr_staff', 'edit');
+    if (!govPerm.allowed && !hrPerm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'users_governance.update_account',
+        module: 'users_governance',
+        recordRef: id,
+        status: 'denied',
+        detail: govPerm.reason,
+      });
+      return { success: false, message: govPerm.reason };
+    }
+
     const existingAcc = accounts.find((a) => a.id === id);
+    if (updates.role === 'super_admin' && currentRbacSubject.role !== 'super_admin') {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'privilege_escalation_super_admin',
+        module: 'rbac_security',
+        recordRef: id,
+        status: 'denied',
+        detail: 'Blocked attempt to elevate account to super_admin by non-Super-Admin.',
+      });
+      return { success: false, message: 'Privilege Escalation Blocked: Only Super Admin can assign Super Admin role.' };
+    }
+    if (existingAcc?.role === 'super_admin' && (updates.isActive === false || (updates.role && updates.role !== 'super_admin'))) {
+      const otherSuperAdmins = accounts.filter(
+        (a) => a.id !== id && a.role === 'super_admin' && a.isActive !== false && a.accountStatus !== 'terminated'
+      );
+      if (otherSuperAdmins.length === 0) {
+        return { success: false, message: 'Safety Lock: Cannot deactivate or demote the last active Super Admin.' };
+      }
+    }
+
     if (existingAcc && (updates.email !== undefined || updates.phone !== undefined)) {
       const prevPhone = normalizeMobileForCheck(existingAcc.phone);
       const prevEmail = normalizeEmailForCheck(existingAcc.email);
@@ -8018,11 +10869,56 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setAccounts((prev) =>
       prev.map((acc) => (acc.id === id ? { ...acc, ...updates } : acc))
     );
+    logRbacAudit({
+      eventType: 'data_edit',
+      action: 'users_governance.update_account',
+      module: 'users_governance',
+      recordRef: existingAcc ? `${existingAcc.name} (${id})` : id,
+      status: 'success',
+      detail: `Updated staff account ${existingAcc?.name || id}.`,
+    });
     return { success: true, message: 'Account credentials updated successfully.' };
   };
 
   const deleteStoreStaffAccount = (id: string) => {
+    const perm = checkPermission('users_governance', 'delete');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'users_governance.delete_account',
+        module: 'users_governance',
+        recordRef: id,
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return { success: false, message: perm.reason };
+    }
+    const target = accounts.find((a) => a.id === id);
+    if (target?.role === 'super_admin') {
+      const remainingSuperAdmins = accounts.filter(
+        (a) => a.id !== id && a.role === 'super_admin' && a.isActive !== false && a.accountStatus !== 'terminated'
+      );
+      if (remainingSuperAdmins.length === 0) {
+        logRbacAudit({
+          eventType: 'unauthorized_access',
+          action: 'users_governance.delete_last_super_admin',
+          module: 'rbac_security',
+          recordRef: id,
+          status: 'denied',
+          detail: 'Blocked deletion of the last active Super Admin account.',
+        });
+        return { success: false, message: 'Safety Lock: Cannot remove the last active Super Admin account.' };
+      }
+    }
     setAccounts((prev) => prev.filter((acc) => acc.id !== id));
+    logRbacAudit({
+      eventType: 'data_delete',
+      action: 'users_governance.delete_account',
+      module: 'users_governance',
+      recordRef: target ? `${target.name} (${id})` : id,
+      status: 'success',
+      detail: `Removed account ${target?.name || id} (${target?.role || 'unknown'}).`,
+    });
     return { success: true, message: 'Account removed.' };
   };
 
@@ -8107,13 +11003,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       appliedBy?: string;
     }
   ) => {
+    const perm = checkPermission('users_governance', 'manage');
+    if (!perm.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'users_governance.apply_sanction',
+        module: 'users_governance',
+        recordRef: accountId,
+        status: 'denied',
+        detail: perm.reason,
+      });
+      return { success: false, message: perm.reason };
+    }
+
     const target = accounts.find((a) => a.id === accountId);
     if (!target) {
       return { success: false, message: 'Account not found.' };
     }
 
-    if (target.role === 'super_admin' && currentUser.id !== target.id && payload.status === 'terminated') {
-      return { success: false, message: 'Super Admin account cannot be terminated.' };
+    if (target.role === 'super_admin' && payload.status !== 'active') {
+      const otherActiveSuperAdmins = accounts.filter(
+        (a) => a.id !== accountId && a.role === 'super_admin' && a.isActive !== false && a.accountStatus !== 'terminated'
+      );
+      if (otherActiveSuperAdmins.length === 0 || payload.status === 'terminated') {
+        return { success: false, message: 'Super Admin account cannot be terminated or last Super Admin locked.' };
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -8206,12 +11120,67 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   };
 
+  const [sessionRevocationNotice, setSessionRevocationNotice] = useState<string | null>(null);
+  const dismissSessionRevocationNotice = () => setSessionRevocationNotice(null);
+
   const logoutUser = () => {
+    if (isAuthenticated) {
+      logRbacAudit({
+        eventType: 'auth_logout',
+        action: 'auth.logout',
+        module: 'auth',
+        recordRef: currentRbacSubject.email,
+        status: 'success',
+        detail: `User "${currentRbacSubject.name}" (${currentRbacSubject.role}) signed out.`,
+      });
+      void recordDeviceLogout({ userId: currentUser.id });
+    }
     setIsAuthenticated(false);
     setIsOperationalView(false);
     setCurrentRoleState('customer');
     setCurrentUser(INITIAL_USER);
   };
+
+  // Throttled server device session heartbeat & revocation monitor (never runs on mouse move)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let active = true;
+
+    const verifySession = async (force = false) => {
+      const res = await checkOrRefreshDeviceSession(force);
+      if (!active) return;
+      if (res.checked && !res.valid) {
+        setSessionRevocationNotice(
+          res.revocationReason ||
+            'Your session on this device was ended or expired. Please sign in again to continue.'
+        );
+        setIsAuthenticated(false);
+        setIsOperationalView(false);
+        setCurrentRoleState('customer');
+        setCurrentUser(INITIAL_USER);
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void verifySession(false);
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      void verifySession(false);
+    }, 5 * 60 * 1000);
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [isAuthenticated]);
 
   // Delivery Pincode & Area Coverage Management
   const addDeliveryZone = (data: Omit<DeliveryPincodeZone, 'id' | 'createdAt' | 'updatedAt'>) => {
@@ -8469,6 +11438,54 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateOutlet = (updated: Outlet) => {
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    const existing = outlets.find((o) => o.id === updated.id);
+
+    if (
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: updated.id,
+      })
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Cross-store outlet edit blocked (${updated.name})`,
+        detail: `Role "${currentRole}" attempted to edit Store "${updated.name}" (${updated.id}) outside assigned outlet scope.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: You can only update your own assigned store profile.',
+      };
+    }
+
+    // Prevent sellers/stores from tampering with commercial contract, commission %, KYC or suspension status
+    if (!isSuperAdminActor && existing) {
+      const tamperedFields: string[] = [];
+      if (updated.commissionRate !== existing.commissionRate) tamperedFields.push('commissionRate');
+      if (updated.status !== existing.status) tamperedFields.push('status');
+      if (updated.ownershipModel !== existing.ownershipModel) tamperedFields.push('ownershipModel');
+      if (updated.weeklyPayoutDay !== existing.weeklyPayoutDay) tamperedFields.push('weeklyPayoutDay');
+      if (updated.gstin !== existing.gstin) tamperedFields.push('gstin');
+      if ((updated.pan || '') !== (existing.pan || '')) tamperedFields.push('pan');
+      if (updated.storeType !== existing.storeType) tamperedFields.push('storeType');
+
+      if (tamperedFields.length > 0) {
+        recordFraudIncident({
+          type: 'seller_commission_tamper_blocked',
+          severity: 'high',
+          summary: `Protected store contract tamper blocked (${existing.name})`,
+          detail: `Non-Super-Admin attempted to alter locked fields (${tamperedFields.join(', ')}) on outlet "${existing.name}".`,
+        });
+        return {
+          success: false,
+          message: `Blocked: Store commission rate, status, ownership model, payout cycle, and KYC tax IDs (${tamperedFields.join(', ')}) can only be modified by Super Admin.`,
+        };
+      }
+    }
+
     const dup = findPlatformDuplicateIdentity(
       {
         phones: [
@@ -8496,6 +11513,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     setOutlets((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
     return { success: true, message: `Store "${updated.name}" updated successfully.` };
+  };
+
+  const updateOutletMinHomeDeliveryOrderValue = (outletId: string, minOrderValue: number) => {
+    if (
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: outletId,
+      })
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'medium',
+        summary: `Cross-store MOV edit blocked (${outletId})`,
+        detail: `Role "${currentRole}" attempted to modify minimum delivery order value of another outlet (${outletId}).`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: You can only update Minimum Order Value for your own store.',
+      };
+    }
+    const safeVal = Math.max(0, Math.round(Number(minOrderValue) || 0));
+    setOutlets((prev) =>
+      prev.map((o) =>
+        o.id === outletId ? { ...o, minHomeDeliveryOrderValue: safeVal } : o
+      )
+    );
+    return {
+      success: true,
+      message:
+        safeVal > 0
+          ? `Minimum Home Delivery Order Value updated to ₹${safeVal.toLocaleString('en-IN')}.`
+          : 'Minimum Home Delivery Order Value removed (₹0).',
+    };
   };
 
   const getStoreOpenOrdersAndPendingPayments = (outletId: string) => {
@@ -8744,6 +11796,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ];
       });
     }
+    pushStoreNotification({
+      type: 'new_category',
+      title: `New Category Uploaded: ${cat.name.trim()}`,
+      message: cat.description || `Explore our newly launched ${cat.name.trim()} collection now!`,
+      categoryId: slugId || undefined,
+      actionLabel: 'Explore Category',
+    });
   };
 
   const addCategory = (data: {
@@ -8859,6 +11918,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     setBusinessCategories((prev) => [newBusCat, ...prev]);
 
+    pushStoreNotification({
+      type: 'new_category',
+      title: `New Category Uploaded: ${cleanName}`,
+      message: newCategoryItem.description || `Browse newly added ${cleanName} products.`,
+      categoryId: slugId,
+      actionLabel: 'Browse Category',
+    });
+
     return {
       success: true,
       message: `Category "${cleanName}" created successfully!`,
@@ -8870,6 +11937,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     categoryId: ProductCategory,
     updates: Partial<CategoryItem>
   ): { success: boolean; message: string } => {
+    const canEditCategory = ['super_admin', 'catalogue_manager', 'category_manager'].includes(currentRole);
+    if (!canEditCategory) {
+      recordFraudIncident({
+        type: 'seller_commission_tamper_blocked',
+        severity: 'high',
+        summary: `Unauthorized category/commission edit blocked (${categoryId})`,
+        detail: `Role "${currentRole}" attempted to modify category "${categoryId}" settings or commission structure.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: Only Super Admin or Catalogue Manager can update categories and commission slabs.',
+      };
+    }
     setCategories((prev) =>
       prev.map((c) => {
         if (c.id !== categoryId) return c;
@@ -8903,6 +11983,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteCategory = (categoryId: ProductCategory): { success: boolean; message: string } => {
+    const canDelete = ['super_admin', 'category_manager', 'catalogue_manager'].includes(currentRole);
+    if (!canDelete) {
+      return {
+        success: false,
+        message: 'Only Super Admin or Catalogue Manager can delete categories.',
+      };
+    }
     const target = categories.find((c) => c.id === categoryId);
     setCategories((prev) => prev.filter((c) => c.id !== categoryId));
     if (selectedCategory === categoryId) {
@@ -8913,7 +12000,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     return {
       success: true,
-      message: target ? `Category "${target.name}" deleted.` : 'Category deleted.',
+      message: target ? `Category "${target.name}" permanently deleted.` : 'Category deleted.',
     };
   };
 
@@ -8960,6 +12047,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       })
     );
+
+    pushStoreNotification({
+      type: 'new_category',
+      title: `New Sub-Category Added: ${cleanName}`,
+      message: `Explore newly added "${cleanName}" items in our storefront catalogue.`,
+      categoryId: parentCategoryId,
+      actionLabel: 'View Category',
+    });
 
     return {
       success: true,
@@ -9039,8 +12134,461 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setFinancialLedger((prev) => [newEntry, ...prev]);
   };
 
+  const updateStoreChargeSettings = (updates: Partial<StoreChargeSettings>) => {
+    if (currentRole !== 'super_admin' || currentUser?.role !== 'super_admin') {
+      recordFraudIncident({
+        type: 'seller_commission_tamper_blocked',
+        severity: 'high',
+        summary: 'Unauthorized platform commission/charge settings edit blocked',
+        detail: `Role "${currentRole}" attempted to alter global StoreChargeSettings (commission/holding days/RTO charges).`,
+      });
+      return;
+    }
+    setStoreChargeSettings((prev) => ({
+      ...prev,
+      ...updates,
+      updatedAt: new Date(getTrustedNowMs()).toISOString(),
+      updatedBy: currentUser?.name || 'Super Admin',
+    }));
+  };
+
+  const raiseStorePayoutRequest = (payload: {
+    outletId: string;
+    orderIds: string[];
+    rtoOrderIds?: string[];
+    requestedBy?: string;
+    payoutCycleLabel?: string;
+  }) => {
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    if (
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: payload.outletId,
+      })
+    ) {
+      recordFraudIncident({
+        type: 'seller_payout_fraud_blocked',
+        severity: 'high',
+        summary: `Cross-store payout request blocked (${payload.outletId})`,
+        detail: `Role "${currentRole}" (store ${currentUser?.storeId || 'unassigned'}) attempted to request settlement for outlet "${payload.outletId}".`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: You can only raise payout requests for your own assigned store.',
+      };
+    }
+
+    const outlet = outlets.find((o) => o.id === payload.outletId);
+    if (!outlet) {
+      return { success: false, message: 'Selected store outlet was not found.' };
+    }
+    if (!isSuperAdminActor && outlet.status === 'suspended') {
+      recordFraudIncident({
+        type: 'seller_payout_fraud_blocked',
+        severity: 'high',
+        summary: `Suspended store payout request blocked (${outlet.name})`,
+        detail: `Suspended outlet "${outlet.name}" attempted to withdraw escrow payouts.`,
+      });
+      return {
+        success: false,
+        message: `Payout requests are frozen while "${outlet.name}" is SUSPENDED. Contact Super Admin for compliance clearance.`,
+      };
+    }
+    if (!payload.orderIds || payload.orderIds.length === 0) {
+      return { success: false, message: 'Please select at least one Delivered + 7 Days eligible order.' };
+    }
+
+    const holdingDays = Math.max(0, storeChargeSettings.payoutHoldingDays ?? 7);
+    const trustedNowMs = getTrustedNowMs();
+    const alreadyClaimedOrderIds = new Set(
+      storePayoutRequests
+        .filter((req) => req.status !== 'rejected')
+        .flatMap((req) => req.orderIds)
+    );
+    const alreadyClaimedRtoIds = new Set(
+      storePayoutRequests
+        .filter((req) => req.status !== 'rejected')
+        .flatMap((req) => req.rtoOrderIds)
+    );
+    const uniqueRequestedOrderIds = Array.from(new Set(payload.orderIds));
+
+    const breakdowns: StorePayoutOrderBreakdown[] = [];
+    for (const oid of uniqueRequestedOrderIds) {
+      if (alreadyClaimedOrderIds.has(oid)) {
+        recordFraudIncident({
+          type: 'seller_payout_fraud_blocked',
+          severity: 'high',
+          summary: `Double payout claim blocked (Order #${oid})`,
+          detail: `Store "${outlet.name}" attempted to claim Order #${oid} which is already included in an active/released payout.`,
+        });
+        return {
+          success: false,
+          message: `Order ${oid} is already included in an active or released payout request.`,
+        };
+      }
+      const order = orders.find((o) => o.id === oid);
+      if (!order) {
+        return { success: false, message: `Order ${oid} not found.` };
+      }
+
+      // Verify order actually belongs to this outlet (prevent cross-store order poaching)
+      const orderOutletId = order.outletId || order.dispatchDetails?.outletId || 'out_hazratganj';
+      if (orderOutletId !== outlet.id) {
+        recordFraudIncident({
+          type: 'seller_payout_fraud_blocked',
+          severity: 'high',
+          summary: `Cross-store order payout hijack blocked (Order #${oid})`,
+          detail: `Outlet "${outlet.name}" (${outlet.id}) tried to claim payout for Order #${oid} belonging to outlet "${orderOutletId}".`,
+        });
+        return {
+          success: false,
+          message: `Blocked: Order ${oid} does not belong to "${outlet.name}". Cross-store payout claims are prohibited.`,
+        };
+      }
+
+      // Verify order payment is verified_paid and not refunded or under active return dispute
+      if (order.paymentStatus !== 'verified_paid') {
+        recordFraudIncident({
+          type: 'seller_payout_fraud_blocked',
+          severity: 'high',
+          summary: `Unpaid order payout claim blocked (Order #${oid})`,
+          detail: `Outlet "${outlet.name}" attempted to claim payout on Order #${oid} with paymentStatus "${order.paymentStatus}".`,
+        });
+        return {
+          success: false,
+          message: `Order ${oid} cannot be settled because payment is not verified as paid.`,
+        };
+      }
+
+      const hasActiveOrSettledReturn = returnExchangeRequests.some(
+        (ret) =>
+          ret.orderId === order.id &&
+          !['rejected', 'cancelled'].includes(ret.status)
+      );
+      if (
+        order.orderStatus === 'refunded' ||
+        order.refundStatus === 'processed' ||
+        hasActiveOrSettledReturn
+      ) {
+        recordFraudIncident({
+          type: 'seller_payout_fraud_blocked',
+          severity: 'high',
+          summary: `Returned/refunded order payout claim blocked (Order #${oid})`,
+          detail: `Outlet "${outlet.name}" attempted to claim payout on Order #${oid} which has a refund or open return dispute.`,
+        });
+        return {
+          success: false,
+          message: `Order ${oid} has an active return or processed refund and is ineligible for seller payout.`,
+        };
+      }
+
+      const eligibility = getOrderPayoutEligibility(order, holdingDays, trustedNowMs);
+      if (!eligibility.isEligible) {
+        return {
+          success: false,
+          message: `Order ${oid} is not eligible yet — requires Delivery + ${holdingDays} days (${eligibility.daysRemaining} day(s) remaining).`,
+        };
+      }
+
+      // Compute commission strictly on actual sale/promo price of items in the order
+      const itemSaleSum = order.items.reduce(
+        (sum, it) => sum + (it.total || it.unitPrice * (it.activeQuantity ?? it.quantity)),
+        0
+      );
+      const grossSaleAmount = itemSaleSum > 0 ? itemSaleSum : order.subtotal || order.finalTotal;
+      const isPromoOrder = order.items.some((it) => it.isPromoOrSalePrice || it.unitPrice < it.mrp);
+      const commPct = resolveCommissionPercent(storeChargeSettings, undefined, outlet.commissionRate);
+      const commissionAmount = Math.round((grossSaleAmount * commPct) / 100);
+      const handlingCharge = Math.max(0, storeChargeSettings.handlingChargePerOrder || 0);
+      const platformCharge =
+        Math.max(0, storeChargeSettings.platformChargePerOrder || 0) +
+        Math.round((grossSaleAmount * Math.max(0, storeChargeSettings.platformChargePercent || 0)) / 100);
+      const netOrderSettlement = Math.max(
+        0,
+        grossSaleAmount - commissionAmount - handlingCharge - platformCharge
+      );
+
+      breakdowns.push({
+        orderId: order.id,
+        deliveredAt: eligibility.deliveredAt || order.createdAt,
+        grossSaleAmount,
+        isPromoOrSaleOrder: isPromoOrder,
+        commissionPercent: commPct,
+        commissionAmount,
+        handlingCharge,
+        platformCharge,
+        netOrderSettlement,
+      });
+    }
+
+    // Anti-RTO-Dodge Guard: automatically include ALL unclaimed RTO orders belonging to this outlet
+    const mandatoryUnclaimedOutletRtoIds = orders
+      .filter((o) => {
+        const ordStore = o.outletId || o.dispatchDetails?.outletId || 'out_hazratganj';
+        return ordStore === outlet.id && !alreadyClaimedRtoIds.has(o.id) && isOrderRto(o);
+      })
+      .map((o) => o.id);
+
+    const requestedValidRtoIds = (payload.rtoOrderIds || []).filter((id) => {
+      const ord = orders.find((o) => o.id === id);
+      const ordStore = ord ? ord.outletId || ord.dispatchDetails?.outletId || 'out_hazratganj' : '';
+      return Boolean(ord && ordStore === outlet.id && isOrderRto(ord) && !alreadyClaimedRtoIds.has(id));
+    });
+    const rtoIds = Array.from(new Set([...requestedValidRtoIds, ...mandatoryUnclaimedOutletRtoIds]));
+
+    const grossAmount = breakdowns.reduce((s, b) => s + b.grossSaleAmount, 0);
+    const commissionAmount = breakdowns.reduce((s, b) => s + b.commissionAmount, 0);
+    const handlingCharges = breakdowns.reduce((s, b) => s + b.handlingCharge, 0);
+    const platformCharges = breakdowns.reduce((s, b) => s + b.platformCharge, 0);
+    const rtoCharges = rtoIds.length * Math.max(0, storeChargeSettings.rtoChargePerOrder || 0);
+
+    // Statutory E-Commerce Operator Deductions for Non-COCO Sellers:
+    // CGST Act Sec 52 TCS (0.5% on net taxable value) + Income Tax Act Sec 194-O TDS (0.1% w/ valid PAN, 5% without PAN)
+    const sellerTaxCalc = calculateMarketplaceStatutoryTaxDeductions({
+      grossSaleAmount: grossAmount,
+      ownershipModel: outlet.ownershipModel,
+      sellerPan: outlet.pan || (outlet.gstin && outlet.gstin.length >= 12 ? outlet.gstin.slice(2, 12) : undefined),
+    });
+    const gstTcsAmount = sellerTaxCalc.gstTcsAmount;
+    const tds194OAmount = sellerTaxCalc.tds194OAmount;
+
+    const totalDeductions =
+      commissionAmount + handlingCharges + platformCharges + rtoCharges + gstTcsAmount + tds194OAmount;
+    const netPayoutAmount = Math.max(0, grossAmount - totalDeductions);
+
+    const storeWeeklyDay: WeeklyPayoutDay =
+      storeChargeSettings.storeWeeklyPayoutOverrides?.[outlet.id] ||
+      outlet.weeklyPayoutDay ||
+      storeChargeSettings.weeklyPayoutDay ||
+      'Friday';
+
+    const newReq: StorePayoutRequest = {
+      id: `spay_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      requestNumber: `SPAY-${new Date().getFullYear()}-${String(storePayoutRequests.length + 101).padStart(4, '0')}`,
+      outletId: outlet.id,
+      outletName: outlet.name,
+      ownershipModel: outlet.ownershipModel,
+      requestedBy: payload.requestedBy || currentUser?.name || 'Store Manager',
+      requestedAt: new Date(trustedNowMs).toISOString(),
+      payoutCycleLabel: payload.payoutCycleLabel || `Weekly ${storeWeeklyDay} Cycle (D+${holdingDays})`,
+      orderIds: uniqueRequestedOrderIds,
+      rtoOrderIds: rtoIds,
+      orderBreakdowns: breakdowns,
+      grossAmount,
+      commissionAmount,
+      handlingCharges,
+      platformCharges,
+      rtoCharges,
+      gstTcsAmount,
+      tds194OAmount,
+      sellerPanVerified: sellerTaxCalc.hasValidPan,
+      otherDeductions: 0,
+      totalDeductions,
+      netPayoutAmount,
+      status: 'requested',
+    };
+
+    setStorePayoutRequests((prev) => [newReq, ...prev]);
+    if (sellerTaxCalc.isMarketplaceSeller) {
+      appendStatutoryAuditLog({
+        authority: 'GST_INCOME_TAX',
+        eventType: 'ECOM_TCS_TDS_COMPUTED',
+        severity: sellerTaxCalc.hasValidPan ? 'info' : 'warning',
+        actorName: newReq.requestedBy,
+        actorRole: currentRole,
+        referenceId: newReq.requestNumber,
+        amountInr: gstTcsAmount + tds194OAmount,
+        summary: `Payout ${newReq.requestNumber} (${outlet.name}): Deducted CGST Sec 52 TCS ₹${gstTcsAmount.toLocaleString('en-IN')} (0.5%) & IT Sec 194-O TDS ₹${tds194OAmount.toLocaleString('en-IN')} (${sellerTaxCalc.tds194ORatePct}%${sellerTaxCalc.hasValidPan ? '' : ' — NO VALID PAN'}).`,
+        legalBasis: 'CGST Act Sec 52 (E-Commerce TCS) & Income Tax Act Sec 194-O / Sec 206AA',
+      });
+    }
+    return {
+      success: true,
+      message: sellerTaxCalc.isMarketplaceSeller
+        ? `Payout request ${newReq.requestNumber} raised for ${uniqueRequestedOrderIds.length} order(s). Statutory deductions: GST TCS ₹${gstTcsAmount} + IT TDS ₹${tds194OAmount}. Net payable: ₹${netPayoutAmount.toLocaleString('en-IN')}.`
+        : `Payout request ${newReq.requestNumber} raised for ${uniqueRequestedOrderIds.length} order(s). Net payable: ₹${netPayoutAmount.toLocaleString('en-IN')}.`,
+      request: newReq,
+    };
+  };
+
+  const releaseStorePayoutRequest = (
+    requestId: string,
+    payload: {
+      commissionAmount: number;
+      handlingCharges: number;
+      platformCharges: number;
+      rtoCharges: number;
+      otherDeductions?: number;
+      utrNumber: string;
+      adminNotes?: string;
+      releasedBy?: string;
+    }
+  ) => {
+    if (currentRole !== 'super_admin' || currentUser?.role !== 'super_admin') {
+      recordFraudIncident({
+        type: 'seller_payout_fraud_blocked',
+        severity: 'high',
+        summary: `Unauthorized payout self-release blocked (${requestId})`,
+        detail: `Role "${currentRole}" attempted to release payout request ${requestId} without Super Admin authorization.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: Only Super Admin can release store payouts and finalize deductions.',
+      };
+    }
+
+    const target = storePayoutRequests.find((r) => r.id === requestId);
+    if (!target) {
+      return { success: false, message: 'Payout request not found.' };
+    }
+    if (target.status === 'released') {
+      return { success: false, message: 'This payout has already been released.' };
+    }
+
+    const comm = Math.max(0, Math.round(Number(payload.commissionAmount) || 0));
+    const handling = Math.max(0, Math.round(Number(payload.handlingCharges) || 0));
+    const platform = Math.max(0, Math.round(Number(payload.platformCharges) || 0));
+    const rto = Math.max(0, Math.round(Number(payload.rtoCharges) || 0));
+    const other = Math.max(0, Math.round(Number(payload.otherDeductions) || 0));
+    const totalDeductions = comm + handling + platform + rto + other;
+    const netPayoutAmount = Math.max(0, target.grossAmount - totalDeductions);
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
+
+    setStorePayoutRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              commissionAmount: comm,
+              handlingCharges: handling,
+              platformCharges: platform,
+              rtoCharges: rto,
+              otherDeductions: other,
+              totalDeductions,
+              netPayoutAmount,
+              status: 'released',
+              utrNumber: payload.utrNumber.trim() || `UTR${Date.now().toString().slice(-10)}`,
+              releasedAt: nowIso,
+              releasedBy: payload.releasedBy || currentUser?.name || 'Super Admin',
+              adminNotes: payload.adminNotes?.trim() || undefined,
+            }
+          : r
+      )
+    );
+
+    addLedgerEntry({
+      referenceId: target.requestNumber,
+      outletId: target.outletId,
+      outletName: target.outletName,
+      accountDebit: 'Store Settlement Payable',
+      accountCredit: 'Platform Bank Escrow (NEFT/IMPS)',
+      amount: netPayoutAmount,
+      description: `Store payout ${target.requestNumber} released (${target.orderIds.length} orders). Gross ₹${target.grossAmount} − Comm ₹${comm} − Handling ₹${handling} − Platform ₹${platform} − RTO ₹${rto}. UTR: ${payload.utrNumber || 'Auto'}`,
+      category: 'vendor_settlement',
+    });
+
+    return {
+      success: true,
+      message: `Payout ${target.requestNumber} released (Net ₹${netPayoutAmount.toLocaleString('en-IN')}) with full deduction breakdown visible to ${target.outletName}.`,
+    };
+  };
+
+  const rejectStorePayoutRequest = (requestId: string, reason: string, rejectedBy?: string) => {
+    if (currentRole !== 'super_admin' || currentUser?.role !== 'super_admin') {
+      recordFraudIncident({
+        type: 'seller_payout_fraud_blocked',
+        severity: 'high',
+        summary: `Unauthorized payout rejection blocked (${requestId})`,
+        detail: `Role "${currentRole}" attempted to reject payout request ${requestId}.`,
+      });
+      return { success: false, message: 'Unauthorized: Only Super Admin can reject payout requests.' };
+    }
+    setStorePayoutRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              status: 'rejected',
+              rejectionReason: reason.trim() || 'Rejected by Admin during audit',
+              releasedBy: rejectedBy || currentUser?.name || 'Super Admin',
+            }
+          : r
+      )
+    );
+    return { success: true, message: 'Payout request rejected and orders returned to eligible pool.' };
+  };
+
+  const runWeeklyStorePayoutBatch = (targetOutletId?: string) => {
+    const holdingDays = Math.max(0, storeChargeSettings.payoutHoldingDays ?? 7);
+    const claimedOrderIds = new Set(
+      storePayoutRequests.filter((r) => r.status !== 'rejected').flatMap((r) => r.orderIds)
+    );
+    const claimedRtoIds = new Set(
+      storePayoutRequests.filter((r) => r.status !== 'rejected').flatMap((r) => r.rtoOrderIds)
+    );
+
+    const candidateOutlets = targetOutletId
+      ? outlets.filter((o) => o.id === targetOutletId)
+      : outlets.filter((o) => o.status === 'active');
+
+    let createdCount = 0;
+    candidateOutlets.forEach((outlet) => {
+      const storeOrders = orders.filter(
+        (o) => (o.outletId || o.dispatchDetails?.outletId || 'out_hazratganj') === outlet.id
+      );
+      const eligibleIds = storeOrders
+        .filter((o) => !claimedOrderIds.has(o.id) && getOrderPayoutEligibility(o, holdingDays).isEligible)
+        .map((o) => o.id);
+      if (eligibleIds.length === 0) return;
+
+      const rtoIds = storeOrders
+        .filter((o) => !claimedRtoIds.has(o.id) && isOrderRto(o))
+        .map((o) => o.id);
+
+      const dayLabel =
+        storeChargeSettings.storeWeeklyPayoutOverrides?.[outlet.id] ||
+        outlet.weeklyPayoutDay ||
+        storeChargeSettings.weeklyPayoutDay ||
+        'Friday';
+
+      const res = raiseStorePayoutRequest({
+        outletId: outlet.id,
+        orderIds: eligibleIds,
+        rtoOrderIds: rtoIds,
+        requestedBy: `Admin Weekly Cycle (${dayLabel})`,
+        payoutCycleLabel: `Weekly ${dayLabel} Auto-Batch (D+${holdingDays})`,
+      });
+      if (res.success) createdCount += 1;
+    });
+
+    if (createdCount === 0) {
+      return {
+        success: false,
+        message: `No unclaimed Delivered + ${holdingDays} Days orders found for weekly payout batch.`,
+        createdCount: 0,
+      };
+    }
+
+    return {
+      success: true,
+      message: `Generated ${createdCount} weekly store payout batch request(s) ready for deduction review & release.`,
+      createdCount,
+    };
+  };
+
   const updatePayoutStatus = (payoutId: string, status: PayoutStatus, ref?: string, approvedBy?: string) => {
-    const nowIso = new Date().toISOString();
+    if (currentRole !== 'super_admin' || currentUser?.role !== 'super_admin') {
+      recordFraudIncident({
+        type: 'seller_payout_fraud_blocked',
+        severity: 'high',
+        summary: `Unauthorized payout status update blocked (${payoutId})`,
+        detail: `Role "${currentRole}" attempted to change payout ${payoutId} to "${status}".`,
+      });
+      return;
+    }
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
     setPayoutItems((prev) =>
       prev.map((p) => {
         if (p.id !== payoutId && p.payoutId !== payoutId) return p;
@@ -10373,10 +13921,77 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     orderIds?: string[];
     qrDataUrl?: string;
     customCode?: string;
+    upiUtrRef?: string;
     notes?: string;
   }) => {
     const rider = ridersList.find((r) => r.id === payload.riderId) || ridersList[0];
     if (!rider) return { success: false, message: 'Rider not found.' };
+
+    // Strict Rider COD Ownership Isolation: riders can ONLY submit remittances for their own COD wallet
+    const depositPerm = checkPermission('rider_portal', 'create', {
+      department: 'delivery',
+      ownerRiderId: rider.id,
+    });
+    const financeOverride = checkPermission('finance', 'manage');
+    if (!depositPerm.allowed && !financeOverride.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'rider_portal.submit_cod_remittance',
+        module: 'rider_portal',
+        recordRef: rider.id,
+        status: 'denied',
+        detail: depositPerm.reason,
+      });
+      return { success: false, message: depositPerm.reason };
+    }
+
+    const currentCash = Math.max(0, Math.round(rider.codCashInHand || 0));
+    const depositedAmount = Math.round(Number(payload.amount) || 0);
+
+    if (currentCash <= 0) {
+      return {
+        success: false,
+        message: 'Zero COD cash in hand. Rider can only deposit collected COD amounts.',
+      };
+    }
+
+    if (!Number.isFinite(depositedAmount) || depositedAmount <= 0) {
+      return {
+        success: false,
+        message: 'Deposit amount must be greater than ₹0.',
+      };
+    }
+
+    // Strict COD-only cap: never allow depositing more than collected COD in hand
+    if (depositedAmount > currentCash) {
+      return {
+        success: false,
+        message: `Deposit blocked: Requested ${formatINR(depositedAmount)} exceeds rider's collected COD balance of ${formatINR(currentCash)}.`,
+      };
+    }
+
+    // Strict Physical Cash Deposit rule: ₹100 currency note multiples only (e.g. ₹1,258 COD -> max ₹1,200 Cash; ₹58 via Dynamic QR)
+    if (payload.submissionMethod === 'cash_deposit') {
+      const maxCashDeposit = Math.floor(currentCash / 100) * 100;
+      if (maxCashDeposit < 100) {
+        return {
+          success: false,
+          message: `COD balance (${formatINR(currentCash)}) is below ₹100. Please use Dynamic QR Code Payment to settle the exact ${formatINR(currentCash)} COD amount.`,
+        };
+      }
+      if (depositedAmount % 100 !== 0) {
+        return {
+          success: false,
+          message: `Cash Deposit accepts ₹100 note multiples only (max ${formatINR(maxCashDeposit)} for your ${formatINR(currentCash)} COD balance). Pay the remaining ${formatINR(currentCash - maxCashDeposit)} or full ${formatINR(currentCash)} using Dynamic QR Code!`,
+        };
+      }
+      if (depositedAmount > maxCashDeposit) {
+        return {
+          success: false,
+          message: `Maximum Cash Deposit allowed for ${formatINR(currentCash)} COD is ${formatINR(maxCashDeposit)}. Use Dynamic QR Code to pay the remaining ${formatINR(currentCash - maxCashDeposit)}!`,
+        };
+      }
+    }
 
     const targetOutlet = outlets.find((o) => o.id === payload.outletId) || outlets[0];
     const remittanceId = `REMIT-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
@@ -10384,9 +13999,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const remittanceCode =
       cleanCustomCode && cleanCustomCode.length === 8
         ? cleanCustomCode
-        : Math.floor(10000000 + Math.random() * 90000000).toString(); // 8-digit cash deposit code
+        : Math.floor(10000000 + Math.random() * 90000000).toString(); // 8-digit verification code
 
-    const depositedAmount = Number(payload.amount);
+    const remainingCash = Math.max(0, currentCash - depositedAmount);
+    const nowIso = new Date().toISOString();
+    const generatedUtr =
+      payload.submissionMethod === 'upi_qr'
+        ? payload.upiUtrRef?.trim() || `UPIQR${Date.now().toString().slice(-8)}`
+        : undefined;
+
     const newSubmission: RiderRemittanceSubmission = {
       id: remittanceId,
       riderId: rider.id,
@@ -10398,17 +14019,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       remittanceCode,
       notes: payload.notes,
       qrDataUrl: payload.qrDataUrl,
-      qrPayload: `je://remit?id=${remittanceId}&rider=${encodeURIComponent(rider.name)}&amount=${payload.amount}&code=${remittanceCode}`,
+      qrPayload: `je://remit?id=${remittanceId}&rider=${encodeURIComponent(rider.name)}&amount=${depositedAmount}&code=${remittanceCode}`,
       orderIds: payload.orderIds || [],
-      outletId: targetOutlet?.id || 'out_hazratganj',
-      outletName: targetOutlet?.name || 'Hazratganj Flagship Outlet',
-      submittedAt: new Date().toISOString(),
+      outletId: targetOutlet?.id || 'out_nalasopara_01',
+      outletName: targetOutlet?.name || 'Flagship Store',
+      submittedAt: nowIso,
       receiptNumber: `RCPT-${remittanceCode.slice(-6)}`,
+      upiUtrRef: generatedUtr,
+      financePopupAcknowledged: false,
+      financeNotifiedAt: nowIso,
+      codBalanceBefore: currentCash,
+      codBalanceAfter: remainingCash,
     };
 
-    // Immediately deduct deposited amount from rider's cash-in-hand so remaining outstanding balance is updated in real-time
-    const currentCash = rider.codCashInHand || 0;
-    const remainingCash = Math.max(0, currentCash - depositedAmount);
+    // Immediately deduct deposited amount from rider's cash-in-hand so remaining outstanding balance updates live
     setRidersList((prev) =>
       prev.map((r) =>
         r.id === rider.id
@@ -10418,9 +14042,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
 
     setRiderRemittances((prev) => [newSubmission, ...prev]);
+
+    const methodNotice =
+      payload.submissionMethod === 'upi_qr'
+        ? `Dynamic QR COD Payment of ${formatINR(depositedAmount)} (UTR: ${generatedUtr}) sent with live alert popup to Finance Dashboard! Remaining COD in Hand: ${formatINR(remainingCash)}.`
+        : `Cash Deposit Code (${remittanceCode}) created for ${formatINR(depositedAmount)} (₹100 note multiple). Remaining COD in Hand: ${formatINR(remainingCash)}${remainingCash > 0 ? ' — settle remaining amount via Dynamic QR Code!' : ''}`;
+
     return {
       success: true,
-      message: `8-Digit Cash Deposit Code (${remittanceCode}) generated for ${formatINR(depositedAmount)}. Remaining Outstanding Cash in Hand: ${formatINR(remainingCash)}. Share code with Store or Admin to verify!`,
+      message: methodNotice,
       remittance: newSubmission,
     };
   };
@@ -10430,6 +14060,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     approvedBy: string,
     notes?: string
   ) => {
+    const financeApprove = checkPermission('finance', 'approve', { department: 'finance' });
+    if (!financeApprove.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'finance.approve_rider_cod',
+        module: 'finance',
+        recordRef: remittanceIdOrCode,
+        status: 'denied',
+        detail: financeApprove.reason,
+      });
+      return {
+        success: false,
+        message: `Access Denied: ${financeApprove.reason}`,
+      };
+    }
+
     const cleanLookup = remittanceIdOrCode.trim().replace(/\s+/g, '').toLowerCase();
     const targetSubmission = riderRemittances.find(
       (r) =>
@@ -10447,7 +14093,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (targetSubmission.status === 'approved') {
       return {
         success: false,
-        message: `Code ${targetSubmission.remittanceCode} (${formatINR(targetSubmission.amount)}) has already been approved by ${targetSubmission.approvedBy || 'Store'}.`,
+        message: `Code ${targetSubmission.remittanceCode} (${formatINR(targetSubmission.amount)}) has already been approved by ${targetSubmission.approvedBy || 'Finance'}.`,
       };
     }
 
@@ -10457,16 +14103,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       status: 'approved',
       approvedAt: approvedTimestamp,
       approvedBy,
+      financePopupAcknowledged: true,
       approvalNotes:
         notes ||
-        `8-digit code (${targetSubmission.remittanceCode}) verified & cash deposit approved by ${approvedBy}. Credited to store counter drawer.`,
+        `8-digit code (${targetSubmission.remittanceCode}) verified & ${
+          targetSubmission.submissionMethod === 'upi_qr' ? 'Dynamic QR UPI payment' : 'cash deposit'
+        } approved by ${approvedBy}.`,
     };
 
     setRiderRemittances((prev) =>
       prev.map((r) => (r.id === targetSubmission.id ? updatedRemittance : r))
     );
 
-    // Remittance approved and verified by store counter / cashier
     const remittedAmount = targetSubmission.amount;
     const targetRiderId = targetSubmission.riderId;
 
@@ -10494,26 +14142,87 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       })
     );
 
+    logRbacAudit({
+      eventType: 'approval_action',
+      action: 'finance.approve_rider_cod',
+      module: 'finance',
+      recordRef: `${targetSubmission.id} (${formatINR(remittedAmount)})`,
+      status: 'success',
+      detail: `Approved ${targetSubmission.submissionMethod} COD remittance of ${formatINR(remittedAmount)} for ${targetSubmission.riderName}.`,
+    });
+
     return {
       success: true,
-      message: `8-Digit Code ${targetSubmission.remittanceCode} verified! Cash deposit of ${formatINR(remittedAmount)} from ${targetSubmission.riderName} APPROVED and added to store cash drawer.`,
+      message: `Code ${targetSubmission.remittanceCode} verified! ${
+        targetSubmission.submissionMethod === 'upi_qr' ? 'Dynamic QR payment' : 'Cash deposit'
+      } of ${formatINR(remittedAmount)} from ${targetSubmission.riderName} APPROVED by ${approvedBy}.`,
       remittance: updatedRemittance,
     };
   };
 
   const rejectRiderCashRemittance = (remittanceId: string, reason: string, rejectedBy: string) => {
+    const financeReject = checkPermission('finance', 'reject', { department: 'finance' });
+    if (!financeReject.allowed) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'finance.reject_rider_cod',
+        module: 'finance',
+        recordRef: remittanceId,
+        status: 'denied',
+        detail: financeReject.reason,
+      });
+      return {
+        success: false,
+        message: `Access Denied: ${financeReject.reason}`,
+      };
+    }
+
+    const target = riderRemittances.find((r) => r.id === remittanceId);
+    if (!target || target.status !== 'pending_approval') {
+      return { success: false, message: 'Pending remittance not found or already processed.' };
+    }
+
+    // Restore deducted COD balance back to rider's wallet on rejection so cash accounting stays exact
+    setRidersList((prev) =>
+      prev.map((r) =>
+        r.id === target.riderId
+          ? { ...r, codCashInHand: Math.max(0, (r.codCashInHand || 0) + target.amount) }
+          : r
+      )
+    );
+
     setRiderRemittances((prev) =>
       prev.map((r) =>
         r.id === remittanceId
           ? {
               ...r,
               status: 'rejected',
+              financePopupAcknowledged: true,
               approvalNotes: `Rejected by ${rejectedBy}: ${reason}`,
             }
           : r
       )
     );
-    return { success: true, message: `Remittance request ${remittanceId} rejected.` };
+    logRbacAudit({
+      eventType: 'rejection_action',
+      action: 'finance.reject_rider_cod',
+      module: 'finance',
+      recordRef: `${remittanceId} (${formatINR(target.amount)})`,
+      status: 'success',
+      detail: `Rejected COD remittance ${remittanceId} for ${target.riderName}. Reason: ${reason}`,
+    });
+    return {
+      success: true,
+      message: `Remittance ${remittanceId} rejected. ${formatINR(target.amount)} restored to ${target.riderName}'s COD wallet.`,
+    };
+  };
+
+  const acknowledgeFinanceRemittancePopup = (remittanceId: string) => {
+    setRiderRemittances((prev) =>
+      prev.map((r) =>
+        r.id === remittanceId ? { ...r, financePopupAcknowledged: true } : r
+      )
+    );
   };
 
   const recordCarrierCodSettlement = (payload: {
@@ -10659,7 +14368,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       name: riderData.name,
       phone: riderData.phone,
       email: resolvedEmail,
-      password: riderData.password || 'rider123',
+      password: hashAccountPassword(riderData.password || generateTemporaryOperationalPassword('RDR')),
       vehicleNo: riderData.vehicleNo,
       outletId: riderData.outletId,
       outletName: riderData.outletName,
@@ -10698,7 +14407,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             name: riderData.name,
             email: riderData.email!,
             phone: riderData.phone,
-            password: riderData.password!,
+            password: hashAccountPassword(riderData.password!),
             role: 'delivery_staff' as Role,
             outletId: riderData.outletId,
             outletName: riderData.outletName,
@@ -11363,12 +15072,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       500
     );
 
-    const codDeductions = Number(payload.codDeductionsOrPenalties || 0);
-    const tdsDeduction = Math.round((grossEarnings * (riderEarningStructure.tdsRatePct || 1)) / 100);
-    const netPayableAmount = Math.max(100, grossEarnings - codDeductions - tdsDeduction);
+    // Labour Law & Income Tax Statutory Guards on Rider Payouts:
+    // 1. Payment of Wages Act Sec 7(3): Cap arbitrary penalty/COD deductions at 50% of earned gross wages
+    const requestedDeduction = Math.max(0, Number(payload.codDeductionsOrPenalties || 0));
+    const maxLegalWageDeduction = Math.round((grossEarnings * MAX_PAYMENT_OF_WAGES_DEDUCTION_PCT) / 100);
+    const codDeductions = Math.min(requestedDeduction, maxLegalWageDeduction);
 
-    const nowIso = new Date().toISOString();
+    // 2. Bank KYC & PAN Verification (Eliminate fake hardcoded fallback bank/PAN numbers!)
+    const hasVerifiedBank = isValidBankAccount(rider.bankAccountNo, rider.ifscCode);
+    const hasVerifiedPan = isValidIndianPan(rider.panNumber);
+
+    // 3. Income Tax Sec 194C / Sec 206AA: 1% TDS with valid PAN, 20% mandatory TDS without valid PAN
+    const effectiveTdsRatePct = hasVerifiedPan
+      ? (riderEarningStructure.tdsRatePct || RIDER_TDS_WITH_PAN_PCT)
+      : RIDER_TDS_NO_PAN_206AA_PCT;
+    const tdsDeduction = Math.round((grossEarnings * effectiveTdsRatePct) / 100);
+    const netPayableAmount = Math.max(0, grossEarnings - codDeductions - tdsDeduction);
+
+    // 4. Code on Social Security 2020 (Sec 114): Track 1.5% Aggregator Welfare Contribution (platform-funded, not deducted from rider)
+    const socialSecurityContribution = Math.round((grossEarnings * AGGREGATOR_SOCIAL_SECURITY_FUND_PCT) / 100);
+
     const isPaidNow = Boolean(payload.markPaidImmediately);
+    if (isPaidNow && !hasVerifiedBank) {
+      appendStatutoryAuditLog({
+        authority: 'LABOUR_SOCIAL_SECURITY',
+        eventType: 'RIDER_PAYOUT_BANK_KYC_BLOCKED',
+        severity: 'warning',
+        actorName: currentUser.name || 'Admin',
+        actorRole: currentRole,
+        referenceId: rider.id,
+        amountInr: netPayableAmount,
+        summary: `Blocked instant disbursement for rider ${rider.name} — missing verified Bank Account / IFSC (placeholder bank fallback disabled).`,
+        legalBasis: 'RBI KYC Norms & Payment of Wages Act — wages must be disbursed only to verified worker bank accounts',
+      });
+      return {
+        success: false,
+        message: `Cannot disburse instantly: Rider "${rider.name}" does not have a verified Bank Account & IFSC on file. Complete Rider Bank KYC first.`,
+      };
+    }
+
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
     const utr =
       payload.utrReference?.trim() ||
       (isPaidNow ? `${payload.paymentMethod.slice(0, 4)}${Date.now().toString().slice(-8)}` : '');
@@ -11380,9 +15123,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       riderPhone: rider.phone,
       outletId: rider.outletId,
       outletName: rider.outletName,
-      bankAccountNo: rider.bankAccountNo || '50100452391024',
-      ifscCode: rider.ifscCode || 'HDFC0000241',
-      panNumber: rider.panNumber || 'ABCDE1234F',
+      bankAccountNo: hasVerifiedBank ? rider.bankAccountNo! : 'KYC_PENDING',
+      ifscCode: hasVerifiedBank ? rider.ifscCode! : 'KYC_PENDING',
+      panNumber: hasVerifiedPan ? rider.panNumber! : 'PAN_MISSING_206AA',
       periodLabel: payload.periodLabel || 'Current Settlement Cycle',
       breakdown: {
         slotEarnings,
@@ -11405,11 +15148,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       notes:
         payload.notes ||
         (isPaidNow
-          ? `Disbursed via ${payload.paymentMethod} to A/C ${rider.bankAccountNo || '50100452391024'} (UTR: ${utr})`
-          : `Generated payout statement for ${rider.name}`),
+          ? `Disbursed via ${payload.paymentMethod} to verified A/C ${rider.bankAccountNo} (UTR: ${utr}) · TDS ${effectiveTdsRatePct}% · Social Security Fund: ₹${socialSecurityContribution}`
+          : `Generated payout statement for ${rider.name} · TDS ${effectiveTdsRatePct}%${!hasVerifiedPan ? ' (Sec 206AA No-PAN)' : ''} · Social Security Fund: ₹${socialSecurityContribution}`),
     };
 
     setRiderPayouts((prev) => [newPayout, ...prev]);
+
+    appendStatutoryAuditLog({
+      authority: 'LABOUR_SOCIAL_SECURITY',
+      eventType: 'RIDER_PAYOUT_COMPLIANCE_LOG',
+      severity: !hasVerifiedPan || requestedDeduction > maxLegalWageDeduction ? 'warning' : 'info',
+      actorName: currentUser.name || 'Admin',
+      actorRole: currentRole,
+      referenceId: newPayout.id,
+      amountInr: netPayableAmount,
+      summary: `Rider ${rider.name}: Gross ₹${grossEarnings}, Deductions ₹${codDeductions} (50% legal cap), TDS ${effectiveTdsRatePct}% (₹${tdsDeduction}), Aggregator Social Security Fund ₹${socialSecurityContribution} (1.5%).`,
+      legalBasis: 'Code on Social Security 2020 Sec 114, Payment of Wages Act Sec 7(3) & Income Tax Sec 194C/206AA',
+    });
 
     if (isPaidNow) {
       addLedgerEntry({
@@ -11418,7 +15173,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         participantId: rider.id,
         participantName: rider.name,
         accountDebit: 'Delivery Rider Payout Expense',
-        accountCredit: 'HDFC Corporate Bank A/c',
+        accountCredit: 'Corporate Bank Settlement A/c',
         amount: netPayableAmount,
         referenceId: newPayout.id,
         category: 'rider_payout',
@@ -11429,8 +15184,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return {
       success: true,
       message: isPaidNow
-        ? `Payout of ${formatINR(netPayableAmount)} disbursed to ${rider.name} (UTR: ${utr})!`
-        : `Payout voucher ${newPayout.id} (${formatINR(netPayableAmount)}) generated for ${rider.name}.`,
+        ? `Payout of ${formatINR(netPayableAmount)} disbursed to ${rider.name} (UTR: ${utr} · Social Security Accrual: ${formatINR(socialSecurityContribution)})!`
+        : `Payout voucher ${newPayout.id} (${formatINR(netPayableAmount)}) generated for ${rider.name} (TDS: ${effectiveTdsRatePct}%).`,
       payout: newPayout,
     };
   };
@@ -11440,7 +15195,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     paymentMethod: 'IMPS' | 'NEFT' | 'UPI_INSTANT'
   ) => {
     let createdCount = 0;
-    const nowIso = new Date().toISOString();
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
     const newRecords: RiderPayoutRecord[] = [];
 
     ridersList.forEach((rider) => {
@@ -11455,8 +15210,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (grossEarnings > 0) {
         createdCount++;
-        const tdsDeduction = Math.round((grossEarnings * (riderEarningStructure.tdsRatePct || 1)) / 100);
+        const hasVerifiedBank = isValidBankAccount(rider.bankAccountNo, rider.ifscCode);
+        const hasVerifiedPan = isValidIndianPan(rider.panNumber);
+        const effectiveTdsRatePct = hasVerifiedPan
+          ? (riderEarningStructure.tdsRatePct || RIDER_TDS_WITH_PAN_PCT)
+          : RIDER_TDS_NO_PAN_206AA_PCT;
+        const tdsDeduction = Math.round((grossEarnings * effectiveTdsRatePct) / 100);
         const netPayableAmount = Math.max(0, grossEarnings - tdsDeduction);
+        const socialSecurityContribution = Math.round((grossEarnings * AGGREGATOR_SOCIAL_SECURITY_FUND_PCT) / 100);
 
         newRecords.push({
           id: `RPAY-2026-${Math.floor(1000 + Math.random() * 9000)}-${createdCount}`,
@@ -11465,9 +15226,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           riderPhone: rider.phone,
           outletId: rider.outletId,
           outletName: rider.outletName,
-          bankAccountNo: rider.bankAccountNo || '50100452391024',
-          ifscCode: rider.ifscCode || 'HDFC0000241',
-          panNumber: rider.panNumber || 'ABCDE1234F',
+          bankAccountNo: hasVerifiedBank ? rider.bankAccountNo! : 'KYC_PENDING',
+          ifscCode: hasVerifiedBank ? rider.ifscCode! : 'KYC_PENDING',
+          panNumber: hasVerifiedPan ? rider.panNumber! : 'PAN_MISSING_206AA',
           periodLabel: periodLabel || 'Weekly Fleet Settlement Batch',
           breakdown: {
             slotEarnings,
@@ -11485,7 +15246,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           status: 'pending_approval',
           utrReference: '',
           createdAt: nowIso,
-          notes: `Batch payout generated for ${periodLabel}`,
+          notes: `Batch payout for ${periodLabel} · TDS ${effectiveTdsRatePct}% · Social Security Fund: ₹${socialSecurityContribution}${!hasVerifiedBank ? ' · Bank KYC required before release' : ''}`,
         });
       }
     });
@@ -11498,7 +15259,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       success: newRecords.length > 0,
       message:
         newRecords.length > 0
-          ? `Generated ${newRecords.length} rider payout vouchers for ${periodLabel}!`
+          ? `Generated ${newRecords.length} rider payout vouchers for ${periodLabel} (with Sec 194C/206AA TDS & Social Security tracking)!`
           : 'No riders had positive earnings for batch generation.',
       count: newRecords.length,
     };
@@ -11577,6 +15338,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       participatingProductCount: 0,
     };
     setMahaSaleSlots((prev) => [newSlot, ...prev]);
+    if (newSlot.status === 'active') {
+      pushStoreNotification({
+        type: 'sale_start',
+        title: `Maha Sale Started: ${newSlot.title}`,
+        message: `${newSlot.title} is now LIVE with up to ${newSlot.minDiscountPct || 15}%+ savings!`,
+        actionLabel: 'Shop Maha Sale',
+      });
+    }
     return {
       success: true,
       message: `Maha Sale Slot "${newSlot.title}" created successfully! Stores can now participate.`,
@@ -11585,9 +15354,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateMahaSaleSlot = (slotId: string, updates: Partial<MahaSaleSlot>) => {
+    const prevSlot = mahaSaleSlots.find((s) => s.id === slotId);
     setMahaSaleSlots((prev) =>
       prev.map((s) => (s.id === slotId ? { ...s, ...updates } : s))
     );
+    if (prevSlot && prevSlot.status !== 'active' && updates.status === 'active') {
+      pushStoreNotification({
+        type: 'sale_start',
+        title: `Maha Sale LIVE Now: ${updates.title || prevSlot.title}`,
+        message: `${updates.title || prevSlot.title} just started! Grab limited-time flash deals.`,
+        actionLabel: 'Shop Sale',
+      });
+    }
     return { success: true, message: 'Maha Sale Slot updated successfully.' };
   };
 
@@ -13659,7 +17437,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         name: cleanName,
         email: cleanEmail,
         phone: cleanMobile,
-        password: 'packer123',
+        password: hashAccountPassword(generateTemporaryOperationalPassword('PKR')),
         role: 'mother_hub_user',
         motherHubId: matchedHub?.id,
         motherHubName: matchedHub?.name,
@@ -13785,7 +17563,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         name: req.packerName,
         email: cleanEmail,
         phone: req.mobileNumber,
-        password: 'packer123',
+        password: hashAccountPassword(generateTemporaryOperationalPassword('PKR')),
         role: facilityType === 'mother_hub' ? 'mother_hub_user' : 'store_manager',
         outletId: facilityType === 'store' ? req.storeId : undefined,
         motherHubId: facilityType === 'mother_hub' ? req.motherHubId : undefined,
@@ -16877,14 +20655,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // ============================================================================
-  // STUDIOOS CUSTOMER EXECUTIVE LIVE CHAT ESCALATION
+  // STUDIOOS CUSTOMER EXECUTIVE LIVE CHAT ESCALATION & ABANDONED CART AUTOMATION
   // ============================================================================
   const escalateChatToExecutive = (params: {
     topic: CustomerExecutiveChatTopic;
     initialMessage: string;
     customerName?: string;
     customerPhone?: string;
+    customerWhatsappNumber?: string;
+    isMobileOnWhatsapp?: boolean;
     customerEmail?: string;
+    abandonedCartItems?: AbandonedCartSnapshotItem[];
+    abandonedCartTotal?: number;
+    cartAbandonedAt?: string;
+    botNudgeSentAt?: string;
+    escalatedReason?: 'cart_no_response_5m' | 'manual_customer' | 'keyword_match';
+    premadeWhatsappMessage?: string;
     existingMessages?: Array<{ sender: 'user' | 'bot'; text: string; timestamp?: string }>;
   }): CustomerExecutiveChatSession => {
     const nowIso = new Date().toISOString();
@@ -16896,6 +20682,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ? 'Replacement / Exchange'
         : params.topic === 'product_inquiry'
         ? 'Product Inquiry'
+        : params.topic === 'abandoned_cart'
+        ? 'Abandoned Cart Recovery'
         : 'Customer Support';
 
     const seedMessages: CustomerExecutiveChatMessage[] = (params.existingMessages || [])
@@ -16917,8 +20705,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ) {
       seedMessages.push({
         id: `msg_u_${Date.now()}`,
-        sender: 'customer',
-        senderName: params.customerName || currentUser.name || 'Customer',
+        sender: params.topic === 'abandoned_cart' ? 'system' : 'customer',
+        senderName:
+          params.topic === 'abandoned_cart'
+            ? 'Auto-Escalation Engine'
+            : params.customerName || currentUser.name || 'Customer',
         text: params.initialMessage.trim(),
         timestamp: nowTime,
       });
@@ -16928,26 +20719,236 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       id: `msg_sys_${Date.now() + 1}`,
       sender: 'bot',
       senderName: chatbotAiSettings?.botName || 'Javed Support AI',
-      text: `You are connected to StudioOS ${topicLabel} Queue. A live Customer Executive will join shortly—keep typing here.`,
+      text:
+        params.topic === 'abandoned_cart'
+          ? `We didn't hear back after our cart reminder, so I have connected you directly to a live Customer Executive who can help complete your order right away.`
+          : `You are connected to StudioOS ${topicLabel} Queue. A live Customer Executive will join shortly—keep typing here.`,
       timestamp: nowTime,
     });
+
+    const resolvedPhone = params.customerPhone || currentUser?.phone || '+91 98390 00000';
+    const resolvedWhatsapp =
+      params.customerWhatsappNumber ||
+      currentUser?.whatsappNumber ||
+      (currentUser?.isMobileOnWhatsapp !== false ? resolvedPhone : undefined);
+    const resolvedName = params.customerName || currentUser?.name || 'Walk-In Customer';
+
+    const generatedWaMsg =
+      params.premadeWhatsappMessage ||
+      (params.abandonedCartItems && params.abandonedCartItems.length > 0
+        ? generateAbandonedCartWhatsAppMessage({
+            customerName: resolvedName,
+            storeName: brandingSettings?.brandName || settings.storeName || 'Javed Electronics',
+            items: params.abandonedCartItems,
+            cartTotal: params.abandonedCartTotal || 0,
+            supportPhone: settings.phone,
+          })
+        : undefined);
 
     const newSession: CustomerExecutiveChatSession = {
       id: `CHAT-2026-${Math.floor(1000 + Math.random() * 9000)}`,
       customerId: currentUser?.id,
-      customerName: params.customerName || currentUser?.name || 'Walk-In Customer',
-      customerPhone: params.customerPhone || currentUser?.phone || '+91 98390 00000',
+      customerName: resolvedName,
+      customerPhone: resolvedPhone,
+      customerWhatsappNumber: resolvedWhatsapp,
+      isMobileOnWhatsapp: params.isMobileOnWhatsapp ?? currentUser?.isMobileOnWhatsapp,
       customerEmail: params.customerEmail || currentUser?.email,
       topic: params.topic,
       status: 'waiting_for_executive',
       createdAt: nowIso,
       updatedAt: nowIso,
+      abandonedCartItems: params.abandonedCartItems,
+      abandonedCartTotal: params.abandonedCartTotal,
+      cartAbandonedAt: params.cartAbandonedAt,
+      botNudgeSentAt: params.botNudgeSentAt,
+      escalatedReason: params.escalatedReason,
+      premadeWhatsappMessage: generatedWaMsg,
       messages: seedMessages,
     };
 
     setCustomerChatSessions((prev) => [newSession, ...prev]);
     return newSession;
   };
+
+  const markSessionWhatsappFollowupSent = (sessionId: string) => {
+    const nowIso = new Date().toISOString();
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setCustomerChatSessions((prev) =>
+      prev.map((sess) =>
+        sess.id === sessionId
+          ? {
+              ...sess,
+              whatsappFollowupSentAt: nowIso,
+              updatedAt: nowIso,
+              messages: [
+                ...sess.messages,
+                {
+                  id: `msg_wa_${Date.now()}`,
+                  sender: 'system',
+                  senderName: 'WhatsApp Outreach',
+                  text: `Chat Executive opened customer WhatsApp (${sess.customerWhatsappNumber || sess.customerPhone}) with pre-made cart recovery message.`,
+                  timestamp: nowTime,
+                },
+              ],
+            }
+          : sess
+      )
+    );
+  };
+
+  const markCustomerRespondedToBot = () => {
+    setAbandonedCartTracker((prev) => {
+      if (!prev.botReminderSentAt || prev.customerRespondedAfterBot) return prev;
+      return {
+        ...prev,
+        customerRespondedAfterBot: true,
+      };
+    });
+  };
+
+  const buildCurrentCartSnapshot = (): {
+    items: AbandonedCartSnapshotItem[];
+    total: number;
+  } => {
+    const items: AbandonedCartSnapshotItem[] = cart.map((c) => {
+      const unitPrice =
+        c.product.dealPrice && c.product.dealPrice > 0
+          ? Math.min(c.product.dealPrice, c.product.regularPrice)
+          : c.product.regularPrice;
+      return {
+        productId: c.product.id,
+        productName: c.product.name,
+        sku: c.product.sku,
+        quantity: c.quantity,
+        unitPrice,
+      };
+    });
+    const total = items.reduce((s, it) => s + it.unitPrice * it.quantity, 0);
+    return { items, total };
+  };
+
+  const fireAbandonedCartBotReminder = () => {
+    if (cart.length === 0) return { success: false, message: 'No items currently in customer cart.' };
+    const { items, total } = buildCurrentCartSnapshot();
+    const skuList = items.map((it) => `${it.productName} (${it.sku})`).slice(0, 2).join(', ');
+    const nowIso = new Date().toISOString();
+
+    setAbandonedCartTracker((prev) => ({
+      ...prev,
+      cartUpdatedAt: prev.cartUpdatedAt || nowIso,
+      botReminderSentAt: nowIso,
+      customerRespondedAfterBot: false,
+      escalatedToExecutiveAt: null,
+    }));
+
+    pushStoreNotification({
+      type: 'abandoned_cart',
+      title: 'Items Waiting in Your Cart!',
+      message: `You added ${skuList}${items.length > 2 ? ` +${items.length - 2} more` : ''} (₹${total.toLocaleString('en-IN')}) over 1 hour ago. Complete checkout before stock runs out!`,
+      actionLabel: 'Complete Checkout',
+    });
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('abandoned-cart-bot-nudge', {
+          detail: { items, total, sentAt: nowIso },
+        })
+      );
+    }
+
+    return {
+      success: true,
+      message: '1-hour abandoned cart chatbot message & notification triggered!',
+    };
+  };
+
+  const fireAbandonedCartExecutiveEscalation = () => {
+    if (cart.length === 0) {
+      return { success: false, message: 'No items currently in customer cart to escalate.' };
+    }
+    const { items, total } = buildCurrentCartSnapshot();
+    const nowIso = new Date().toISOString();
+    const skuSummary = items.map((it) => `${it.productName} (${it.sku}) × ${it.quantity}`).join(', ');
+    const botText = `Hi ${currentUser?.name || 'there'}! You added ${skuSummary} (Total: ₹${total.toLocaleString('en-IN')}) to your cart over 1 hour ago. Need any help completing your order?`;
+
+    const session = escalateChatToExecutive({
+      topic: 'abandoned_cart',
+      initialMessage: `Customer did not respond within 5 minutes of the 1-hour abandoned cart chatbot reminder. Cart items: ${skuSummary} (Total ₹${total.toLocaleString('en-IN')}).`,
+      customerName: currentUser?.name || 'Guest Shopper',
+      customerPhone: currentUser?.phone || '+91 98390 12345',
+      customerWhatsappNumber:
+        currentUser?.whatsappNumber ||
+        (currentUser?.isMobileOnWhatsapp !== false ? currentUser?.phone : undefined),
+      isMobileOnWhatsapp: currentUser?.isMobileOnWhatsapp,
+      customerEmail: currentUser?.email,
+      abandonedCartItems: items,
+      abandonedCartTotal: total,
+      cartAbandonedAt: abandonedCartTracker.cartUpdatedAt || nowIso,
+      botNudgeSentAt: abandonedCartTracker.botReminderSentAt || nowIso,
+      escalatedReason: 'cart_no_response_5m',
+      existingMessages: [{ sender: 'bot', text: botText }],
+    });
+
+    setAbandonedCartTracker((prev) => ({
+      ...prev,
+      botReminderSentAt: prev.botReminderSentAt || nowIso,
+      escalatedToExecutiveAt: nowIso,
+      escalatedSessionId: session.id,
+    }));
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('abandoned-cart-executive-connected', {
+          detail: { sessionId: session.id },
+        })
+      );
+    }
+
+    return {
+      success: true,
+      message: `Escalated to Chat Executive (${session.id}) with pre-made WhatsApp message!`,
+      sessionId: session.id,
+    };
+  };
+
+  const triggerAbandonedCartBotNudgeNow = () => fireAbandonedCartBotReminder();
+  const triggerAbandonedCartEscalationNow = () => fireAbandonedCartExecutiveEscalation();
+
+  // Real-time Background Monitor: 1 Hour (60m) -> Chatbot Nudge -> 5 Min No-Response -> Chat Executive
+  useEffect(() => {
+    if (cart.length === 0 || !abandonedCartTracker.cartUpdatedAt) return;
+
+    const ONE_HOUR_MS = 60 * 60 * 1000;
+    const FIVE_MIN_MS = 5 * 60 * 1000;
+
+    const tick = () => {
+      const now = Date.now();
+      // Stage 1: 1 hour elapsed since SKU added to cart without checkout -> send chatbot message + notification
+      if (!abandonedCartTracker.botReminderSentAt && abandonedCartTracker.cartUpdatedAt) {
+        const addedAtMs = new Date(abandonedCartTracker.cartUpdatedAt).getTime();
+        if (now - addedAtMs >= ONE_HOUR_MS) {
+          fireAbandonedCartBotReminder();
+          return;
+        }
+      }
+
+      // Stage 2: 5 minutes elapsed after chatbot message with NO customer response -> connect to Chat Executive
+      if (
+        abandonedCartTracker.botReminderSentAt &&
+        !abandonedCartTracker.customerRespondedAfterBot &&
+        !abandonedCartTracker.escalatedToExecutiveAt
+      ) {
+        const botSentMs = new Date(abandonedCartTracker.botReminderSentAt).getTime();
+        if (now - botSentMs >= FIVE_MIN_MS) {
+          fireAbandonedCartExecutiveEscalation();
+        }
+      }
+    };
+
+    const interval = setInterval(tick, 5000);
+    tick();
+    return () => clearInterval(interval);
+  }, [cart, abandonedCartTracker, currentUser]);
 
   const sendCustomerChatMessage = (
     sessionId: string,
@@ -17545,7 +21546,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         name: data.name.trim(),
         email: emailLower,
         phone: data.phone.trim(),
-        password: data.password || 'hub12345',
+        password: hashAccountPassword(data.password || generateTemporaryOperationalPassword('HUB')),
         role: data.role,
         motherHubId: data.motherHubId,
         motherHubName: hub?.name,
@@ -17831,6 +21832,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     riderName?: string;
     collectedAmount?: number;
     paymentMethodCollected?: 'cash' | 'doorstep_upi_qr';
+    paymentPodImageUrl?: string;
     podImageUrl?: string;
     receiverName?: string;
     note?: string;
@@ -17868,13 +21870,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           mark_dispatched: 'Pickup from Counter Completed',
           arrived_customer: 'Marked Dispatched',
           cod_collected: 'Arrived At Customer Address',
-          product_pod: o.paymentMethod === 'cod' || o.dispatchDetails?.isCod ? 'COD Collected' : 'Arrived At Customer Address',
+          product_pod:
+            o.paymentMethod === 'cod' || o.dispatchDetails?.isCod
+              ? params.paymentMethodCollected === 'doorstep_upi_qr'
+                ? 'COD Paid via Company UPI QR (Payment POD Captured)'
+                : 'COD Cash Collected'
+              : 'Arrived At Customer Address',
           final_action: 'Product POD Captured',
         };
 
         return {
           ...o,
           orderStatus: nextStatus,
+          paymentStatus:
+            params.collectedAmount !== undefined && params.collectedAmount > 0
+              ? 'verified_paid'
+              : o.paymentStatus,
           packetId: ensuredPacketId,
           counterDispatchedToRiderAt:
             params.nextStep !== 'assigned' && params.nextStep !== 'pickup_counter'
@@ -17899,6 +21910,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               : o.riderCodCollectedAmount,
           riderCodCollectedMethod:
             params.paymentMethodCollected || o.riderCodCollectedMethod,
+          riderCodPaymentPodImageUrl:
+            params.paymentPodImageUrl || o.riderCodPaymentPodImageUrl,
           riderPodImageUrl: params.podImageUrl || o.riderPodImageUrl,
           riderPodReceiverName: params.receiverName || o.riderPodReceiverName,
           riderPodNote: params.note || o.riderPodNote,
@@ -18424,6 +22437,2346 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   };
 
+  // ============================================================================
+  // SERVICE STORE (SALE <-> SERVICE SWITCHER, PROVIDER LISTINGS, SERVICE-MAN & LIFECYCLE)
+  // ============================================================================
+  const [activeStoreMode, setActiveStoreModeState] = useState<ActiveStoreMode>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}active_store_mode`);
+      return saved === 'service' ? 'service' : 'sale';
+    } catch {
+      return 'sale';
+    }
+  });
+
+  const setActiveStoreMode = (mode: ActiveStoreMode) => {
+    setActiveStoreModeState(mode);
+    safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}active_store_mode`, mode);
+  };
+
+  const [serviceCategories, setServiceCategories] = useState<ServiceCategoryItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}service_categories`);
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((cat: ServiceCategoryItem) => {
+            const seed = DEFAULT_SERVICE_CATEGORIES.find((d) => d.id === cat.id);
+            return {
+              ...cat,
+              adminCommissionPercent:
+                typeof cat.adminCommissionPercent === 'number'
+                  ? cat.adminCommissionPercent
+                  : seed?.adminCommissionPercent ?? 10,
+              adminFixedFee:
+                typeof cat.adminFixedFee === 'number'
+                  ? cat.adminFixedFee
+                  : seed?.adminFixedFee ?? 0,
+              subCategories: Array.isArray(cat.subCategories) ? cat.subCategories : [],
+            };
+          });
+        }
+      }
+    } catch {
+      // Fall back to defaults
+    }
+    return DEFAULT_SERVICE_CATEGORIES;
+  });
+
+  useEffect(() => {
+    safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}service_categories`, JSON.stringify(serviceCategories));
+  }, [serviceCategories]);
+
+  const isStrictCatalogueManager = () =>
+    currentRole === 'catalogue_manager' || currentRole === 'category_manager';
+
+  const addServiceCategory: StoreContextType['addServiceCategory'] = (payload) => {
+    if (!isStrictCatalogueManager()) {
+      return {
+        success: false,
+        message: 'Access denied: Only Catalogue Manager can add Service Categories.',
+      };
+    }
+    const cleanName = payload.name.trim();
+    if (!cleanName) {
+      return { success: false, message: 'Service category name is required.' };
+    }
+    if (serviceCategories.some((c) => c.name.toLowerCase() === cleanName.toLowerCase())) {
+      return { success: false, message: `Service category "${cleanName}" already exists.` };
+    }
+    const slug = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const nowIso = new Date().toISOString();
+    const newCat: ServiceCategoryItem = {
+      id: `srv_cat_${slug || Date.now()}_${Date.now().toString().slice(-4)}`,
+      name: cleanName,
+      description: payload.description.trim() || `${cleanName} servicing and repair`,
+      adminCommissionPercent: 10,
+      adminFixedFee: 0,
+      subCategories: (payload.subCategories || [])
+        .filter((s) => s.name.trim())
+        .map((s, idx) => ({
+          id: `srv_sub_${slug || 'item'}_${idx}_${Date.now().toString().slice(-4)}`,
+          name: s.name.trim(),
+          defaultBasicCharge: Math.max(0, Number(s.defaultBasicCharge) || 199),
+        })),
+      updatedAt: nowIso,
+      updatedBy: currentUser.name || 'Catalogue Manager',
+    };
+    setServiceCategories((prev) => [...prev, newCat]);
+    return {
+      success: true,
+      message: `Service category "${cleanName}" added with ${newCat.subCategories.length} subcategor${
+        newCat.subCategories.length === 1 ? 'y' : 'ies'
+      }.`,
+      category: newCat,
+    };
+  };
+
+  const updateServiceCategory: StoreContextType['updateServiceCategory'] = (categoryId, updates) => {
+    if (!isStrictCatalogueManager()) {
+      return {
+        success: false,
+        message: 'Access denied: Only Catalogue Manager can edit Service Categories.',
+      };
+    }
+    const target = serviceCategories.find((c) => c.id === categoryId);
+    if (!target) {
+      return { success: false, message: 'Service category not found.' };
+    }
+    const nextName = updates.name !== undefined ? updates.name.trim() : target.name;
+    if (!nextName) {
+      return { success: false, message: 'Service category name cannot be empty.' };
+    }
+    const nowIso = new Date().toISOString();
+    setServiceCategories((prev) =>
+      prev.map((c) =>
+        c.id === categoryId
+          ? {
+              ...c,
+              name: nextName,
+              description:
+                updates.description !== undefined ? updates.description.trim() : c.description,
+              updatedAt: nowIso,
+              updatedBy: currentUser.name || 'Catalogue Manager',
+            }
+          : c
+      )
+    );
+    // Keep existing service listings synced with renamed category
+    if (nextName !== target.name) {
+      setServiceListings((prev) =>
+        prev.map((l) => (l.categoryId === categoryId ? { ...l, categoryName: nextName } : l))
+      );
+    }
+    return { success: true, message: `Service category "${nextName}" updated.` };
+  };
+
+  const deleteServiceCategory: StoreContextType['deleteServiceCategory'] = (categoryId) => {
+    if (!isStrictCatalogueManager()) {
+      return {
+        success: false,
+        message: 'Access denied: Only Catalogue Manager can delete Service Categories.',
+      };
+    }
+    const target = serviceCategories.find((c) => c.id === categoryId);
+    if (!target) {
+      return { success: false, message: 'Service category not found.' };
+    }
+    if (serviceCategories.length <= 1) {
+      return { success: false, message: 'At least one Service Category must remain active.' };
+    }
+    setServiceCategories((prev) => prev.filter((c) => c.id !== categoryId));
+    return { success: true, message: `Service category "${target.name}" deleted.` };
+  };
+
+  const addServiceSubCategory: StoreContextType['addServiceSubCategory'] = (categoryId, payload) => {
+    if (!isStrictCatalogueManager()) {
+      return {
+        success: false,
+        message: 'Access denied: Only Catalogue Manager can add Service Subcategories.',
+      };
+    }
+    const cleanName = payload.name.trim();
+    if (!cleanName) {
+      return { success: false, message: 'Subcategory name is required.' };
+    }
+    const target = serviceCategories.find((c) => c.id === categoryId);
+    if (!target) {
+      return { success: false, message: 'Parent service category not found.' };
+    }
+    if (target.subCategories.some((s) => s.name.toLowerCase() === cleanName.toLowerCase())) {
+      return { success: false, message: `Subcategory "${cleanName}" already exists in ${target.name}.` };
+    }
+    const slug = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const nowIso = new Date().toISOString();
+    setServiceCategories((prev) =>
+      prev.map((c) =>
+        c.id === categoryId
+          ? {
+              ...c,
+              subCategories: [
+                ...c.subCategories,
+                {
+                  id: `srv_sub_${slug || Date.now()}_${Date.now().toString().slice(-4)}`,
+                  name: cleanName,
+                  defaultBasicCharge: Math.max(0, Number(payload.defaultBasicCharge) || 199),
+                },
+              ],
+              updatedAt: nowIso,
+              updatedBy: currentUser.name || 'Catalogue Manager',
+            }
+          : c
+      )
+    );
+    return { success: true, message: `Subcategory "${cleanName}" added to ${target.name}.` };
+  };
+
+  const updateServiceSubCategory: StoreContextType['updateServiceSubCategory'] = (
+    categoryId,
+    subCategoryId,
+    updates
+  ) => {
+    if (!isStrictCatalogueManager()) {
+      return {
+        success: false,
+        message: 'Access denied: Only Catalogue Manager can edit Service Subcategories.',
+      };
+    }
+    const target = serviceCategories.find((c) => c.id === categoryId);
+    const sub = target?.subCategories.find((s) => s.id === subCategoryId);
+    if (!target || !sub) {
+      return { success: false, message: 'Service subcategory not found.' };
+    }
+    const nextName = updates.name !== undefined ? updates.name.trim() : sub.name;
+    if (!nextName) {
+      return { success: false, message: 'Subcategory name cannot be empty.' };
+    }
+    const nextCharge =
+      updates.defaultBasicCharge !== undefined
+        ? Math.max(0, Number(updates.defaultBasicCharge) || 0)
+        : sub.defaultBasicCharge;
+    const nowIso = new Date().toISOString();
+
+    setServiceCategories((prev) =>
+      prev.map((c) =>
+        c.id === categoryId
+          ? {
+              ...c,
+              subCategories: c.subCategories.map((s) =>
+                s.id === subCategoryId
+                  ? { ...s, name: nextName, defaultBasicCharge: nextCharge }
+                  : s
+              ),
+              updatedAt: nowIso,
+              updatedBy: currentUser.name || 'Catalogue Manager',
+            }
+          : c
+      )
+    );
+    if (nextName !== sub.name) {
+      setServiceListings((prev) =>
+        prev.map((l) =>
+          l.subCategoryId === subCategoryId ? { ...l, subCategoryName: nextName } : l
+        )
+      );
+    }
+    return { success: true, message: `Subcategory "${nextName}" updated.` };
+  };
+
+  const deleteServiceSubCategory: StoreContextType['deleteServiceSubCategory'] = (
+    categoryId,
+    subCategoryId
+  ) => {
+    if (!isStrictCatalogueManager()) {
+      return {
+        success: false,
+        message: 'Access denied: Only Catalogue Manager can delete Service Subcategories.',
+      };
+    }
+    const target = serviceCategories.find((c) => c.id === categoryId);
+    const sub = target?.subCategories.find((s) => s.id === subCategoryId);
+    if (!target || !sub) {
+      return { success: false, message: 'Service subcategory not found.' };
+    }
+    const nowIso = new Date().toISOString();
+    setServiceCategories((prev) =>
+      prev.map((c) =>
+        c.id === categoryId
+          ? {
+              ...c,
+              subCategories: c.subCategories.filter((s) => s.id !== subCategoryId),
+              updatedAt: nowIso,
+              updatedBy: currentUser.name || 'Catalogue Manager',
+            }
+          : c
+      )
+    );
+    return { success: true, message: `Subcategory "${sub.name}" deleted from ${target.name}.` };
+  };
+
+  const bulkUpsertServiceCategories: StoreContextType['bulkUpsertServiceCategories'] = (rows) => {
+    if (!isStrictCatalogueManager()) {
+      return {
+        success: false,
+        message: 'Access denied: Only Catalogue Manager can upload Service Categories & Subcategories.',
+        createdCategories: 0,
+        addedSubCategories: 0,
+      };
+    }
+    const validRows = rows.filter((r) => r.categoryName.trim() && r.subCategoryName.trim());
+    if (validRows.length === 0) {
+      return {
+        success: false,
+        message: 'No valid Category & Subcategory rows found in uploaded file.',
+        createdCategories: 0,
+        addedSubCategories: 0,
+      };
+    }
+
+    let createdCategories = 0;
+    let addedSubCategories = 0;
+    const nowIso = new Date().toISOString();
+    const nextList: ServiceCategoryItem[] = serviceCategories.map((c) => ({
+      ...c,
+      subCategories: [...c.subCategories],
+    }));
+
+    validRows.forEach((row, idx) => {
+      const catName = row.categoryName.trim();
+      const subName = row.subCategoryName.trim();
+      const basicCharge = Math.max(0, Number(row.defaultBasicCharge) || 199);
+
+      let cat = nextList.find((c) => c.name.toLowerCase() === catName.toLowerCase());
+      if (!cat) {
+        const slug = catName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '');
+        cat = {
+          id: `srv_cat_${slug || idx}_${Date.now().toString().slice(-4)}_${idx}`,
+          name: catName,
+          description: row.categoryDescription?.trim() || `${catName} doorstep services`,
+          adminCommissionPercent: 10,
+          adminFixedFee: 0,
+          subCategories: [],
+          updatedAt: nowIso,
+          updatedBy: currentUser.name || 'Catalogue Manager',
+        };
+        nextList.push(cat);
+        createdCategories++;
+      } else if (row.categoryDescription?.trim()) {
+        cat.description = row.categoryDescription.trim();
+      }
+
+      const existingSub = cat.subCategories.find(
+        (s) => s.name.toLowerCase() === subName.toLowerCase()
+      );
+      if (existingSub) {
+        existingSub.defaultBasicCharge = basicCharge;
+      } else {
+        const subSlug = subName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '');
+        cat.subCategories.push({
+          id: `srv_sub_${subSlug || idx}_${Date.now().toString().slice(-4)}_${idx}`,
+          name: subName,
+          defaultBasicCharge: basicCharge,
+        });
+        addedSubCategories++;
+      }
+      cat.updatedAt = nowIso;
+      cat.updatedBy = currentUser.name || 'Catalogue Manager';
+    });
+
+    setServiceCategories(nextList);
+    return {
+      success: true,
+      message: `Bulk upload complete: ${createdCategories} new categor${
+        createdCategories === 1 ? 'y' : 'ies'
+      }, ${addedSubCategories} new subcategor${addedSubCategories === 1 ? 'y' : 'ies'} processed.`,
+      createdCategories,
+      addedSubCategories,
+    };
+  };
+
+  const updateServiceCategoryCommission: StoreContextType['updateServiceCategoryCommission'] = (
+    categoryId,
+    payload
+  ) => {
+    if (currentRole !== 'super_admin') {
+      return {
+        success: false,
+        message: 'Access denied: Only Super Admin can set Service Category Commission.',
+      };
+    }
+    const target = serviceCategories.find((c) => c.id === categoryId);
+    if (!target) {
+      return { success: false, message: 'Service category not found.' };
+    }
+    const nextPct = Math.max(0, Math.min(100, Number(payload.adminCommissionPercent) || 0));
+    const nextFixed =
+      payload.adminFixedFee !== undefined
+        ? Math.max(0, Number(payload.adminFixedFee) || 0)
+        : target.adminFixedFee ?? 0;
+    const nowIso = new Date().toISOString();
+
+    setServiceCategories((prev) =>
+      prev.map((c) =>
+        c.id === categoryId
+          ? {
+              ...c,
+              adminCommissionPercent: nextPct,
+              adminFixedFee: nextFixed,
+              subCategories: payload.subCategoryOverrides
+                ? c.subCategories.map((s) => {
+                    if (Object.prototype.hasOwnProperty.call(payload.subCategoryOverrides, s.id)) {
+                      const overrideVal = payload.subCategoryOverrides![s.id];
+                      return {
+                        ...s,
+                        adminCommissionPercent:
+                          overrideVal !== undefined && !Number.isNaN(overrideVal)
+                            ? Math.max(0, Math.min(100, Number(overrideVal)))
+                            : undefined,
+                      };
+                    }
+                    return s;
+                  })
+                : c.subCategories,
+              updatedAt: nowIso,
+              updatedBy: currentUser.name || 'Super Admin',
+            }
+          : c
+      )
+    );
+    return {
+      success: true,
+      message: `Admin commission for "${target.name}" set to ${nextPct}%${
+        nextFixed > 0 ? ` + ₹${nextFixed} fixed fee` : ''
+      }.`,
+    };
+  };
+
+  const [serviceListings, setServiceListings] = useState<ServiceListing[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}service_listings`);
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Fall back to default service listings
+    }
+    return INITIAL_SERVICE_LISTINGS;
+  });
+
+  const [serviceRequests, setServiceRequests] = useState<ServiceRequest[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}service_requests`);
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.map((req: ServiceRequest) => {
+            const eff = resolveEffectiveServiceStatus(req);
+            return eff !== req.status ? { ...req, status: eff } : req;
+          });
+        }
+      }
+    } catch {
+      // Fall back to initial requests
+    }
+    return buildInitialServiceRequests();
+  });
+
+  useEffect(() => {
+    safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}service_listings`, JSON.stringify(serviceListings));
+  }, [serviceListings]);
+
+  useEffect(() => {
+    safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}service_requests`, JSON.stringify(serviceRequests));
+  }, [serviceRequests]);
+
+  // Periodically auto-transition warranty-expired closed service requests into permanently_closed
+  useEffect(() => {
+    const syncExpiredWarranties = () => {
+      const now = Date.now();
+      setServiceRequests((prev) => {
+        let changed = false;
+        const next = prev.map((req) => {
+          if (req.status === 'closed') {
+            const eff = resolveEffectiveServiceStatus(req, now);
+            if (eff === 'permanently_closed') {
+              changed = true;
+              return {
+                ...req,
+                status: 'permanently_closed' as const,
+                updatedAt: new Date(now).toISOString(),
+                timeline: [
+                  ...req.timeline,
+                  {
+                    id: `tl_exp_${now}_${Math.random().toString(36).slice(2, 6)}`,
+                    status: 'permanently_closed' as const,
+                    title: 'Warranty Expired — Permanently Closed',
+                    note: 'Service warranty timeframe has ended; request is now permanently closed.',
+                    actorName: 'System Warranty Engine',
+                    actorRole: 'System',
+                    timestamp: new Date(now).toISOString(),
+                  },
+                ],
+              };
+            }
+          }
+          return req;
+        });
+        return changed ? next : prev;
+      });
+    };
+
+    syncExpiredWarranties();
+    const timer = setInterval(syncExpiredWarranties, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const addServiceListing: StoreContextType['addServiceListing'] = (payload) => {
+    const cat = serviceCategories.find((c) => c.id === payload.categoryId);
+    const sub = cat?.subCategories.find((s) => s.id === payload.subCategoryId);
+    if (!payload.title.trim()) {
+      return { success: false, message: 'Service title is required.' };
+    }
+    const nowIso = new Date().toISOString();
+    const providerOutlet = outlets.find((o) => o.id === (currentUser.storeId || activeOutletId));
+    const listing: ServiceListing = {
+      id: `srv_list_${Date.now()}`,
+      providerId: currentUser.id || 'acc_admin',
+      providerName:
+        payload.providerName?.trim() ||
+        providerOutlet?.name ||
+        currentUser.name ||
+        'Javed Electronics Service Partner',
+      providerPhone: payload.providerPhone?.trim() || currentUser.phone || '+91 98390 12345',
+      outletId: providerOutlet?.id,
+      outletName: providerOutlet?.name,
+      categoryId: payload.categoryId,
+      categoryName: payload.categoryName || cat?.name || 'General Electronics Service',
+      subCategoryId: payload.subCategoryId,
+      subCategoryName: payload.subCategoryName || sub?.name || 'General Inspection',
+      title: payload.title.trim(),
+      description: payload.description.trim(),
+      basicCharge: Math.max(0, Number(payload.basicCharge) || 0),
+      warrantyDays: Math.max(0, Math.round(Number(payload.warrantyDays) || 0)),
+      termsAndConditions: payload.termsAndConditions.trim() || DEFAULT_SERVICE_TERMS,
+      serviceArea: payload.serviceArea.trim() || 'All Serviceable Areas',
+      estimatedVisitTime: payload.estimatedVisitTime.trim() || 'Within 2–4 Hours',
+      isActive: payload.isActive !== false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    setServiceListings((prev) => [listing, ...prev]);
+    return { success: true, message: `Service "${listing.title}" listed live in Service Store.`, listing };
+  };
+
+  const updateServiceListing: StoreContextType['updateServiceListing'] = (id, updates) => {
+    const target = serviceListings.find((s) => s.id === id);
+    if (!target) return { success: false, message: 'Service listing not found.' };
+    if (
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: target.outletId,
+      }) &&
+      target.providerId !== currentUser?.id
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Cross-provider service listing edit blocked ("${target.title}")`,
+        detail: `Role "${currentRole}" attempted to modify another service provider's listing (${target.id}).`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: You can only edit service listings owned by your own Service Store.',
+      };
+    }
+
+    setServiceListings((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              ...updates,
+              id: item.id,
+              updatedAt: new Date().toISOString(),
+            }
+          : item
+      )
+    );
+    return { success: true, message: 'Service listing updated.' };
+  };
+
+  const deleteServiceListing: StoreContextType['deleteServiceListing'] = (id) => {
+    const target = serviceListings.find((s) => s.id === id);
+    if (!target) return { success: false, message: 'Service listing not found.' };
+    if (
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: target.outletId,
+      }) &&
+      target.providerId !== currentUser?.id
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Cross-provider service listing deletion blocked ("${target.title}")`,
+        detail: `Role "${currentRole}" attempted to delete another service provider's listing (${target.id}).`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: You can only delete service listings owned by your own Service Store.',
+      };
+    }
+
+    setServiceListings((prev) => prev.filter((item) => item.id !== id));
+    return { success: true, message: 'Service listing removed.' };
+  };
+
+  const toggleServiceListingActive = (id: string) => {
+    const target = serviceListings.find((s) => s.id === id);
+    if (
+      target &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: target.outletId,
+      }) &&
+      target.providerId !== currentUser?.id
+    ) {
+      return;
+    }
+    setServiceListings((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, isActive: !item.isActive, updatedAt: new Date().toISOString() } : item
+      )
+    );
+  };
+
+  const submitServiceRequest: StoreContextType['submitServiceRequest'] = (payload) => {
+    if (!payload.termsAccepted) {
+      return { success: false, message: 'Please accept the Terms & Conditions before submitting.' };
+    }
+    if (!payload.productName.trim() || !payload.issueDescription.trim()) {
+      return { success: false, message: 'Please enter the product name and describe the issue.' };
+    }
+    if (!payload.customerName.trim() || !payload.customerPhone.trim() || !payload.customerAddress.trim()) {
+      return { success: false, message: 'Please enter your name, phone number, and visit address.' };
+    }
+
+    // Anti-Spam Guard: cap active concurrent service bookings per customer phone
+    const custPhoneNorm = normalizePhoneDigits(payload.customerPhone);
+    if (custPhoneNorm) {
+      const activeBookingsCount = serviceRequests.filter((r) => {
+        const eff = resolveEffectiveServiceStatus(r, getTrustedNowMs());
+        const isActiveStatus = [
+          'submitted',
+          'accepted',
+          'quotation_sent',
+          'quotation_accepted',
+          'service_completed',
+          'customer_paid',
+          'reopened',
+        ].includes(eff);
+        return isActiveStatus && normalizePhoneDigits(r.customerPhone) === custPhoneNorm;
+      }).length;
+
+      if (activeBookingsCount >= MAX_ACTIVE_SERVICE_REQUESTS_PER_CUSTOMER) {
+        recordFraudIncident({
+          type: 'service_spam_blocked',
+          severity: 'medium',
+          actorName: payload.customerName.trim(),
+          actorPhone: payload.customerPhone.trim(),
+          summary: `Service booking flood blocked (${activeBookingsCount} active tickets)`,
+          detail: `Exceeded maximum ${MAX_ACTIVE_SERVICE_REQUESTS_PER_CUSTOMER} concurrent active doorstep service requests.`,
+        });
+        return {
+          success: false,
+          message: `You already have ${activeBookingsCount} active service requests in progress. Please complete an existing request before raising another.`,
+        };
+      }
+    }
+
+    const cat = serviceCategories.find((c) => c.id === payload.categoryId);
+    const sub = cat?.subCategories.find((s) => s.id === payload.subCategoryId);
+    const matchedListing =
+      (payload.serviceListingId && serviceListings.find((s) => s.id === payload.serviceListingId)) ||
+      serviceListings.find(
+        (s) => s.isActive && s.categoryId === payload.categoryId && s.subCategoryId === payload.subCategoryId
+      ) ||
+      serviceListings.find((s) => s.isActive && s.categoryId === payload.categoryId);
+
+    const nowIso = new Date().toISOString();
+    const reqNumber = 1001 + serviceRequests.length + Math.floor(Math.random() * 90);
+    const requestId = `SRV-${new Date().getFullYear()}-${String(reqNumber).padStart(4, '0')}`;
+
+    const newRequest: ServiceRequest = {
+      id: requestId,
+      serviceListingId: matchedListing?.id,
+      serviceTitle: matchedListing?.title || `${sub?.name || cat?.name || 'Electronics'} Service`,
+      categoryId: payload.categoryId,
+      categoryName: cat?.name || matchedListing?.categoryName || 'Electronics Service',
+      subCategoryId: payload.subCategoryId,
+      subCategoryName: sub?.name || matchedListing?.subCategoryName || 'Repair & Diagnosis',
+      productName: payload.productName.trim(),
+      issueDescription: payload.issueDescription.trim(),
+      basicCharge: Math.max(0, Number(payload.basicCharge) || matchedListing?.basicCharge || sub?.defaultBasicCharge || 199),
+      termsAccepted: true,
+      termsAcceptedAt: nowIso,
+      termsTextSnapshot: payload.termsTextSnapshot || matchedListing?.termsAndConditions || DEFAULT_SERVICE_TERMS,
+      customerId: currentUser.id || 'guest_customer',
+      customerName: payload.customerName.trim(),
+      customerPhone: payload.customerPhone.trim(),
+      customerEmail: payload.customerEmail?.trim() || currentUser.email,
+      customerAddress: payload.customerAddress.trim(),
+      customerPincode: payload.customerPincode.trim() || '401209',
+      providerId: matchedListing?.providerId || 'acc_admin',
+      providerName: matchedListing?.providerName || 'Javed Electronics Official Service Center',
+      providerPhone: matchedListing?.providerPhone || '+91 98390 12345',
+      outletId: matchedListing?.outletId || activeOutletId,
+      status: 'submitted',
+      warrantyDays: matchedListing?.warrantyDays ?? 30,
+      reopenCount: 0,
+      reopenHistory: [],
+      timeline: [
+        {
+          id: `tl_${Date.now()}`,
+          status: 'submitted',
+          title: 'Service Request Submitted',
+          note: `Basic visit charge ₹${Math.max(
+            0,
+            Number(payload.basicCharge) || matchedListing?.basicCharge || 199
+          )} and Terms & Conditions accepted.`,
+          actorName: payload.customerName.trim(),
+          actorRole: 'Customer',
+          timestamp: nowIso,
+        },
+      ],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    setServiceRequests((prev) => [newRequest, ...prev]);
+    return {
+      success: true,
+      message: `Service request ${newRequest.id} submitted successfully!`,
+      request: newRequest,
+    };
+  };
+
+  const acceptServiceRequest: StoreContextType['acceptServiceRequest'] = (requestId, assignedServiceManId) => {
+    const targetReq = serviceRequests.find((r) => r.id === requestId);
+    if (!targetReq) return { success: false, message: 'Service request not found.' };
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    if (
+      !isSuperAdminActor &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetReq.outletId,
+      }) &&
+      targetReq.providerId !== currentUser?.id
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Cross-provider ticket poaching blocked (#${requestId})`,
+        detail: `Actor attempted to accept Service Request #${requestId} belonging to another Service Store.`,
+      });
+      return { success: false, message: 'Unauthorized: You cannot accept another Service Store’s ticket.' };
+    }
+
+    const actorName = currentUser.name || 'Service Provider';
+    const actorRoleLabel = currentRole === 'service_man' ? 'Service-Man' : 'Service Provider';
+    const serviceManAcc =
+      assignedServiceManId
+        ? accounts.find((a) => a.id === assignedServiceManId)
+        : currentRole === 'service_man'
+        ? accounts.find((a) => a.id === currentUser.id)
+        : undefined;
+
+    const nowIso = new Date().toISOString();
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        return {
+          ...req,
+          status: 'accepted',
+          assignedServiceManId: serviceManAcc?.id || req.assignedServiceManId,
+          assignedServiceManName: serviceManAcc?.name || req.assignedServiceManName,
+          assignedServiceManPhone: serviceManAcc?.phone || req.assignedServiceManPhone,
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_acc_${Date.now()}`,
+              status: 'accepted',
+              title: serviceManAcc
+                ? `Request Accepted · Assigned to Service-Man ${serviceManAcc.name}`
+                : 'Request Accepted by Service Provider',
+              note: 'Service provider can now call the customer and schedule doorstep inspection.',
+              actorName,
+              actorRole: actorRoleLabel,
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: `Request ${requestId} accepted.` };
+  };
+
+  const assignServiceManToRequest: StoreContextType['assignServiceManToRequest'] = (requestId, serviceManId) => {
+    const sm = accounts.find((a) => a.id === serviceManId && a.role === 'service_man');
+    if (!sm) {
+      return { success: false, message: 'Selected Service-Man account not found.' };
+    }
+    const nowIso = new Date().toISOString();
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        return {
+          ...req,
+          assignedServiceManId: sm.id,
+          assignedServiceManName: sm.name,
+          assignedServiceManPhone: sm.phone,
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_assign_${Date.now()}`,
+              status: req.status,
+              title: `Service-Man Assigned: ${sm.name}`,
+              note: `Contact: ${sm.phone}${sm.specialization ? ` · ${sm.specialization}` : ''}`,
+              actorName: currentUser.name || 'Service Provider',
+              actorRole: 'Service Provider',
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: `Assigned Service-Man ${sm.name} to ${requestId}.` };
+  };
+
+  const createServiceQuotation: StoreContextType['createServiceQuotation'] = (requestId, payload) => {
+    const targetReq = serviceRequests.find((r) => r.id === requestId);
+    if (!targetReq) {
+      return { success: false, message: 'Service request not found.' };
+    }
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    if (
+      !isSuperAdminActor &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetReq.outletId,
+      }) &&
+      targetReq.providerId !== currentUser?.id &&
+      targetReq.assignedServiceManId !== currentUser?.id
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Cross-provider quotation attempt blocked (#${requestId})`,
+        detail: `Actor attempted to submit quotation for Service Request #${requestId} belonging to another Service Store.`,
+      });
+      return {
+        success: false,
+        message: 'Unauthorized: You cannot issue quotations for another Service Store’s ticket.',
+      };
+    }
+
+    // Anti-Bait-and-Switch Guard: block inflating or altering a quotation after customer has accepted it
+    const effStatus = resolveEffectiveServiceStatus(targetReq, getTrustedNowMs());
+    if (
+      ['quotation_accepted', 'service_completed', 'customer_paid', 'closed', 'permanently_closed', 'rejected'].includes(
+        effStatus
+      )
+    ) {
+      recordFraudIncident({
+        type: 'service_provider_fraud_blocked',
+        severity: 'high',
+        summary: `Post-acceptance quotation tamper blocked (#${requestId})`,
+        detail: `Attempted to modify quotation on ticket #${requestId} while status is already "${effStatus}".`,
+      });
+      return {
+        success: false,
+        message: 'Quotation is locked once accepted by the customer and cannot be altered or inflated.',
+      };
+    }
+
+    const cleanItems: ServiceQuotationLineItem[] = payload.items
+      .filter((it) => it.label.trim() && Number(it.amount) >= 0)
+      .map((it, idx) => ({
+        id: `qi_${Date.now()}_${idx}`,
+        label: it.label.trim(),
+        amount: Math.max(0, Number(it.amount) || 0),
+        type: it.type,
+      }));
+
+    if (cleanItems.length === 0) {
+      return { success: false, message: 'Please add at least one quotation item.' };
+    }
+
+    const totalAmount = cleanItems.reduce((sum, item) => sum + item.amount, 0);
+    if (totalAmount <= 0) {
+      return { success: false, message: 'Quotation total must be greater than ₹0.' };
+    }
+
+    const requestedWarrantyDays = Math.max(0, Math.round(Number(payload.warrantyDays) || 0));
+    const matchedListing = targetReq.serviceListingId
+      ? serviceListings.find((s) => s.id === targetReq.serviceListingId)
+      : undefined;
+    const minPromisedWarranty = matchedListing?.warrantyDays ?? targetReq.warrantyDays ?? 0;
+
+    if (!isSuperAdminActor && minPromisedWarranty > 0 && requestedWarrantyDays < minPromisedWarranty) {
+      recordFraudIncident({
+        type: 'service_provider_fraud_blocked',
+        severity: 'medium',
+        summary: `Warranty downgrade attempt blocked (#${requestId})`,
+        detail: `Provider tried to cut warranty from listed ${minPromisedWarranty} days down to ${requestedWarrantyDays} days on #${requestId}.`,
+      });
+      return {
+        success: false,
+        message: `Warranty cannot be reduced below the service listing's promised ${minPromisedWarranty} day(s).`,
+      };
+    }
+
+    const warrantyDays = requestedWarrantyDays;
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
+    const actorName = currentUser.name || 'Service Provider';
+    const actorRoleLabel = currentRole === 'service_man' ? 'Service-Man' : 'Service Provider';
+
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        return {
+          ...req,
+          status: 'quotation_sent',
+          warrantyDays,
+          quotation: {
+            items: cleanItems,
+            basicChargeAdjusted: payload.basicChargeAdjusted,
+            totalAmount,
+            warrantyDays,
+            notes: payload.notes.trim(),
+            createdAt: nowIso,
+            createdBy: actorName,
+          },
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_qt_${Date.now()}`,
+              status: 'quotation_sent',
+              title: `Quotation Sent: ₹${totalAmount.toLocaleString('en-IN')} (${
+                warrantyDays > 0 ? `${warrantyDays} Days Warranty` : 'No Warranty'
+              })`,
+              note: payload.notes.trim() || 'Inspection completed at customer location; awaiting approval.',
+              actorName,
+              actorRole: actorRoleLabel,
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: `Quotation sent to customer for ${requestId}.` };
+  };
+
+  const acceptServiceQuotation: StoreContextType['acceptServiceQuotation'] = (requestId) => {
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId || !req.quotation) return req;
+        return {
+          ...req,
+          status: 'quotation_accepted',
+          quotation: {
+            ...req.quotation,
+            acceptedAt: nowIso,
+          },
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_qacc_${Date.now()}`,
+              status: 'quotation_accepted',
+              title: `Customer Accepted Quotation (₹${req.quotation.totalAmount.toLocaleString('en-IN')})`,
+              note: 'Service provider can now proceed with repair and mark complete.',
+              actorName: req.customerName || currentUser.name || 'Customer',
+              actorRole: 'Customer',
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: 'Quotation accepted! The service provider has been notified to start servicing.' };
+  };
+
+  const markServiceRequestCompleted: StoreContextType['markServiceRequestCompleted'] = (
+    requestId,
+    completionNote
+  ) => {
+    const targetReq = serviceRequests.find((r) => r.id === requestId);
+    if (!targetReq) return { success: false, message: 'Service request not found.' };
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    if (
+      !isSuperAdminActor &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetReq.outletId,
+      }) &&
+      targetReq.providerId !== currentUser?.id &&
+      targetReq.assignedServiceManId !== currentUser?.id
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Cross-provider ticket completion blocked (#${requestId})`,
+        detail: `Actor attempted to mark Service Request #${requestId} complete outside assigned Service Store.`,
+      });
+      return { success: false, message: 'Unauthorized: Ticket belongs to another Service Store.' };
+    }
+
+    const effStatus = resolveEffectiveServiceStatus(targetReq, getTrustedNowMs());
+    if (!['accepted', 'quotation_accepted', 'reopened'].includes(effStatus)) {
+      recordFraudIncident({
+        type: 'service_provider_fraud_blocked',
+        severity: 'medium',
+        summary: `Premature service completion blocked (#${requestId})`,
+        detail: `Attempted to mark ticket #${requestId} completed while status is "${effStatus}" (customer quotation approval required first).`,
+      });
+      return {
+        success: false,
+        message:
+          effStatus === 'quotation_sent'
+            ? 'Wait for the customer to accept the quotation before marking service completed.'
+            : `Cannot mark request complete while status is "${effStatus.replace(/_/g, ' ')}".`,
+      };
+    }
+
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
+    const actorName = currentUser.name || 'Service Provider';
+    const actorRoleLabel = currentRole === 'service_man' ? 'Service-Man' : 'Service Provider';
+
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+
+        // If this was a warranty-reopened service visit, completing it returns directly to active-warranty closed status
+        if (req.status === 'reopened') {
+          const updatedReopenHistory = (req.reopenHistory || []).map((entry, idx, arr) =>
+            idx === arr.length - 1 && !entry.resolvedAt ? { ...entry, resolvedAt: nowIso } : entry
+          );
+          const nextStatus = resolveEffectiveServiceStatus({ ...req, status: 'closed' });
+          return {
+            ...req,
+            status: nextStatus,
+            reopenHistory: updatedReopenHistory,
+            updatedAt: nowIso,
+            timeline: [
+              ...req.timeline,
+              {
+                id: `tl_reopen_done_${Date.now()}`,
+                status: nextStatus,
+                title: 'Warranty Re-Service Completed & Closed',
+                note: completionNote?.trim() || 'Resolved under active service warranty with ₹0 additional charge.',
+                actorName,
+                actorRole: actorRoleLabel,
+                timestamp: nowIso,
+              },
+            ],
+          };
+        }
+
+        return {
+          ...req,
+          status: 'service_completed',
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_comp_${Date.now()}`,
+              status: 'service_completed',
+              title: 'Service Marked Completed',
+              note: completionNote?.trim() || 'Service finished successfully. Customer can now complete payment.',
+              actorName,
+              actorRole: actorRoleLabel,
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: `Request ${requestId} marked as completed.` };
+  };
+
+  const submitCustomerServicePayment: StoreContextType['submitCustomerServicePayment'] = (
+    requestId,
+    payload
+  ) => {
+    const cleanRef = normalizeUtr(payload.referenceId);
+    if (payload.method === 'upi' || payload.method === 'online') {
+      if (!isValidUtrFormat(cleanRef)) {
+        recordFraudIncident({
+          type: 'invalid_utr',
+          severity: 'medium',
+          summary: `Invalid service payment UTR rejected (#${requestId})`,
+          detail: `Submitted service payment ref "${payload.referenceId || '(empty)'}" failed UTR validation.`,
+        });
+        return {
+          success: false,
+          message: 'Please enter a valid 12-digit UPI UTR / Bank Reference Number to submit online/UPI payment.',
+        };
+      }
+      const dupCheck = findDuplicateUtrUsage(cleanRef, orders, serviceRequests, undefined, requestId);
+      if (dupCheck.isDuplicate) {
+        recordFraudIncident({
+          type: 'duplicate_utr',
+          severity: 'high',
+          summary: `Duplicate service payment UTR blocked (${cleanRef})`,
+          detail: `UTR ${cleanRef} was already used in ${dupCheck.usedInRef}.`,
+        });
+        return {
+          success: false,
+          message: `Duplicate UTR detected! Reference "${cleanRef}" was already used on ${dupCheck.usedInRef}.`,
+        };
+      }
+    }
+
+    const nowIso = new Date(getTrustedNowMs()).toISOString();
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        const payableAmount = req.quotation?.totalAmount ?? req.basicCharge;
+        return {
+          ...req,
+          status: 'customer_paid',
+          payment: {
+            amount: payableAmount,
+            method: payload.method,
+            referenceId: cleanRef || undefined,
+            paidByCustomerAt: nowIso,
+          },
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_pay_${Date.now()}`,
+              status: 'customer_paid',
+              title: `Customer Paid ₹${payableAmount.toLocaleString('en-IN')} (${payload.method.toUpperCase()})`,
+              note: payload.referenceId?.trim()
+                ? `Ref/UTR: ${payload.referenceId.trim()} · Awaiting provider collection confirmation.`
+                : 'Awaiting service provider to confirm payment collection & close request.',
+              actorName: req.customerName || currentUser.name || 'Customer',
+              actorRole: 'Customer',
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: 'Payment submitted! Waiting for service provider to mark payment collected & close request.' };
+  };
+
+  const collectPaymentAndCloseServiceRequest: StoreContextType['collectPaymentAndCloseServiceRequest'] = (
+    requestId,
+    note,
+    paymentMethod
+  ) => {
+    const targetReq = serviceRequests.find((r) => r.id === requestId);
+    if (!targetReq) return { success: false, message: 'Service request not found.' };
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    if (
+      !isSuperAdminActor &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetReq.outletId,
+      }) &&
+      targetReq.providerId !== currentUser?.id &&
+      targetReq.assignedServiceManId !== currentUser?.id
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Cross-provider payment collection blocked (#${requestId})`,
+        detail: `Actor attempted to close and collect payment on Service Request #${requestId} belonging to another Service Store.`,
+      });
+      return { success: false, message: 'Unauthorized: Ticket belongs to another Service Store.' };
+    }
+
+    const effStatus = resolveEffectiveServiceStatus(targetReq, getTrustedNowMs());
+    if (!['service_completed', 'customer_paid'].includes(effStatus)) {
+      recordFraudIncident({
+        type: 'service_provider_fraud_blocked',
+        severity: 'high',
+        summary: `Premature ticket close-out blocked (#${requestId})`,
+        detail: `Provider attempted to mark payment collected & close #${requestId} while status was "${effStatus}" (service not completed yet).`,
+      });
+      return {
+        success: false,
+        message: 'Service must be marked completed before collecting payment and closing the ticket.',
+      };
+    }
+
+    const now = getTrustedNowMs();
+    const nowIso = new Date(now).toISOString();
+    const actorName = currentUser.name || 'Service Provider';
+    const actorRoleLabel = currentRole === 'service_man' ? 'Service-Man' : 'Service Provider';
+
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        const payableAmount =
+          req.payment?.amount ??
+          req.invoice?.totalAmount ??
+          req.quotation?.totalAmount ??
+          req.basicCharge;
+        const resolvedMethod = paymentMethod || req.payment?.method || 'cash';
+        const warrantyDays = Number(req.quotation?.warrantyDays ?? req.warrantyDays) || 0;
+        const hasWarranty = warrantyDays > 0;
+        // Preserve original warrantyExpiresAt on reopened jobs so warranty cannot be extended indefinitely
+        const warrantyExpiresAt = hasWarranty
+          ? req.warrantyExpiresAt || new Date(now + warrantyDays * 24 * 60 * 60 * 1000).toISOString()
+          : undefined;
+        const isAlreadyExpired =
+          warrantyExpiresAt ? now > new Date(warrantyExpiresAt).getTime() : true;
+        const finalStatus = hasWarranty && !isAlreadyExpired ? 'closed' : 'permanently_closed';
+        const commCalc = resolveServiceCategoryCommission(
+          serviceCategories,
+          req.categoryId,
+          req.subCategoryId,
+          payableAmount
+        );
+
+        return {
+          ...req,
+          status: finalStatus,
+          warrantyDays,
+          closedAt: nowIso,
+          warrantyExpiresAt,
+          invoice: req.invoice
+            ? {
+                ...req.invoice,
+                paymentStatus: 'paid',
+                paymentMethod: resolvedMethod,
+                adminCommissionPercent: commCalc.commissionPercent,
+                adminCommissionAmount: commCalc.commissionAmount,
+                providerNetPayout: commCalc.providerNetPayout,
+              }
+            : req.invoice,
+          payment: {
+            amount: payableAmount,
+            method: resolvedMethod,
+            referenceId: req.payment?.referenceId,
+            paidByCustomerAt: req.payment?.paidByCustomerAt || nowIso,
+            collectedByProviderAt: nowIso,
+            collectedByName: actorName,
+            adminCommissionPercent: commCalc.commissionPercent,
+            adminCommissionAmount: commCalc.commissionAmount,
+            providerNetPayout: commCalc.providerNetPayout,
+          },
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_close_${now}`,
+              status: finalStatus,
+              title: hasWarranty
+                ? `Payment Collected (₹${payableAmount.toLocaleString('en-IN')} · ${resolvedMethod.toUpperCase()}) & Ticket Closed`
+                : `Payment Collected (₹${payableAmount.toLocaleString('en-IN')} · ${resolvedMethod.toUpperCase()}) & Permanently Closed`,
+              note:
+                note?.trim() ||
+                `${
+                  hasWarranty
+                    ? `${warrantyDays}-day warranty active until ${new Date(
+                        warrantyExpiresAt!
+                      ).toLocaleDateString('en-IN')}.`
+                    : 'No warranty — permanently closed.'
+                } Admin Commission (${commCalc.commissionPercent}%): ₹${commCalc.commissionAmount.toLocaleString(
+                  'en-IN'
+                )} · Provider Net: ₹${commCalc.providerNetPayout.toLocaleString('en-IN')}.`,
+              actorName,
+              actorRole: actorRoleLabel,
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: `Payment collected & ticket ${requestId} closed.` };
+  };
+
+  const rejectServiceRequest: StoreContextType['rejectServiceRequest'] = (requestId, reason) => {
+    const targetReq = serviceRequests.find((r) => r.id === requestId);
+    if (!targetReq) return { success: false, message: 'Service request not found.' };
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+    if (
+      !isSuperAdminActor &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetReq.outletId,
+      }) &&
+      targetReq.providerId !== currentUser?.id
+    ) {
+      recordFraudIncident({
+        type: 'cross_store_access_blocked',
+        severity: 'high',
+        summary: `Cross-provider ticket sabotage blocked (#${requestId})`,
+        detail: `Actor attempted to reject Service Request #${requestId} belonging to another Service Store.`,
+      });
+      return { success: false, message: 'Unauthorized: You cannot reject another Service Store’s ticket.' };
+    }
+
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+      return { success: false, message: 'Please enter a reason to reject this service request.' };
+    }
+    const nowIso = new Date().toISOString();
+    const actorName = currentUser.name || 'Service Provider';
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        return {
+          ...req,
+          status: 'rejected',
+          rejectionReason: cleanReason,
+          rejectedAt: nowIso,
+          rejectedBy: actorName,
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_reject_${Date.now()}`,
+              status: 'rejected',
+              title: 'Service Request Rejected',
+              note: cleanReason,
+              actorName,
+              actorRole: 'Service Provider',
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: `Service request ${requestId} rejected.` };
+  };
+
+  const generateServiceInvoice: StoreContextType['generateServiceInvoice'] = (requestId, payload) => {
+    const target = serviceRequests.find((r) => r.id === requestId);
+    if (!target) {
+      return { success: false, message: 'Service request not found.' };
+    }
+    if (!target.quotation || target.quotation.items.length === 0) {
+      return {
+        success: false,
+        message: 'Create a quotation first — invoice is generated strictly according to the quotation.',
+      };
+    }
+    const nowIso = new Date().toISOString();
+    const actorName = currentUser.name || target.providerName || 'Service Provider';
+    const taxPercent = Math.max(0, Math.min(28, Number(payload?.taxPercent ?? 0) || 0));
+    const subtotal = target.quotation.items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+    const taxAmount = Math.round((subtotal * taxPercent) / 100);
+    const totalAmount = subtotal + taxAmount;
+    const invoiceNumber =
+      target.invoice?.invoiceNumber ||
+      `SRV-INV-${new Date().getFullYear()}-${String(Math.floor(10000 + Math.random() * 90000))}`;
+    const isPaid = Boolean(target.payment?.collectedByProviderAt);
+    const commCalc = resolveServiceCategoryCommission(
+      serviceCategories,
+      target.categoryId,
+      target.subCategoryId,
+      totalAmount
+    );
+
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        return {
+          ...req,
+          invoice: {
+            invoiceNumber,
+            generatedAt: nowIso,
+            generatedBy: actorName,
+            providerName: req.providerName,
+            providerPhone: req.providerPhone,
+            customerName: req.customerName,
+            customerPhone: req.customerPhone,
+            customerAddress: `${req.customerAddress}${req.customerPincode ? `, ${req.customerPincode}` : ''}`,
+            productName: req.productName,
+            items: target.quotation!.items.map((it) => ({ ...it })),
+            subtotal,
+            taxPercent,
+            taxAmount,
+            totalAmount,
+            warrantyDays: target.quotation!.warrantyDays,
+            paymentStatus: isPaid ? 'paid' : 'unpaid',
+            paymentMethod: req.payment?.method,
+            adminCommissionPercent: commCalc.commissionPercent,
+            adminCommissionAmount: commCalc.commissionAmount,
+            providerNetPayout: commCalc.providerNetPayout,
+            notes: payload?.notes?.trim() || target.quotation!.notes,
+          },
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_inv_${Date.now()}`,
+              status: req.status,
+              title: `Service Invoice ${invoiceNumber} Generated (₹${totalAmount.toLocaleString('en-IN')})`,
+              note: `Generated according to quotation${taxPercent > 0 ? ` (+${taxPercent}% GST)` : ''} · Category Admin Commission (${commCalc.commissionPercent}%): ₹${commCalc.commissionAmount.toLocaleString('en-IN')}.`,
+              actorName,
+              actorRole: currentRole === 'service_man' ? 'Service-Man' : 'Service Provider',
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+
+    return {
+      success: true,
+      message: `Invoice ${invoiceNumber} generated from quotation (Total ₹${totalAmount.toLocaleString('en-IN')}).`,
+      invoiceNumber,
+    };
+  };
+
+  const reopenServiceRequestUnderWarranty: StoreContextType['reopenServiceRequestUnderWarranty'] = (
+    requestId,
+    reason
+  ) => {
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+      return { success: false, message: 'Please describe the recurring issue to reopen under warranty.' };
+    }
+
+    const target = serviceRequests.find((r) => r.id === requestId);
+    if (!target) {
+      return { success: false, message: 'Service request not found.' };
+    }
+
+    const now = getTrustedNowMs();
+    const nowIso = new Date(now).toISOString();
+    const effective = resolveEffectiveServiceStatus(target, now);
+
+    if (effective === 'permanently_closed' || !target.warrantyDays || target.warrantyDays <= 0) {
+      setServiceRequests((prev) =>
+        prev.map((r) => (r.id === requestId ? { ...r, status: 'permanently_closed', updatedAt: nowIso } : r))
+      );
+      return {
+        success: false,
+        message: 'Warranty has expired or is not applicable. This request is permanently closed and cannot be reopened.',
+      };
+    }
+
+    if ((target.reopenCount || 0) >= MAX_SERVICE_WARRANTY_REOPENS) {
+      recordFraudIncident({
+        type: 'warranty_reopen_limit',
+        severity: 'medium',
+        actorName: target.customerName,
+        actorPhone: target.customerPhone,
+        summary: `Warranty reopen cap reached (#${requestId})`,
+        detail: `Customer attempted reopen #${(target.reopenCount || 0) + 1} (max allowed: ${MAX_SERVICE_WARRANTY_REOPENS}).`,
+      });
+      return {
+        success: false,
+        message: `Maximum warranty reopen limit (${MAX_SERVICE_WARRANTY_REOPENS} reopens) reached for ticket ${requestId}. Please contact customer support for review.`,
+      };
+    }
+
+    if (target.status !== 'closed') {
+      return { success: false, message: 'Only closed requests with active service warranty can be reopened.' };
+    }
+
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        return {
+          ...req,
+          status: 'reopened',
+          reopenCount: (req.reopenCount || 0) + 1,
+          reopenHistory: [...(req.reopenHistory || []), { reopenedAt: nowIso, reason: cleanReason }],
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_reopen_${now}`,
+              status: 'reopened',
+              title: `Request Reopened Under Warranty (#${(req.reopenCount || 0) + 1})`,
+              note: cleanReason,
+              actorName: req.customerName || currentUser.name || 'Customer',
+              actorRole: 'Customer',
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+
+    return {
+      success: true,
+      message: `Request ${requestId} reopened under active service warranty! Your Service Provider has been notified.`,
+    };
+  };
+
+  const providerReopenServiceTicket: StoreContextType['providerReopenServiceTicket'] = (
+    requestId,
+    reason
+  ) => {
+    const cleanReason = reason.trim() || 'Reopened by Service Store for follow-up inspection';
+    const target = serviceRequests.find((r) => r.id === requestId);
+    if (!target) return { success: false, message: 'Service ticket not found.' };
+    const nowIso = new Date().toISOString();
+    const actorName = currentUser.name || 'Service Provider';
+
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        const nextStatus = req.status === 'rejected' ? 'accepted' : 'reopened';
+        return {
+          ...req,
+          status: nextStatus,
+          reopenCount: (req.reopenCount || 0) + 1,
+          reopenHistory: [...(req.reopenHistory || []), { reopenedAt: nowIso, reason: cleanReason }],
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_prov_reopen_${Date.now()}`,
+              status: nextStatus,
+              title: req.status === 'rejected' ? 'Ticket Re-opened & Accepted' : 'Ticket Reopened by Service Store',
+              note: cleanReason,
+              actorName,
+              actorRole: 'Service Provider',
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: `Ticket ${requestId} reopened.` };
+  };
+
+  const providerCloseServiceTicket: StoreContextType['providerCloseServiceTicket'] = (
+    requestId,
+    note
+  ) => {
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const actorName = currentUser.name || 'Service Provider';
+
+    setServiceRequests((prev) =>
+      prev.map((req) => {
+        if (req.id !== requestId) return req;
+        const warrantyDays = Number(req.quotation?.warrantyDays ?? req.warrantyDays) || 0;
+        const hasWarranty = warrantyDays > 0;
+        const warrantyExpiresAt =
+          req.warrantyExpiresAt ||
+          (hasWarranty ? new Date(now + warrantyDays * 24 * 60 * 60 * 1000).toISOString() : undefined);
+        const finalStatus = hasWarranty ? 'closed' : 'permanently_closed';
+
+        return {
+          ...req,
+          status: finalStatus,
+          closedAt: nowIso,
+          warrantyDays,
+          warrantyExpiresAt,
+          updatedAt: nowIso,
+          timeline: [
+            ...req.timeline,
+            {
+              id: `tl_prov_close_${now}`,
+              status: finalStatus,
+              title: hasWarranty ? 'Ticket Closed by Service Store' : 'Ticket Permanently Closed',
+              note: note?.trim() || 'Ticket marked closed by service desk.',
+              actorName,
+              actorRole: 'Service Provider',
+              timestamp: nowIso,
+            },
+          ],
+        };
+      })
+    );
+    return { success: true, message: `Ticket ${requestId} closed.` };
+  };
+
+  const createServiceManStaff: StoreContextType['createServiceManStaff'] = (payload) => {
+    const cleanName = payload.name.trim();
+    const cleanPhone = payload.phone.trim();
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const cleanPassword = payload.password.trim();
+
+    if (!cleanName || !cleanPhone || !cleanEmail || !cleanPassword) {
+      return { success: false, message: 'Name, mobile number, email, and password are required for Service-Man.' };
+    }
+
+    const dup = findPlatformDuplicateIdentity({
+      phones: [{ value: cleanPhone, label: 'mobile number' }],
+      emails: [{ value: cleanEmail, label: 'email ID' }],
+    });
+    if (dup.duplicate) {
+      return {
+        success: false,
+        message: dup.message || 'A user with this mobile number or email already exists.',
+      };
+    }
+
+    const assignedOutlet = outlets.find((o) => o.id === (payload.outletId || currentUser.storeId || activeOutletId));
+    const newServiceMan: UserAccount = {
+      id: `acc_srvman_${Date.now()}`,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      password: hashAccountPassword(cleanPassword),
+      role: 'service_man',
+      outletId: assignedOutlet?.id,
+      outletName: assignedOutlet?.name || 'Service Center',
+      serviceProviderId: currentUser.id || 'acc_admin',
+      serviceProviderName: currentUser.name || assignedOutlet?.name || 'Service Provider',
+      specialization: payload.specialization?.trim() || 'Multi-Appliance Field Technician',
+      createdAt: new Date().toISOString(),
+      isActive: true,
+      accountStatus: 'active',
+      twoFactorEnabled: false,
+      createdBy: currentUser.name || 'Service Provider',
+    };
+
+    setAccounts((prev) => [newServiceMan, ...prev]);
+    return {
+      success: true,
+      message: `Service-Man "${cleanName}" created! They can log in via Operational Login using ${cleanEmail}.`,
+      account: newServiceMan,
+    };
+  };
+
+  const updateServiceManStaff: StoreContextType['updateServiceManStaff'] = (id, updates) => {
+    const existing = accounts.find((a) => a.id === id && a.role === 'service_man');
+    if (!existing) {
+      return { success: false, message: 'Service-Man account not found.' };
+    }
+    const cleanEmail = updates.email ? updates.email.trim().toLowerCase() : existing.email;
+    const cleanPhone = updates.phone ? updates.phone.trim() : existing.phone;
+    if (cleanEmail !== existing.email || cleanPhone !== existing.phone) {
+      const dup = findPlatformDuplicateIdentity({
+        phones:
+          cleanPhone && cleanPhone !== existing.phone
+            ? [{ value: cleanPhone, label: 'mobile number' }]
+            : [],
+        emails:
+          cleanEmail && cleanEmail !== existing.email
+            ? [{ value: cleanEmail, label: 'email ID' }]
+            : [],
+      });
+      if (dup.duplicate) {
+        return {
+          success: false,
+          message: dup.message || 'Another user already uses this phone or email.',
+        };
+      }
+    }
+    const assignedOutlet = updates.outletId
+      ? outlets.find((o) => o.id === updates.outletId)
+      : undefined;
+
+    setAccounts((prev) =>
+      prev.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              ...updates,
+              email: cleanEmail,
+              phone: cleanPhone,
+              outletName: assignedOutlet ? assignedOutlet.name : a.outletName,
+            }
+          : a
+      )
+    );
+    return { success: true, message: `Service-Man "${updates.name || existing.name}" updated.` };
+  };
+
+  const deleteServiceManStaff: StoreContextType['deleteServiceManStaff'] = (id) => {
+    const existing = accounts.find((a) => a.id === id && a.role === 'service_man');
+    if (!existing) {
+      return { success: false, message: 'Service-Man account not found.' };
+    }
+    setAccounts((prev) => prev.filter((a) => a.id !== id));
+    return { success: true, message: `Service-Man "${existing.name}" deleted.` };
+  };
+
+  // =========================================================================
+  // CATALOGUE MANAGER & STAFF: BUNDLES / QTY PACKS, STORE RELISTING,
+  // SMART PRODUCT SUGGESTIONS & BUY TOGETHER COMBOS
+  // =========================================================================
+  const [smartSuggestionRules, setSmartSuggestionRules] = useState<SmartCategorySuggestionRule[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}smart_suggestion_rules`);
+      if (saved) {
+        const parsed: SmartCategorySuggestionRule[] = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+      return DEFAULT_SMART_SUGGESTION_RULES;
+    } catch {
+      return DEFAULT_SMART_SUGGESTION_RULES;
+    }
+  });
+
+  const [buyTogetherCombos, setBuyTogetherCombos] = useState<BuyTogetherComboRule[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}buy_together_combos`);
+      if (saved) {
+        const parsed: BuyTogetherComboRule[] = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+      return DEFAULT_BUY_TOGETHER_COMBOS;
+    } catch {
+      return DEFAULT_BUY_TOGETHER_COMBOS;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `${STORAGE_KEY_PREFIX}smart_suggestion_rules`,
+        JSON.stringify(smartSuggestionRules)
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [smartSuggestionRules]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `${STORAGE_KEY_PREFIX}buy_together_combos`,
+        JSON.stringify(buyTogetherCombos)
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [buyTogetherCombos]);
+
+  const isCatalogueTeamRole = () =>
+    currentRole === 'catalogue_manager' ||
+    currentRole === 'category_manager' ||
+    currentRole === 'catalogue_staff';
+
+  const buildBundlePayload = (payload: {
+    title: string;
+    sku?: string;
+    brand?: string;
+    description: string;
+    categoryId: ProductCategory;
+    subCategoryId?: string;
+    subCategoryName?: string;
+    bundleType: 'qty_pack' | 'multi_product';
+    items: Array<{ productId: string; qty: number }>;
+    sellingPrice: number;
+    mrp?: number;
+    images: string[];
+    stockOnHand: number;
+    targetOutletId?: string;
+    warrantyMonths?: number;
+  }) => {
+    const cleanTitle = payload.title.trim();
+    if (!cleanTitle) {
+      return { error: 'Please enter a listing title for this bundle / pack.' };
+    }
+    const validItems = payload.items.filter((i) => i.productId && Number(i.qty) > 0);
+    if (validItems.length === 0) {
+      return { error: 'Select at least one existing SKU to include in the bundle or pack.' };
+    }
+    if (payload.bundleType === 'multi_product' && validItems.length < 2) {
+      return { error: 'Multiple Product Bundle requires at least 2 existing SKUs.' };
+    }
+    if (payload.bundleType === 'qty_pack' && (validItems[0]?.qty || 0) < 2) {
+      return { error: 'Quantity Pack requires a pack quantity of at least 2 units.' };
+    }
+
+    const components: ProductBundleComponent[] = [];
+    let combinedRegular = 0;
+    let combinedMrp = 0;
+    let combinedCost = 0;
+    let combinedWeight = 0;
+    let highestComponentGstRate = 0;
+    let maxBuildableFromComponents = Infinity;
+
+    for (const item of validItems) {
+      const sourceProd = products.find((p) => p.id === item.productId);
+      if (!sourceProd) {
+        return { error: `Selected SKU (${item.productId}) was not found in catalogue.` };
+      }
+      const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
+      const unitPrice = sourceProd.dealPrice || sourceProd.regularPrice;
+      const srcGst = sourceProd.gstRate || 18;
+      if (srcGst > highestComponentGstRate) highestComponentGstRate = srcGst;
+
+      const srcAvailable = Math.max(0, (sourceProd.stock?.onHand || 0) - (sourceProd.stock?.reserved || 0));
+      maxBuildableFromComponents = Math.min(maxBuildableFromComponents, Math.floor(srcAvailable / qty));
+
+      components.push({
+        productId: sourceProd.id,
+        sku: sourceProd.sku,
+        name: sourceProd.name,
+        brand: sourceProd.brand,
+        qty,
+        unitPrice,
+        mrp: sourceProd.mrp,
+        image: sourceProd.images[0],
+      });
+      combinedRegular += unitPrice * qty;
+      combinedMrp += sourceProd.mrp * qty;
+      combinedCost += (sourceProd.purchaseCost || Math.round(unitPrice * 0.78)) * qty;
+      combinedWeight += (sourceProd.weightKg || 0.4) * qty;
+    }
+
+    const primarySource = products.find((p) => p.id === components[0].productId)!;
+    // CGST Act Sec 8(b) Mixed Supply Rule: multi-product bundles MUST carry the highest GST rate among components
+    const bundleGstRate = highestComponentGstRate > 0 ? highestComponentGstRate : primarySource.gstRate || 18;
+
+    const finalSelling = Math.max(1, Math.round(Number(payload.sellingPrice) || combinedRegular));
+    const finalMrp = Math.max(
+      finalSelling,
+      Math.round(Number(payload.mrp) || combinedMrp || combinedRegular)
+    );
+
+    // P&L Anti-Loss Bundle Floor Guard: Ex-GST selling price must NOT fall below combined component purchase cost
+    const bundleExGstPrice = finalSelling / (1 + bundleGstRate / 100);
+    if (combinedCost > 0 && bundleExGstPrice < combinedCost) {
+      const minSafeBundlePrice = Math.ceil(combinedCost * (1 + bundleGstRate / 100));
+      return {
+        error: `P&L Loss Blocked: Bundle selling price ₹${finalSelling.toLocaleString('en-IN')} yields only ₹${Math.round(bundleExGstPrice).toLocaleString('en-IN')} ex-GST (${bundleGstRate}%), which is below combined component cost ₹${combinedCost.toLocaleString('en-IN')}. Minimum break-even price: ₹${minSafeBundlePrice.toLocaleString('en-IN')}.`,
+      };
+    }
+
+    const cleanedImages = payload.images.map((u) => u.trim()).filter(Boolean);
+    const fallbackImages = components
+      .map((c) => c.image)
+      .filter((u): u is string => Boolean(u));
+    const finalImages =
+      cleanedImages.length > 0
+        ? cleanedImages
+        : fallbackImages.length > 0
+        ? fallbackImages
+        : primarySource.images;
+
+    const targetOutlet =
+      payload.targetOutletId && payload.targetOutletId !== 'all'
+        ? outlets.find((o) => o.id === payload.targetOutletId)
+        : undefined;
+
+    const totalPackUnits = components.reduce((s, c) => s + c.qty, 0);
+    const badgeLabel =
+      payload.bundleType === 'qty_pack'
+        ? `PACK OF ${totalPackUnits}`
+        : `BUNDLE · ${components.length} SKUS`;
+
+    const autoSku =
+      payload.sku?.trim().toUpperCase() ||
+      `JE-${payload.bundleType === 'qty_pack' ? 'PK' : 'BND'}-${Date.now().toString().slice(-5)}`;
+
+    // Clamp bundle stock against real buildable component availability to eliminate Phantom Bundle Inventory
+    const requestedStockQty = Math.max(0, Math.floor(Number(payload.stockOnHand) || 10));
+    const stockQty =
+      Number.isFinite(maxBuildableFromComponents) && maxBuildableFromComponents >= 0
+        ? Math.min(requestedStockQty, maxBuildableFromComponents)
+        : requestedStockQty;
+
+    const sellerListings = targetOutlet
+      ? [
+          {
+            id: `sl_bnd_${Date.now()}`,
+            sellerId: targetOutlet.id,
+            sellerName: targetOutlet.name,
+            outletId: targetOutlet.id,
+            outletName: targetOutlet.name,
+            sellingPrice: finalSelling,
+            mrp: finalMrp,
+            purchaseCost: combinedCost,
+            stock: stockQty,
+            isAvailable: stockQty > 0,
+            deliveryPromiseHours: 4,
+            isFeaturedSeller: true,
+            lastUpdated: new Date().toISOString(),
+          },
+        ]
+      : undefined;
+
+    return {
+      components,
+      primarySource,
+      cleanTitle,
+      finalSelling,
+      finalMrp,
+      combinedRegular,
+      combinedCost,
+      bundleGstRate,
+      combinedWeight: Math.round(combinedWeight * 100) / 100,
+      finalImages,
+      targetOutlet,
+      badgeLabel,
+      autoSku,
+      stockQty,
+      sellerListings,
+    };
+  };
+
+  const createBundleProduct: StoreContextType['createBundleProduct'] = (payload) => {
+    if (!isCatalogueTeamRole()) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager and Catalogue Staff can create SKU Bundles or Store Relistings.',
+      };
+    }
+
+    const built = buildBundlePayload(payload);
+    if ('error' in built) {
+      return { success: false, message: built.error || 'Invalid bundle configuration.' };
+    }
+
+    const {
+      components,
+      primarySource,
+      cleanTitle,
+      finalSelling,
+      finalMrp,
+      combinedRegular,
+      combinedCost,
+      bundleGstRate,
+      combinedWeight,
+      finalImages,
+      targetOutlet,
+      badgeLabel,
+      autoSku,
+      stockQty,
+      sellerListings,
+    } = built;
+
+    // Duplicate SKU Guard across master catalogue
+    if (products.some((p) => p.sku.trim().toUpperCase() === autoSku)) {
+      return {
+        success: false,
+        message: `Duplicate SKU "${autoSku}" already exists in the catalogue. Please enter a unique SKU code.`,
+      };
+    }
+
+    const catObj = categories.find((c) => c.id === payload.categoryId);
+    const subObj = catObj?.subCategories?.find((s) => s.id === payload.subCategoryId);
+    const nowIso = new Date().toISOString();
+    const savedAmt = Math.max(0, combinedRegular - finalSelling);
+
+    const newBundleProduct: Product = {
+      id: `prod-bnd-${Date.now()}`,
+      sku: autoSku,
+      barcode: `890${Date.now().toString().slice(-10)}`,
+      name: cleanTitle,
+      brand: payload.brand?.trim() || primarySource.brand,
+      modelNumber: autoSku,
+      categoryId: payload.categoryId || primarySource.categoryId,
+      subCategoryId: payload.subCategoryId || primarySource.subCategoryId,
+      subCategoryName:
+        payload.subCategoryName || subObj?.name || primarySource.subCategoryName,
+      images: finalImages,
+      description:
+        payload.description.trim() ||
+        `Catalogue Manager ${payload.bundleType === 'qty_pack' ? 'Quantity Pack' : 'Multi-Product Bundle'}: ${components
+          .map((c) => `${c.qty}x ${c.name}`)
+          .join(' + ')}.`,
+      shortDescription: components.map((c) => `${c.qty}x ${c.name}`).join(' + '),
+      specifications: {
+        'Listing Type':
+          payload.bundleType === 'qty_pack'
+            ? `Quantity Pack (${components[0].qty} Units of ${components[0].sku})`
+            : `Multi-Product SKU Bundle (${components.length} SKUs)`,
+        'Included SKUs': components.map((c) => `${c.sku} (x${c.qty})`).join(', '),
+        'Store Listing Scope': targetOutlet
+          ? `Exclusive Store Relisting: ${targetOutlet.name}`
+          : 'All Stores (Master Catalogue)',
+        ...(savedAmt > 0 ? { 'Bundle Savings': `Save ₹${savedAmt.toLocaleString('en-IN')}` } : {}),
+      },
+      boxContents: components.map((c) => `${c.qty}x ${c.name} (${c.sku})`),
+      mrp: finalMrp,
+      regularPrice: Math.max(finalSelling, combinedRegular),
+      dealPrice: finalSelling < combinedRegular ? finalSelling : undefined,
+      purchaseCost: combinedCost,
+      gstRate: bundleGstRate,
+      hsnCode: primarySource.hsnCode,
+      isTaxInclusive: true,
+      stock: {
+        onHand: stockQty,
+        reserved: 0,
+        minStockLevel: 2,
+      },
+      warrantyMonths:
+        payload.warrantyMonths !== undefined
+          ? payload.warrantyMonths
+          : primarySource.warrantyMonths || 12,
+      returnEligibleDays: primarySource.returnEligibleDays || 7,
+      weightKg: combinedWeight || 1,
+      dimensions: primarySource.dimensions || '30 x 25 x 15 cm',
+      isFeatured: true,
+      badge: badgeLabel,
+      status: 'published',
+      approvalStatus: 'approved',
+      rating: primarySource.rating || 4.8,
+      reviewsCount: 1,
+      sellerListings,
+      isBundle: true,
+      bundleType: payload.bundleType,
+      bundleItems: components,
+      targetOutletId: targetOutlet?.id,
+      targetOutletName: targetOutlet?.name,
+      relistedFromSku: components.map((c) => c.sku).join(' + '),
+      submittedBy: {
+        userId: currentUser.id,
+        userName: currentUser.name,
+        role: currentRole,
+        storeName: targetOutlet?.name || 'Master Catalogue',
+        submittedAt: nowIso,
+        actionType: 'created',
+      },
+    };
+
+    setProducts((prev) => [newBundleProduct, ...prev]);
+    return {
+      success: true,
+      message: `Bundle "${cleanTitle}" (${autoSku}) published${
+        targetOutlet ? ` for ${targetOutlet.name}` : ' across Master Catalogue'
+      }!`,
+      product: newBundleProduct,
+    };
+  };
+
+  const updateBundleProduct: StoreContextType['updateBundleProduct'] = (productId, payload) => {
+    if (!isCatalogueTeamRole()) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager and Catalogue Staff can update SKU Bundles or Store Relistings.',
+      };
+    }
+
+    const existing = products.find((p) => p.id === productId && p.isBundle);
+    if (!existing) {
+      return { success: false, message: 'Bundle product not found.' };
+    }
+
+    const built = buildBundlePayload(payload);
+    if ('error' in built) {
+      return { success: false, message: built.error || 'Invalid bundle configuration.' };
+    }
+
+    const {
+      components,
+      primarySource,
+      cleanTitle,
+      finalSelling,
+      finalMrp,
+      combinedRegular,
+      combinedCost,
+      combinedWeight,
+      finalImages,
+      targetOutlet,
+      badgeLabel,
+      autoSku,
+      stockQty,
+      sellerListings,
+    } = built;
+
+    const catObj = categories.find((c) => c.id === payload.categoryId);
+    const subObj = catObj?.subCategories?.find((s) => s.id === payload.subCategoryId);
+    const savedAmt = Math.max(0, combinedRegular - finalSelling);
+
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === productId
+          ? {
+              ...p,
+              sku: autoSku,
+              name: cleanTitle,
+              brand: payload.brand?.trim() || primarySource.brand,
+              categoryId: payload.categoryId || primarySource.categoryId,
+              subCategoryId: payload.subCategoryId || primarySource.subCategoryId,
+              subCategoryName:
+                payload.subCategoryName || subObj?.name || primarySource.subCategoryName,
+              images: finalImages,
+              description: payload.description.trim() || p.description,
+              shortDescription: components.map((c) => `${c.qty}x ${c.name}`).join(' + '),
+              specifications: {
+                'Listing Type':
+                  payload.bundleType === 'qty_pack'
+                    ? `Quantity Pack (${components[0].qty} Units of ${components[0].sku})`
+                    : `Multi-Product SKU Bundle (${components.length} SKUs)`,
+                'Included SKUs': components.map((c) => `${c.sku} (x${c.qty})`).join(', '),
+                'Store Listing Scope': targetOutlet
+                  ? `Exclusive Store Relisting: ${targetOutlet.name}`
+                  : 'All Stores (Master Catalogue)',
+                ...(savedAmt > 0 ? { 'Bundle Savings': `Save ₹${savedAmt.toLocaleString('en-IN')}` } : {}),
+              },
+              boxContents: components.map((c) => `${c.qty}x ${c.name} (${c.sku})`),
+              mrp: finalMrp,
+              regularPrice: Math.max(finalSelling, combinedRegular),
+              dealPrice: finalSelling < combinedRegular ? finalSelling : undefined,
+              purchaseCost: combinedCost,
+              stock: { ...p.stock, onHand: stockQty },
+              warrantyMonths:
+                payload.warrantyMonths !== undefined ? payload.warrantyMonths : p.warrantyMonths,
+              weightKg: combinedWeight || p.weightKg,
+              badge: badgeLabel,
+              sellerListings,
+              isBundle: true,
+              bundleType: payload.bundleType,
+              bundleItems: components,
+              targetOutletId: targetOutlet?.id,
+              targetOutletName: targetOutlet?.name,
+              relistedFromSku: components.map((c) => c.sku).join(' + '),
+            }
+          : p
+      )
+    );
+
+    return { success: true, message: `Bundle "${cleanTitle}" updated successfully.` };
+  };
+
+  const deleteBundleProduct: StoreContextType['deleteBundleProduct'] = (productId) => {
+    if (!isCatalogueTeamRole()) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager and Catalogue Staff can delete SKU Bundles.',
+      };
+    }
+    const existing = products.find((p) => p.id === productId && p.isBundle);
+    if (!existing) {
+      return { success: false, message: 'Bundle SKU not found.' };
+    }
+    setProducts((prev) => prev.filter((p) => p.id !== productId));
+    return { success: true, message: `Bundle "${existing.name}" removed from catalogue.` };
+  };
+
+  const saveSmartSuggestionRule: StoreContextType['saveSmartSuggestionRule'] = (rule) => {
+    if (!isCatalogueTeamRole()) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager and Catalogue Staff can manage Smart Product Suggestion rules.',
+      };
+    }
+    const cleanName = rule.name.trim();
+    if (!cleanName || !rule.sourceCategoryId) {
+      return { success: false, message: 'Please enter a rule name and select a source category.' };
+    }
+    const nowIso = new Date().toISOString();
+    const record: SmartCategorySuggestionRule = {
+      id: rule.id || `smart_rule_${Date.now()}`,
+      name: cleanName,
+      sourceCategoryId: rule.sourceCategoryId,
+      sourceSubCategoryId: rule.sourceSubCategoryId || undefined,
+      sourceKeywords: rule.sourceKeywords.map((k) => k.trim()).filter(Boolean),
+      relatedCategoryIds: Array.from(new Set(rule.relatedCategoryIds.filter(Boolean))),
+      relatedKeywords: rule.relatedKeywords.map((k) => k.trim()).filter(Boolean),
+      includeOtherBrandsInSameCategory: Boolean(rule.includeOtherBrandsInSameCategory),
+      pinnedProductIds: Array.from(new Set(rule.pinnedProductIds.filter(Boolean))),
+      isActive: rule.isActive !== false,
+      createdBy: currentUser.name || 'Catalogue Manager',
+      createdByRole: currentRole,
+      updatedAt: nowIso,
+    };
+
+    setSmartSuggestionRules((prev) => {
+      const exists = prev.some((r) => r.id === record.id);
+      return exists ? prev.map((r) => (r.id === record.id ? record : r)) : [record, ...prev];
+    });
+    return { success: true, message: `Smart suggestion rule "${cleanName}" saved.` };
+  };
+
+  const deleteSmartSuggestionRule: StoreContextType['deleteSmartSuggestionRule'] = (ruleId) => {
+    if (!isCatalogueTeamRole()) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager and Catalogue Staff can delete Smart Suggestion rules.',
+      };
+    }
+    setSmartSuggestionRules((prev) => prev.filter((r) => r.id !== ruleId));
+    return { success: true, message: 'Smart suggestion rule deleted.' };
+  };
+
+  const toggleSmartSuggestionRule: StoreContextType['toggleSmartSuggestionRule'] = (ruleId) => {
+    if (!isCatalogueTeamRole()) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager and Catalogue Staff can toggle Smart Suggestion rules.',
+      };
+    }
+    setSmartSuggestionRules((prev) =>
+      prev.map((r) => (r.id === ruleId ? { ...r, isActive: !r.isActive } : r))
+    );
+    return { success: true, message: 'Smart suggestion rule status updated.' };
+  };
+
+  const saveBuyTogetherCombo: StoreContextType['saveBuyTogetherCombo'] = (combo) => {
+    if (!isCatalogueTeamRole()) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager and Catalogue Staff can set Buy Together combos.',
+      };
+    }
+    const cleanTitle = combo.title.trim();
+    if (!cleanTitle) {
+      return { success: false, message: 'Please enter a combo title (e.g., Printer + Paper + Ink).' };
+    }
+    if (!combo.anchorProductId && !combo.anchorCategoryId) {
+      return { success: false, message: 'Select an Anchor Product or Anchor Category for this combo.' };
+    }
+    const validCompanions = combo.companionItems.filter((ci) => ci.productId && Number(ci.qty) > 0);
+    if (validCompanions.length === 0) {
+      return { success: false, message: 'Add at least 1 companion product (e.g., Paper or Ink).' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const record: BuyTogetherComboRule = {
+      id: combo.id || `combo_${Date.now()}`,
+      title: cleanTitle,
+      subtitle: combo.subtitle?.trim() || undefined,
+      anchorProductId: combo.anchorProductId || undefined,
+      anchorCategoryId: combo.anchorCategoryId || undefined,
+      anchorSubCategoryId: combo.anchorSubCategoryId || undefined,
+      companionItems: validCompanions.map((ci) => ({
+        productId: ci.productId,
+        qty: Math.max(1, Math.floor(Number(ci.qty) || 1)),
+      })),
+      discountPercent: Math.max(0, Math.min(50, Number(combo.discountPercent) || 0)),
+      targetOutletId: combo.targetOutletId && combo.targetOutletId !== 'all' ? combo.targetOutletId : undefined,
+      isActive: combo.isActive !== false,
+      createdBy: currentUser.name || 'Catalogue Manager',
+      createdByRole: currentRole,
+      updatedAt: nowIso,
+    };
+
+    setBuyTogetherCombos((prev) => {
+      const exists = prev.some((c) => c.id === record.id);
+      return exists ? prev.map((c) => (c.id === record.id ? record : c)) : [record, ...prev];
+    });
+    return { success: true, message: `Buy Together combo "${cleanTitle}" saved and live on product pages!` };
+  };
+
+  const deleteBuyTogetherCombo: StoreContextType['deleteBuyTogetherCombo'] = (comboId) => {
+    if (!isCatalogueTeamRole()) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager and Catalogue Staff can delete Buy Together combos.',
+      };
+    }
+    setBuyTogetherCombos((prev) => prev.filter((c) => c.id !== comboId));
+    return { success: true, message: 'Buy Together combo deleted.' };
+  };
+
+  const toggleBuyTogetherCombo: StoreContextType['toggleBuyTogetherCombo'] = (comboId) => {
+    if (!isCatalogueTeamRole()) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager and Catalogue Staff can toggle Buy Together combos.',
+      };
+    }
+    setBuyTogetherCombos((prev) =>
+      prev.map((c) => (c.id === comboId ? { ...c, isActive: !c.isActive } : c))
+    );
+    return { success: true, message: 'Buy Together combo status updated.' };
+  };
+
+  const createCatalogueStaffAccount: StoreContextType['createCatalogueStaffAccount'] = (payload) => {
+    const canManageStaff =
+      currentRole === 'catalogue_manager' ||
+      currentRole === 'category_manager' ||
+      currentRole === 'super_admin';
+    if (!canManageStaff) {
+      return {
+        success: false,
+        message: 'Only Catalogue Manager or Super Admin can create Catalogue Staff accounts.',
+      };
+    }
+    const cleanName = payload.name.trim();
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const cleanPhone = payload.phone.trim();
+    const cleanPass = payload.password.trim();
+    if (!cleanName || !cleanEmail || !cleanPhone || !cleanPass) {
+      return { success: false, message: 'Please fill name, phone, email, and password.' };
+    }
+    const dup = findPlatformDuplicateIdentity({
+      phones: [{ value: cleanPhone, label: 'mobile number' }],
+      emails: [{ value: cleanEmail, label: 'email ID' }],
+    });
+    if (dup.duplicate) {
+      return {
+        success: false,
+        message: dup.message || 'This email or mobile number is already registered.',
+      };
+    }
+
+    const newStaff: UserAccount = {
+      id: `acc_cat_staff_${Date.now()}`,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      password: cleanPass,
+      role: 'catalogue_staff',
+      createdAt: new Date().toISOString(),
+      isActive: true,
+      accountStatus: 'active',
+      createdBy: currentUser.name || 'Catalogue Manager',
+    };
+
+    setAccounts((prev) => [newStaff, ...prev]);
+    return {
+      success: true,
+      message: `Catalogue Staff "${cleanName}" created! They can log in via Operational Login (${cleanEmail}).`,
+      account: newStaff,
+    };
+  };
+
+  const toggleCatalogueStaffAccount: StoreContextType['toggleCatalogueStaffAccount'] = (id) => {
+    const existing = accounts.find((a) => a.id === id && a.role === 'catalogue_staff');
+    if (!existing) return { success: false, message: 'Catalogue Staff account not found.' };
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, isActive: !a.isActive } : a))
+    );
+    return {
+      success: true,
+      message: `${existing.name} ${existing.isActive ? 'disabled' : 'activated'}.`,
+    };
+  };
+
+  const deleteCatalogueStaffAccount: StoreContextType['deleteCatalogueStaffAccount'] = (id) => {
+    const existing = accounts.find((a) => a.id === id && a.role === 'catalogue_staff');
+    if (!existing) return { success: false, message: 'Catalogue Staff account not found.' };
+    setAccounts((prev) => prev.filter((a) => a.id !== id));
+    return { success: true, message: `Catalogue Staff "${existing.name}" deleted.` };
+  };
+
   return (
     <StoreContext.Provider
       value={{
@@ -18450,6 +24803,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         resendCustomerSignupOtp,
         verifyCustomerSignupOtp,
         createStoreStaffAccount,
+        approveStaffAccountByAdmin,
+        rejectStaffAccountByAdmin,
         updateStoreStaffAccount,
         deleteStoreStaffAccount,
         toggleMarketingStaffAccess,
@@ -18469,6 +24824,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         toggleOutletStatus,
         closeAllStoreOrdersAndPayments,
         updateOutletOrderAcceptanceConfig,
+        updateOutletMinHomeDeliveryOrderValue,
 
         ownershipModels,
         updateOwnershipModel,
@@ -18491,6 +24847,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createPayoutItem,
         updatePayoutStatus,
         addLedgerEntry,
+        storeChargeSettings,
+        updateStoreChargeSettings,
+        storePayoutRequests,
+        raiseStorePayoutRequest,
+        releaseStorePayoutRequest,
+        rejectStorePayoutRequest,
+        runWeeklyStorePayoutBatch,
+        transactionRetentionStats,
+        runTransactionRetentionSweep,
 
         barcodeRecords,
         registerBarcodeRecord,
@@ -18631,6 +24996,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         activeUpiSession,
         setActiveUpiSession,
         createUpiCheckoutSession,
+        attachUpiIntentToOrder,
+        submitOrderUpiUtr,
         approveUpiPayment,
         rejectUpiPayment,
         updateUpiSettings,
@@ -18746,6 +25113,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         submitRiderCashRemittance,
         approveRiderCashRemittance,
         rejectRiderCashRemittance,
+        acknowledgeFinanceRemittancePopup,
         recordCarrierCodSettlement,
         updateDeliveryPartnerConfig,
         addInHouseRider,
@@ -18966,6 +25334,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         acceptCustomerChatAsExecutive,
         sendExecutiveChatReply,
         resolveCustomerChatSession,
+        markSessionWhatsappFollowupSent,
+        storeNotifications,
+        latestNotificationToast,
+        pushStoreNotification,
+        markNotificationRead,
+        markAllNotificationsRead,
+        clearStoreNotifications,
+        dismissLatestNotificationToast,
+        abandonedCartTracker,
+        markCustomerRespondedToBot,
+        triggerAbandonedCartBotNudgeNow,
+        triggerAbandonedCartEscalationNow,
         fbaInboundRequests,
         createFbaInboundRequest,
         assignFbaRequestToPacker,
@@ -18978,6 +25358,70 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateStoreDiscountGuardrail,
         updateSkuCostAndGuardrail,
         autoClampStoreCatalogueToSafeMargin,
+        activeStoreMode,
+        setActiveStoreMode,
+        serviceCategories,
+        addServiceCategory,
+        updateServiceCategory,
+        deleteServiceCategory,
+        addServiceSubCategory,
+        updateServiceSubCategory,
+        deleteServiceSubCategory,
+        bulkUpsertServiceCategories,
+        updateServiceCategoryCommission,
+        serviceListings,
+        serviceRequests,
+        addServiceListing,
+        updateServiceListing,
+        deleteServiceListing,
+        toggleServiceListingActive,
+        submitServiceRequest,
+        acceptServiceRequest,
+        rejectServiceRequest,
+        assignServiceManToRequest,
+        createServiceQuotation,
+        acceptServiceQuotation,
+        generateServiceInvoice,
+        markServiceRequestCompleted,
+        submitCustomerServicePayment,
+        collectPaymentAndCloseServiceRequest,
+        reopenServiceRequestUnderWarranty,
+        providerReopenServiceTicket,
+        providerCloseServiceTicket,
+        createServiceManStaff,
+        updateServiceManStaff,
+        deleteServiceManStaff,
+        smartSuggestionRules,
+        buyTogetherCombos,
+        createBundleProduct,
+        updateBundleProduct,
+        deleteBundleProduct,
+        saveSmartSuggestionRule,
+        deleteSmartSuggestionRule,
+        toggleSmartSuggestionRule,
+        saveBuyTogetherCombo,
+        deleteBuyTogetherCombo,
+        toggleBuyTogetherCombo,
+        createCatalogueStaffAccount,
+        toggleCatalogueStaffAccount,
+        deleteCatalogueStaffAccount,
+        fraudIncidentLogs,
+        clearFraudIncidentLogs,
+        rbacRoles,
+        rbacAuditLogs,
+        currentRbacSubject,
+        securityHealthReport,
+        checkPermission,
+        logRbacAudit,
+        createRbacRole,
+        updateRbacRole,
+        duplicateRbacRole,
+        toggleRbacRoleActive,
+        updateUserRbacAssignment,
+        grantTemporaryPermission,
+        revokeTemporaryPermission,
+        sessionRevocationNotice,
+        dismissSessionRevocationNotice,
       }}
     >
       {children}

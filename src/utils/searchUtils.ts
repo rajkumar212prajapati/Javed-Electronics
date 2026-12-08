@@ -340,7 +340,8 @@ export const buildPredictiveSuggestions = (
         'foxin', 'foxin charger', 'charger', 'wall charger', 'fast charger',
         'anker', 'anker charger', 'samsung', 'samsung galaxy', 'redmi',
         'earbuds', 'headphones', 'smartwatch', 'smart tv', 'power bank',
-        'cables', 'wireless mouse', 'keyboard', 'adapter', 'bluetooth'
+        'cables', 'wireless mouse', 'keyboard', 'adapter', 'bluetooth',
+        'printer', 'thermal printer', 'printer paper', 'printer ink', 'hp printer', 'epson', 'canon', 'a4 paper', 'ink bottle'
       ])
     );
 

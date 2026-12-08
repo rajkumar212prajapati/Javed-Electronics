@@ -57,8 +57,11 @@ export const CartDrawer: React.FC = () => {
     setActiveModal('checkout');
   };
 
-  // Free delivery progress percentage
-  const freeDeliveryProgress = Math.min(100, (cartSubtotal / settings.freeDeliveryThreshold) * 100);
+  // Free delivery progress percentage (guarded against zero threshold)
+  const freeDeliveryProgress =
+    settings.freeDeliveryThreshold > 0
+      ? Math.min(100, (cartSubtotal / settings.freeDeliveryThreshold) * 100)
+      : 100;
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-slate-900/60 backdrop-blur-xs flex justify-end">

@@ -106,6 +106,7 @@ export const OutletsManager: React.FC = () => {
   const [closeTime, setCloseTime] = useState('10:00 PM');
   const [deliveryRadius, setDeliveryRadius] = useState(12);
   const [commissionRate, setCommissionRate] = useState(5);
+  const [minHomeDeliveryOrderValue, setMinHomeDeliveryOrderValue] = useState(0);
   const [pincodesInput, setPincodesInput] = useState('401209, 401203, 401201');
   const [status, setStatus] = useState<OutletStatus>('active');
   const [deliveryTimePromise, setDeliveryTimePromise] = useState('30 - 45 Mins Express Delivery');
@@ -201,6 +202,7 @@ export const OutletsManager: React.FC = () => {
     setPincodesInput('401209, 401203, 401201');
     setDeliveryRadius(meta.suggestedPincodeRadiusKm || 12);
     setCommissionRate(5);
+    setMinHomeDeliveryOrderValue(0);
     setStatus('active');
     setDeliveryTimePromise(meta.defaultDeliveryTime);
     setDeliveryMode(meta.defaultDeliveryMode);
@@ -245,6 +247,7 @@ export const OutletsManager: React.FC = () => {
     setCloseTime(out.operatingHours.close);
     setDeliveryRadius(out.deliveryRadiusKm);
     setCommissionRate(out.commissionRate);
+    setMinHomeDeliveryOrderValue(out.minHomeDeliveryOrderValue || 0);
     setPincodesInput(out.serviceablePincodes.join(', '));
     setStatus(out.status);
     setDeliveryTimePromise(out.deliveryTimePromise || config.deliveryTimePromise);
@@ -305,6 +308,7 @@ export const OutletsManager: React.FC = () => {
         },
         deliveryRadiusKm: Number(deliveryRadius),
         commissionRate: Number(commissionRate),
+        minHomeDeliveryOrderValue: Math.max(0, Number(minHomeDeliveryOrderValue) || 0),
         serviceablePincodes: parsedPincodes,
         status,
       });
@@ -346,6 +350,7 @@ export const OutletsManager: React.FC = () => {
         deliveryRadiusKm: Number(deliveryRadius),
         staffCount: 6,
         commissionRate: Number(commissionRate),
+        minHomeDeliveryOrderValue: Math.max(0, Number(minHomeDeliveryOrderValue) || 0),
         status,
         monthlyRevenue: 350000,
         activeOrdersCount: 4,
@@ -1254,7 +1259,7 @@ export const OutletsManager: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Ownership Model</label>
                     <select
@@ -1263,8 +1268,9 @@ export const OutletsManager: React.FC = () => {
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm bg-white"
                     >
                       <option value="COCO">COCO (Company Owned, Company Operated)</option>
-                      <option value="FOCO">FOCO (Franchise Owned, Company Operated)</option>
-                      <option value="FOFO">FOFO (Franchise Owned, Franchise Operated)</option>
+                      <option value="COFO">COFO (Company Owned, Franchise Operated — No Rider COD)</option>
+                      <option value="FOCO">FOCO (Franchise Owned, Company Operated — No Rider COD)</option>
+                      <option value="FOFO">FOFO (Franchise Owned, Franchise Operated — No Rider COD)</option>
                       <option value="dealer">Authorized Regional Dealer</option>
                       <option value="marketplace_seller">Marketplace Seller Partner</option>
                     </select>
@@ -1281,6 +1287,19 @@ export const OutletsManager: React.FC = () => {
                       <option value="suspended">Suspended (Audit/Review)</option>
                       <option value="pending_approval">Pending Onboarding Approval</option>
                     </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Min Home Delivery MOV (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={minHomeDeliveryOrderValue}
+                      onChange={(e) => setMinHomeDeliveryOrderValue(Math.max(0, Number(e.target.value)))}
+                      placeholder="e.g. 1500 (0 = No MOV)"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm font-mono bg-white"
+                    />
                   </div>
                 </div>
 

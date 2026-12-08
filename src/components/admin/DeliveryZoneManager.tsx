@@ -57,8 +57,10 @@ export const DeliveryZoneManager: React.FC = () => {
   // Form inputs
   const [pincode, setPincode] = useState('');
   const [areaName, setAreaName] = useState('');
-  const [city, setCity] = useState('Lucknow');
-  const [state, setState] = useState('Uttar Pradesh');
+  const defaultCity = myStoreOutlet?.city || 'Nalasopara';
+  const defaultState = myStoreOutlet?.state || 'Maharashtra';
+  const [city, setCity] = useState(defaultCity);
+  const [state, setState] = useState(defaultState);
   const [selectedOutletId, setSelectedOutletId] = useState<string>('all');
   const [deliveryFee, setDeliveryFee] = useState<number>(40);
   const [freeDeliveryThreshold, setFreeDeliveryThreshold] = useState<number>(699);
@@ -75,8 +77,8 @@ export const DeliveryZoneManager: React.FC = () => {
     setEditingZone(null);
     setPincode('');
     setAreaName('');
-    setCity('Lucknow');
-    setState('Uttar Pradesh');
+    setCity(defaultCity);
+    setState(defaultState);
     setSelectedOutletId('all');
     setDeliveryFee(40);
     setFreeDeliveryThreshold(699);
@@ -95,8 +97,8 @@ export const DeliveryZoneManager: React.FC = () => {
     setEditingZone(zone);
     setPincode(zone.pincode);
     setAreaName(zone.areaName);
-    setCity(zone.city || 'Lucknow');
-    setState(zone.state || 'Uttar Pradesh');
+    setCity(zone.city || defaultCity);
+    setState(zone.state || defaultState);
     setSelectedOutletId(zone.outletId || 'all');
     setDeliveryFee(zone.deliveryFee ?? 40);
     setFreeDeliveryThreshold(zone.freeDeliveryThreshold ?? 699);
@@ -123,8 +125,8 @@ export const DeliveryZoneManager: React.FC = () => {
         ...editingZone,
         pincode: pincode.trim(),
         areaName: areaName.trim(),
-        city: city.trim() || 'Lucknow',
-        state: state.trim() || 'Uttar Pradesh',
+        city: city.trim() || defaultCity,
+        state: state.trim() || defaultState,
         outletId: selectedOutletId,
         deliveryFee: Number(deliveryFee),
         freeDeliveryThreshold: Number(freeDeliveryThreshold),
@@ -145,8 +147,8 @@ export const DeliveryZoneManager: React.FC = () => {
       const res = addDeliveryZone({
         pincode: pincode.trim(),
         areaName: areaName.trim(),
-        city: city.trim() || 'Lucknow',
-        state: state.trim() || 'Uttar Pradesh',
+        city: city.trim() || defaultCity,
+        state: state.trim() || defaultState,
         outletId: selectedOutletId,
         deliveryFee: Number(deliveryFee),
         freeDeliveryThreshold: Number(freeDeliveryThreshold),
@@ -337,7 +339,7 @@ export const DeliveryZoneManager: React.FC = () => {
           <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/60">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Avg Delivery SLA</span>
             <div className="text-xl font-extrabold text-amber-600 font-mono mt-0.5">{stats.avgSla} Hrs</div>
-            <span className="text-[10px] text-slate-500">Lucknow city speed</span>
+            <span className="text-[10px] text-slate-500">India express dispatch</span>
           </div>
         </div>
 
@@ -462,7 +464,7 @@ export const DeliveryZoneManager: React.FC = () => {
           </div>
 
           <span className="text-xs font-semibold text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-            City: <strong className="text-slate-900">Lucknow, UP</strong>
+            Hub: <strong className="text-slate-900">{defaultCity}, {defaultState} (All India Ready)</strong>
           </span>
         </div>
 
@@ -658,12 +660,12 @@ export const DeliveryZoneManager: React.FC = () => {
                     type="text"
                     value={pincode}
                     onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="e.g. 226010"
+                    placeholder="e.g. 401209"
                     maxLength={6}
                     required
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">6-digit postal code</span>
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">6-digit Indian postal code</span>
                 </div>
 
                 <div>
@@ -696,7 +698,7 @@ export const DeliveryZoneManager: React.FC = () => {
                 <textarea
                   value={areaName}
                   onChange={(e) => setAreaName(e.target.value)}
-                  placeholder="e.g. Gomti Nagar, Vibhuti Khand, Patrakarpuram, Manoj Pandey Chowk"
+                  placeholder="e.g. Nalasopara East, Vijaynagar, Tulinj, Achole Road"
                   rows={2}
                   required
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"

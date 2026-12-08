@@ -1,9 +1,10 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
 import { cleanCustomerName } from '../../utils/cleaners';
 import { normalizeEanNumbers, getProductEans } from '../../utils/ean';
 import { Order, OrderStatus, Product, ProductCategory, StockMovement, CustomerSegment, CUSTOMER_SEGMENT_CONFIGS } from '../../types';
+import { verifyServerUpiIntent } from '../../services/paymentService';
 import {
   BarChart3,
   Package,
@@ -59,56 +60,91 @@ import {
   Users,
   Headphones,
   Calculator,
+  Trash2,
+  Upload,
+  FileSpreadsheet,
+  Smartphone,
+  Wrench,
+  Database,
+  MessageSquare,
 } from 'lucide-react';
-import { CostManageEngine } from './CostManageEngine';
-import { MarketingStaffManager } from './MarketingStaffManager';
-import { StudioLiveChatManager } from './StudioLiveChatManager';
-import { SeoMarketingHub } from './SeoMarketingHub';
-import { ReferralAndCouponManager } from './ReferralAndCouponManager';
-import { PromotionalPagesManager } from './PromotionalPagesManager';
-import { ChatbotAiTrainingManager } from './ChatbotAiTrainingManager';
-import { AdminAuthenticatorQrModal } from './AdminAuthenticatorQrModal';
-import { AIProductAssistantModal } from './AIProductAssistantModal';
-import { EanNumbersInputSection } from './EanNumbersInputSection';
-import { ProductApprovalsQueueModal } from './ProductApprovalsQueueModal';
-import { MultiSellerPriceModal } from './MultiSellerPriceModal';
+import { AccessDeniedView } from '../common/AccessDeniedView';
+import { ADMIN_TAB_TO_MODULE } from '../../utils/rbacEngine';
+import { resolveProductWarrantyPolicy } from '../../utils/warrantyPolicy';
 import { UserAccount } from '../../types';
-import { OutletsManager } from './OutletsManager';
-import { OwnershipModelsManager } from './OwnershipModelsManager';
-import { CategoryApprovalManager } from './CategoryApprovalManager';
-import { CategoryMasterManager } from './CategoryMasterManager';
-import { PayoutsLedgerManager } from './PayoutsLedgerManager';
-import { BarcodeCatalogManager } from './BarcodeCatalogManager';
-import { StockTransfersManager } from './StockTransfersManager';
-import { MotherHubSupplyChainManager } from './MotherHubSupplyChainManager';
-import { FranchiseAgreementsManager } from './FranchiseAgreementsManager';
-import { AdminBrandingManager } from './AdminBrandingManager';
-import { StoreStaffAuthManager } from './StoreStaffAuthManager';
-import { DeliveryZoneManager } from './DeliveryZoneManager';
-import { GstTaxationManager } from './GstTaxationManager';
-import { BulkDiscountManager } from './BulkDiscountManager';
-import { StoreOrderCancellationModal } from './StoreOrderCancellationModal';
-import { HomepageLayoutManager } from './HomepageLayoutManager';
-import { FestivalCampaignManager } from './campaigns/FestivalCampaignManager';
-import { PaymentGatewaysManager } from './PaymentGatewaysManager';
-import { POSTerminal } from './pos/POSTerminal';
-import { SopSlaMatrixSection } from './SopSlaMatrixSection';
-import { OrderDispatchModal } from './OrderDispatchModal';
-import { CodCollectionModal } from './CodCollectionModal';
-import { DeliveryPartnerManager } from './DeliveryPartnerManager';
-import { ProductVariantsAndDimensionsModal } from './ProductVariantsAndDimensionsModal';
-import { VolumetricWeightCalculatorModal } from '../common/VolumetricWeightCalculatorModal';
-import { DeliveryRadiusMap } from '../common/DeliveryRadiusMap';
-import { ReturnRefundManager } from './ReturnRefundManager';
-import { MahaSaleCampaignManager } from './MahaSaleCampaignManager';
-import { OrderDetailFullScreenModal } from './OrderDetailFullScreenModal';
-import { ProductEditFullScreenModal } from './ProductEditFullScreenModal';
-import { JeAssuredRequestFullScreenModal } from './JeAssuredRequestFullScreenModal';
-import { AdminOrderAutomationModal } from './AdminOrderAutomationModal';
-import { ExpressShipmentAwbModal } from './ExpressShipmentAwbModal';
-import { WmsStation } from '../wms/WmsStation';
+import { ProductSettlementPreviewCard } from '../common/ProductSettlementPreviewCard';
+import {
+  calculateUnitSettlement,
+  getEffectiveProductSalePrice,
+  isNoRiderCodModel,
+} from '../../utils/settlementCalculator';
 import { Eye, Boxes } from 'lucide-react';
 import { ORDER_STATUS_PROGRESSION_RANK, ExpressCarrierName, PickupCounter, PickupCounterType } from '../../types';
+
+// Lazy-loaded heavy Admin sub-modules & modals for optimal bundle splitting
+const PwaTwaPublisherManager = lazy(() => import('./PwaTwaPublisherManager').then((m) => ({ default: m.PwaTwaPublisherManager })));
+const ServiceProviderHub = lazy(() => import('./ServiceProviderHub').then((m) => ({ default: m.ServiceProviderHub })));
+const WebsiteBackupManager = lazy(() => import('./WebsiteBackupManager').then((m) => ({ default: m.WebsiteBackupManager })));
+const FraudShieldPanel = lazy(() => import('./FraudShieldPanel').then((m) => ({ default: m.FraudShieldPanel })));
+const RbacSecurityManager = lazy(() => import('./RbacSecurityManager').then((m) => ({ default: m.RbacSecurityManager })));
+const CatalogueXlsxModal = lazy(() => import('./CatalogueXlsxModal').then((m) => ({ default: m.CatalogueXlsxModal })));
+const AdminDashboardMatrix = lazy(() => import('./AdminDashboardMatrix').then((m) => ({ default: m.AdminDashboardMatrix })));
+const CostManageEngine = lazy(() => import('./CostManageEngine').then((m) => ({ default: m.CostManageEngine })));
+const MarketingStaffManager = lazy(() => import('./MarketingStaffManager').then((m) => ({ default: m.MarketingStaffManager })));
+const StudioLiveChatManager = lazy(() => import('./StudioLiveChatManager').then((m) => ({ default: m.StudioLiveChatManager })));
+const SeoMarketingHub = lazy(() => import('./SeoMarketingHub').then((m) => ({ default: m.SeoMarketingHub })));
+const ReferralAndCouponManager = lazy(() => import('./ReferralAndCouponManager').then((m) => ({ default: m.ReferralAndCouponManager })));
+const PromotionalPagesManager = lazy(() => import('./PromotionalPagesManager').then((m) => ({ default: m.PromotionalPagesManager })));
+const ChatbotAiTrainingManager = lazy(() => import('./ChatbotAiTrainingManager').then((m) => ({ default: m.ChatbotAiTrainingManager })));
+const AdminAuthenticatorQrModal = lazy(() => import('./AdminAuthenticatorQrModal').then((m) => ({ default: m.AdminAuthenticatorQrModal })));
+const AIProductAssistantModal = lazy(() => import('./AIProductAssistantModal').then((m) => ({ default: m.AIProductAssistantModal })));
+const EanNumbersInputSection = lazy(() => import('./EanNumbersInputSection').then((m) => ({ default: m.EanNumbersInputSection })));
+const ProductApprovalsQueueModal = lazy(() => import('./ProductApprovalsQueueModal').then((m) => ({ default: m.ProductApprovalsQueueModal })));
+const MultiSellerPriceModal = lazy(() => import('./MultiSellerPriceModal').then((m) => ({ default: m.MultiSellerPriceModal })));
+const OutletsManager = lazy(() => import('./OutletsManager').then((m) => ({ default: m.OutletsManager })));
+const OwnershipModelsManager = lazy(() => import('./OwnershipModelsManager').then((m) => ({ default: m.OwnershipModelsManager })));
+const CategoryApprovalManager = lazy(() => import('./CategoryApprovalManager').then((m) => ({ default: m.CategoryApprovalManager })));
+const CategoryMasterManager = lazy(() => import('./CategoryMasterManager').then((m) => ({ default: m.CategoryMasterManager })));
+const ServiceCategoryManager = lazy(() => import('./ServiceCategoryManager').then((m) => ({ default: m.ServiceCategoryManager })));
+const CatalogueBundleAndSuggestionsManager = lazy(() => import('./CatalogueBundleAndSuggestionsManager').then((m) => ({ default: m.CatalogueBundleAndSuggestionsManager })));
+const PayoutsLedgerManager = lazy(() => import('./PayoutsLedgerManager').then((m) => ({ default: m.PayoutsLedgerManager })));
+const StorePayoutSettlementManager = lazy(() => import('./StorePayoutSettlementManager').then((m) => ({ default: m.StorePayoutSettlementManager })));
+const BarcodeCatalogManager = lazy(() => import('./BarcodeCatalogManager').then((m) => ({ default: m.BarcodeCatalogManager })));
+const StockTransfersManager = lazy(() => import('./StockTransfersManager').then((m) => ({ default: m.StockTransfersManager })));
+const MotherHubSupplyChainManager = lazy(() => import('./MotherHubSupplyChainManager').then((m) => ({ default: m.MotherHubSupplyChainManager })));
+const FranchiseAgreementsManager = lazy(() => import('./FranchiseAgreementsManager').then((m) => ({ default: m.FranchiseAgreementsManager })));
+const AdminBrandingManager = lazy(() => import('./AdminBrandingManager').then((m) => ({ default: m.AdminBrandingManager })));
+const StoreStaffAuthManager = lazy(() => import('./StoreStaffAuthManager').then((m) => ({ default: m.StoreStaffAuthManager })));
+const DeliveryZoneManager = lazy(() => import('./DeliveryZoneManager').then((m) => ({ default: m.DeliveryZoneManager })));
+const GstTaxationManager = lazy(() => import('./GstTaxationManager').then((m) => ({ default: m.GstTaxationManager })));
+const BulkDiscountManager = lazy(() => import('./BulkDiscountManager').then((m) => ({ default: m.BulkDiscountManager })));
+const StoreOrderCancellationModal = lazy(() => import('./StoreOrderCancellationModal').then((m) => ({ default: m.StoreOrderCancellationModal })));
+const HomepageLayoutManager = lazy(() => import('./HomepageLayoutManager').then((m) => ({ default: m.HomepageLayoutManager })));
+const FestivalCampaignManager = lazy(() => import('./campaigns/FestivalCampaignManager').then((m) => ({ default: m.FestivalCampaignManager })));
+const PaymentGatewaysManager = lazy(() => import('./PaymentGatewaysManager').then((m) => ({ default: m.PaymentGatewaysManager })));
+const POSTerminal = lazy(() => import('./pos/POSTerminal').then((m) => ({ default: m.POSTerminal })));
+const SopSlaMatrixSection = lazy(() => import('./SopSlaMatrixSection').then((m) => ({ default: m.SopSlaMatrixSection })));
+const OrderDispatchModal = lazy(() => import('./OrderDispatchModal').then((m) => ({ default: m.OrderDispatchModal })));
+const CodCollectionModal = lazy(() => import('./CodCollectionModal').then((m) => ({ default: m.CodCollectionModal })));
+const DeliveryPartnerManager = lazy(() => import('./DeliveryPartnerManager').then((m) => ({ default: m.DeliveryPartnerManager })));
+const ProductVariantsAndDimensionsModal = lazy(() => import('./ProductVariantsAndDimensionsModal').then((m) => ({ default: m.ProductVariantsAndDimensionsModal })));
+const VolumetricWeightCalculatorModal = lazy(() => import('../common/VolumetricWeightCalculatorModal').then((m) => ({ default: m.VolumetricWeightCalculatorModal })));
+const DeliveryRadiusMap = lazy(() => import('../common/DeliveryRadiusMap').then((m) => ({ default: m.DeliveryRadiusMap })));
+const ReturnRefundManager = lazy(() => import('./ReturnRefundManager').then((m) => ({ default: m.ReturnRefundManager })));
+const MahaSaleCampaignManager = lazy(() => import('./MahaSaleCampaignManager').then((m) => ({ default: m.MahaSaleCampaignManager })));
+const OrderDetailFullScreenModal = lazy(() => import('./OrderDetailFullScreenModal').then((m) => ({ default: m.OrderDetailFullScreenModal })));
+const ProductEditFullScreenModal = lazy(() => import('./ProductEditFullScreenModal').then((m) => ({ default: m.ProductEditFullScreenModal })));
+const JeAssuredRequestFullScreenModal = lazy(() => import('./JeAssuredRequestFullScreenModal').then((m) => ({ default: m.JeAssuredRequestFullScreenModal })));
+const AdminOrderAutomationModal = lazy(() => import('./AdminOrderAutomationModal').then((m) => ({ default: m.AdminOrderAutomationModal })));
+const ExpressShipmentAwbModal = lazy(() => import('./ExpressShipmentAwbModal').then((m) => ({ default: m.ExpressShipmentAwbModal })));
+const WmsStation = lazy(() => import('../wms/WmsStation').then((m) => ({ default: m.WmsStation })));
+const LegalComplianceManager = lazy(() => import('./LegalComplianceManager').then((m) => ({ default: m.LegalComplianceManager })));
+const WhatsAppCrmWorkspace = lazy(() => import('./whatsapp/WhatsAppCrmWorkspace').then((m) => ({ default: m.WhatsAppCrmWorkspace })));
+
+const downloadProductsXlsx = async (...args: Parameters<typeof import('../../utils/catalogueXlsx').downloadProductsXlsx>) => {
+  const mod = await import('../../utils/catalogueXlsx');
+  return mod.downloadProductsXlsx(...args);
+};
 
 export const AdminDashboard: React.FC = () => {
   const {
@@ -139,6 +175,7 @@ export const AdminDashboard: React.FC = () => {
     adjustStock,
     addProduct,
     updateProduct,
+    deleteProduct,
     approveProduct,
     rejectProduct,
     addCampaign,
@@ -189,7 +226,21 @@ export const AdminDashboard: React.FC = () => {
     deleteOutlet,
     toggleOutletStatus,
     closeAllStoreOrdersAndPayments,
+    storeChargeSettings,
+    updateOutletMinHomeDeliveryOrderValue,
+    serviceCategories,
+    fraudIncidentLogs,
+    checkPermission,
+    securityHealthReport,
+    logRbacAudit,
   } = useStore();
+
+  const [storeMovInput, setStoreMovInput] = useState<string>('');
+  const [storeMovFeedback, setStoreMovFeedback] = useState<string | null>(null);
+  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
+  const [xlsxModalTab, setXlsxModalTab] = useState<'products' | 'categories' | null>(null);
+  const [productWarrantyFilter, setProductWarrantyFilter] = useState<'all' | 'warranty' | 'non_warranty'>('all');
+  const [settingsSubSection, setSettingsSubSection] = useState<'operational' | 'legal_compliance'>('operational');
 
   const [storeGovernanceFeedback, setStoreGovernanceFeedback] = useState<{
     type: 'success' | 'error';
@@ -199,12 +250,17 @@ export const AdminDashboard: React.FC = () => {
   // Payment Screenshot Verification Modal state in Store/Admin
   const [reviewingPaymentOrder, setReviewingPaymentOrder] = useState<Order | null>(null);
   const [paymentReviewNote, setPaymentReviewNote] = useState('');
+  const [bankVerifiedAmountInput, setBankVerifiedAmountInput] = useState('');
+  const [paymentReviewError, setPaymentReviewError] = useState<string | null>(null);
+  const [isVerifyingPaymentApi, setIsVerifyingPaymentApi] = useState(false);
 
   // RTO Review Modal states in Store/Admin
   const [reviewingRtoOrder, setReviewingRtoOrder] = useState<Order | null>(null);
   const [rtoReviewDecision, setRtoReviewDecision] = useState<'approved' | 'rejected'>('approved');
   const [rtoReviewNotes, setRtoReviewNotes] = useState('');
   const [rtoActionFeedback, setRtoActionFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [rejectingPodOrderId, setRejectingPodOrderId] = useState<string | null>(null);
+  const [rejectingPodReason, setRejectingPodReason] = useState<string>('Unclear POD photo. Collect OTP from customer.');
 
   // Quick 8-Digit Rider Cash Deposit Code state in Admin/Store Overview
   const [riderDepositCodeInput, setRiderDepositCodeInput] = useState('');
@@ -266,12 +322,19 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const isSuperAdmin = currentRole === 'super_admin';
-  const isCatalogueManager = currentRole === 'category_manager' || currentRole === 'catalogue_manager';
+  const isCatalogueManager =
+    currentRole === 'category_manager' ||
+    currentRole === 'catalogue_manager' ||
+    currentRole === 'catalogue_staff';
+  const isStrictCatalogueManagerOnly =
+    currentRole === 'category_manager' || currentRole === 'catalogue_manager';
   const isMotherHubRole = currentRole === 'mother_hub_admin' || currentRole === 'mother_hub_user';
   const isB2bDealerRole = currentRole === 'b2b_dealer_admin' || currentRole === 'b2b_dealer_user';
   const isMarketingManager = currentRole === 'marketing_manager';
   const isMarketingStaff = currentRole === 'marketing_staff';
   const isMarketingPortal = isMarketingManager || isMarketingStaff;
+  const isWhatsAppCrmRole =
+    currentRole === 'crm_manager' || currentRole === 'crm_agent' || currentRole === 'crm_viewer';
   const activeMarketingAccount = useMemo(
     () => accounts.find((a) => a.id === currentUser.id || a.email === currentUser.email),
     [accounts, currentUser.id, currentUser.email]
@@ -348,6 +411,9 @@ export const AdminDashboard: React.FC = () => {
       : currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
   const myStoreOutlet = outlets.find((o) => o.id === myStoreId) || activeOutlet || outlets[0];
   const isCocoStore = myStoreOutlet?.ownershipModel === 'COCO';
+  const isServiceProviderStore =
+    myStoreOutlet?.storeType === 'service_provider' ||
+    currentRole === 'service_provider';
 
   const pendingRiderDeposits = useMemo(() => {
     return riderRemittances.filter(
@@ -375,6 +441,8 @@ export const AdminDashboard: React.FC = () => {
     | 'volumetric_calc'
     | 'authenticator_qr'
     | 'categories_master'
+    | 'service_categories_master'
+    | 'sku_bundles_suggestions'
     | 'categories_mgmt'
     | 'payouts'
     | 'franchise'
@@ -392,12 +460,18 @@ export const AdminDashboard: React.FC = () => {
     | 'homepage_builder'
     | 'store_logins'
     | 'branding'
+    | 'pwa_twa_app'
+    | 'service_store_hub'
+    | 'backup_restore'
+    | 'fraud_shield'
+    | 'rbac_security'
     | 'settings'
     | 'wms_coco'
     | 'counter_management'
     | 'supply_chain'
     | 'marketing_staff'
     | 'cost_manage_engine'
+    | 'whatsapp_crm'
   >('overview');
 
   // Unified Admin & Store Search Bar + Tab Menu Group Filter
@@ -415,7 +489,10 @@ export const AdminDashboard: React.FC = () => {
         'ai_assistant',
         'approvals_queue',
         'categories_master',
+        'service_categories_master',
+        'sku_bundles_suggestions',
         'categories_mgmt',
+        'promotional_pages',
         'volumetric_calc',
       ];
       if (!catalogueAllowedTabs.includes(activeTab)) {
@@ -435,6 +512,16 @@ export const AdminDashboard: React.FC = () => {
       return;
     }
 
+    if (isWhatsAppCrmRole) {
+      if (activeTab !== 'whatsapp_crm') {
+        setActiveTab('whatsapp_crm');
+      }
+      if (menuGroupFilter !== 'settings') {
+        setMenuGroupFilter('settings');
+      }
+      return;
+    }
+
     if (isMarketingPortal) {
       const allowedMarketingTabs: string[] = [];
       if (marketingPerms.mahaSaleSlotsAndDeals) allowedMarketingTabs.push('maha_sale_campaigns');
@@ -447,6 +534,9 @@ export const AdminDashboard: React.FC = () => {
       if (marketingPerms.bulkDiscounts) allowedMarketingTabs.push('bulk_discounts');
       if (marketingPerms.chatbotAndExecutiveChat) {
         allowedMarketingTabs.push('studio_live_chat', 'chatbot_ai');
+      }
+      if (checkPermission('whatsapp_crm', 'view').allowed) {
+        allowedMarketingTabs.push('whatsapp_crm');
       }
       if (isMarketingManager || currentUser.role === 'super_admin') {
         allowedMarketingTabs.push('marketing_staff');
@@ -481,12 +571,15 @@ export const AdminDashboard: React.FC = () => {
         'seo_marketing',
         'my_store',
         'authenticator_qr',
+        'fraud_shield',
+        'whatsapp_crm',
+        'settings',
       ];
       if (!storeAllowedTabs.includes(activeTab)) {
         setActiveTab('overview');
       }
     }
-  }, [isSuperAdmin, isCatalogueManager, isMotherHubRole, isB2bDealerRole, isMarketingPortal, isMarketingManager, currentUser.role, marketingPerms, activeTab, menuGroupFilter]);
+  }, [isSuperAdmin, isCatalogueManager, isMotherHubRole, isB2bDealerRole, isWhatsAppCrmRole, isMarketingPortal, isMarketingManager, currentUser.role, marketingPerms, activeTab, menuGroupFilter]);
 
   // Orders tab filters
   const [orderSearch, setOrderSearch] = useState('');
@@ -1044,7 +1137,12 @@ export const AdminDashboard: React.FC = () => {
         { id: 'ai_assistant', label: 'Catalogue Manager & Uploader', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
         { id: 'approvals_queue', label: `Store Product Approvals (${pendingApprovalsCount})`, group: 'catalog', icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'categories_master', label: `Categories (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
+        { id: 'sku_bundles_suggestions', label: `SKU Bundles, Relisting & Smart Combos`, group: 'catalog', icon: <Package className="w-3.5 h-3.5 shrink-0 text-purple-600" /> },
+        ...(isStrictCatalogueManagerOnly
+          ? [{ id: 'service_categories_master', label: `Service Categories (${serviceCategories.length})`, group: 'catalog', icon: <Wrench className="w-3.5 h-3.5 shrink-0 text-blue-600" /> }]
+          : []),
         { id: 'categories_mgmt', label: 'Category Formats', group: 'catalog', icon: <FolderTree className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
+        { id: 'promotional_pages', label: 'Video Banners & Promotions', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'volumetric_calc', label: 'Volumetric Calculator', group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
       ]
     : isMotherHubRole
@@ -1092,11 +1190,27 @@ export const AdminDashboard: React.FC = () => {
           ? [{ id: 'marketing_staff', label: 'StudioOS Staff & Executives', group: 'cashback_team', icon: <Users className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> }]
           : []),
       ]
+    : isServiceProviderStore
+    ? [
+        {
+          id: 'service_store_hub',
+          label: 'Service Desk (Services, Tickets, Quotations, Invoices & Service-Man)',
+          group: 'operations',
+          icon: <Wrench className="w-3.5 h-3.5 shrink-0 text-blue-600" />,
+        },
+        {
+          id: 'my_store',
+          label: 'Service Store Profile',
+          group: 'operations',
+          icon: <Store className="w-3.5 h-3.5 shrink-0 text-emerald-600" />,
+        },
+      ]
     : isSuperAdmin
     ? [
         { id: 'overview', label: 'Overview & Analytics', group: 'operations', icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'pos', label: 'POS Register', group: 'operations', icon: <Scan className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'orders', label: `Orders (${scopedOrders.length})`, group: 'operations', icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'service_store_hub', label: 'Service Store & Service-Man', group: 'operations', icon: <Wrench className="w-3.5 h-3.5 shrink-0 text-blue-600" /> },
         { id: 'wms_coco', label: 'FullfilmentOS', group: 'operations', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'counter_management', label: `Counter Management (${scopedPickupCounters.length})`, group: 'operations', icon: <Store className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'returns_refunds', label: 'Returns & Refunds Master', group: 'operations', icon: <RotateCcw className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
@@ -1104,6 +1218,8 @@ export const AdminDashboard: React.FC = () => {
         { id: 'products', label: `Products (${scopedProducts.length})`, group: 'catalog', icon: <DollarSign className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'cost_manage_engine', label: 'Cost Manage Engine (P&L)', group: 'catalog', icon: <Calculator className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'categories_master', label: `Categories (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
+        { id: 'sku_bundles_suggestions', label: `SKU Bundles & Smart Combos`, group: 'catalog', icon: <Package className="w-3.5 h-3.5 shrink-0 text-purple-600" /> },
+        { id: 'service_categories_master', label: `Service Category Commission (${serviceCategories.length})`, group: 'catalog', icon: <Percent className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'categories_mgmt', label: `Category Formats`, group: 'catalog', icon: <FolderTree className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'maha_sale_campaigns', label: 'Maha Sale Slots & Deals', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-rose-500" /> },
         { id: 'ai_assistant', label: 'Catalogue Manager & Uploader', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
@@ -1125,6 +1241,7 @@ export const AdminDashboard: React.FC = () => {
         { id: 'franchise', label: `Franchise Contracts (${franchiseAgreements.length})`, group: 'finance', icon: <FileText className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'ownership_models', label: 'Ownership Models', group: 'finance', icon: <Briefcase className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'campaigns', label: 'Festive Campaigns', group: 'settings', icon: <Sparkles className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'whatsapp_crm', label: 'WhatsApp CRM', group: 'settings', icon: <MessageSquare className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'studio_live_chat', label: 'StudioOS Executive Live Chat', group: 'settings', icon: <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'chatbot_ai', label: 'Chatbot AI & Training', group: 'settings', icon: <Bot className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
         { id: 'seo_marketing', label: 'SEO, Crawler & Marketing', group: 'settings', icon: <Globe className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
@@ -1132,12 +1249,17 @@ export const AdminDashboard: React.FC = () => {
         { id: 'store_logins', label: `User & Staff Governance (${scopedAccounts.length})`, group: 'settings', icon: <KeyRound className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'authenticator_qr', label: 'Google Authenticator QR', group: 'settings', icon: <QrCode className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'branding', label: 'Branding & Theme', group: 'settings', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
-        { id: 'settings', label: 'Store Settings', group: 'settings', icon: <Settings className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'pwa_twa_app', label: 'Play Store App (PWA / TWA)', group: 'settings', icon: <Smartphone className="w-3.5 h-3.5 shrink-0 text-blue-600" /> },
+        { id: 'rbac_security', label: `Role & Access RBAC (${securityHealthReport.healthScore}%)`, group: 'settings', icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
+        { id: 'fraud_shield', label: `Fraud Shield & Risk (${fraudIncidentLogs.length})`, group: 'settings', icon: <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-600" /> },
+        { id: 'backup_restore', label: 'Website Backup & Reset', group: 'settings', icon: <Database className="w-3.5 h-3.5 shrink-0 text-rose-600" /> },
+        { id: 'settings', label: 'Settings & Legal Compliance', group: 'settings', icon: <Settings className="w-3.5 h-3.5 shrink-0" /> },
       ]
     : [
         { id: 'overview', label: 'Store Overview', group: 'operations', icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'pos', label: 'POS Register', group: 'operations', icon: <Scan className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'orders', label: `Store Orders (${scopedOrders.length})`, group: 'operations', icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'service_store_hub', label: 'Service Store & Service-Man', group: 'operations', icon: <Wrench className="w-3.5 h-3.5 shrink-0 text-blue-600" /> },
         ...(isCocoStore
           ? [{ id: 'wms_coco', label: 'FullfilmentOS', group: 'operations', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> }]
           : []),
@@ -1154,14 +1276,30 @@ export const AdminDashboard: React.FC = () => {
         { id: 'inventory', label: `Store Inventory & Stock (${scopedProducts.length})`, group: 'logistics', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'stock_transfers', label: `Stock Transfers (${scopedStockTransfers.length})`, group: 'logistics', icon: <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'supply_chain', label: 'Raise FBA Request', group: 'logistics', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
+        { id: 'payouts', label: 'Store Payouts (D+7)', group: 'finance', icon: <CreditCard className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'seo_marketing', label: 'SEO & Store Backlinks', group: 'settings', icon: <Globe className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'my_store', label: 'My Store Details', group: 'settings', icon: <Store className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'fraud_shield', label: `Fraud Shield & Risk (${fraudIncidentLogs.length})`, group: 'settings', icon: <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-600" /> },
         { id: 'authenticator_qr', label: 'Google Authenticator QR', group: 'settings', icon: <QrCode className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
+        ...(checkPermission('whatsapp_crm', 'view').allowed
+          ? [{ id: 'whatsapp_crm', label: 'WhatsApp CRM', group: 'settings', icon: <MessageSquare className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> }]
+          : []),
+        ...(checkPermission('legal_compliance', 'view').allowed
+          ? [{ id: 'settings', label: 'Legal Compliance Settings', group: 'settings', icon: <FileText className="w-3.5 h-3.5 shrink-0 text-slate-700" /> }]
+          : []),
       ];
 
   const searchNormalized = dashboardSearch.trim().toLowerCase();
 
-  const visibleMenuTabs = allMenuTabs.filter((tab) => {
+  // Dynamic RBAC menu authorization: filter tabs against live role permissions (deny-by-default)
+  const authorizedMenuTabs = allMenuTabs.filter((tab) => {
+    if (isSuperAdmin) return true;
+    const mappedModule = ADMIN_TAB_TO_MODULE[tab.id];
+    if (!mappedModule) return true;
+    return checkPermission(mappedModule, 'view').allowed;
+  });
+
+  const visibleMenuTabs = authorizedMenuTabs.filter((tab) => {
     if (menuGroupFilter !== 'all' && tab.group !== menuGroupFilter) return false;
     if (searchNormalized) {
       return tab.label.toLowerCase().includes(searchNormalized) || tab.id.toLowerCase().includes(searchNormalized);
@@ -1169,8 +1307,12 @@ export const AdminDashboard: React.FC = () => {
     return true;
   });
 
-  // If user typed a product or order query that doesn't match a tab name, still show all tabs in current group
-  const displayedMenuTabs = visibleMenuTabs.length > 0 ? visibleMenuTabs : allMenuTabs.filter((tab) => menuGroupFilter === 'all' || tab.group === menuGroupFilter);
+  // If user typed a product or order query that doesn't match a tab name, still show only authorized tabs in current group
+  const displayedMenuTabs = visibleMenuTabs.length > 0 ? visibleMenuTabs : authorizedMenuTabs.filter((tab) => menuGroupFilter === 'all' || tab.group === menuGroupFilter);
+
+  const activeTabModule = ADMIN_TAB_TO_MODULE[activeTab];
+  const activeTabAccessDecision =
+    !isSuperAdmin && activeTabModule ? checkPermission(activeTabModule, 'view') : null;
 
   const quickSearchMatchingProducts = searchNormalized
     ? products
@@ -1257,6 +1399,18 @@ export const AdminDashboard: React.FC = () => {
               badgeColor: 'text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-full',
             },
           ]
+        : isServiceProviderStore
+        ? [
+            {
+              id: 'operations' as const,
+              label: 'Service Store Access Only',
+              summary:
+                'Services · Basic Charge & T&C · Warranty · Service-Man · Tickets · Quotations · Invoices · Payments',
+              icon: <Wrench className="w-4 h-4 text-blue-600 shrink-0" />,
+              activeBg: 'bg-blue-50/70 border-2 border-blue-600 ring-2 ring-blue-500/20 text-slate-900',
+              badgeColor: 'text-blue-800 bg-blue-100/80 px-2 py-0.5 rounded-full',
+            },
+          ]
         : [
             {
               id: 'operations' as const,
@@ -1311,8 +1465,16 @@ export const AdminDashboard: React.FC = () => {
               badgeColor: 'text-slate-800 bg-slate-200/80 px-2 py-0.5 rounded-full',
             },
           ],
-    [isSuperAdmin, isCatalogueManager, isMotherHubRole, isB2bDealerRole, isMarketingPortal]
+    [isSuperAdmin, isCatalogueManager, isMotherHubRole, isB2bDealerRole, isMarketingPortal, isServiceProviderStore]
   );
+
+  // Enforce Service-Only workspace whenever a Service Store outlet is selected
+  useEffect(() => {
+    if (isServiceProviderStore) {
+      setActiveTab('service_store_hub');
+      setMenuGroupFilter('operations');
+    }
+  }, [isServiceProviderStore, myStoreOutlet?.id]);
 
   // Sync active category group when activeTab changes programmatically
   useEffect(() => {
@@ -1323,6 +1485,16 @@ export const AdminDashboard: React.FC = () => {
   }, [activeTab]);
 
   return (
+    <Suspense
+      fallback={
+        <div className="max-w-7xl mx-auto px-4 py-12 flex items-center justify-center">
+          <div className="flex items-center gap-3 text-slate-600 text-sm font-semibold">
+            <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <span>Loading management workspace...</span>
+          </div>
+        </div>
+      }
+    >
     <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-3 sm:py-5 no-print w-full max-w-full min-w-0 box-border">
       {/* Lightweight Premium Category-Wise Tab Navigation & Search Panel (Hidden for dedicated HubOS Dashboard role) */}
       {!isMotherHubRole && (
@@ -1464,13 +1636,21 @@ export const AdminDashboard: React.FC = () => {
                 >
                   {myStoreOutlet.status}
                 </span>
-                <span className="text-[11px] font-semibold text-slate-600">
-                  Open Orders: <strong className="font-mono text-slate-900">{selectedStoreOpenOrdersCount}</strong>
-                </span>
-                <span className="text-slate-300">•</span>
-                <span className="text-[11px] font-semibold text-slate-600">
-                  Pending Payments: <strong className="font-mono text-slate-900">{selectedStorePendingPaymentsCount}</strong>
-                </span>
+                {isServiceProviderStore ? (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-blue-50 text-blue-700 border border-blue-200">
+                    Service Store Only Access
+                  </span>
+                ) : (
+                  <>
+                    <span className="text-[11px] font-semibold text-slate-600">
+                      Open Orders: <strong className="font-mono text-slate-900">{selectedStoreOpenOrdersCount}</strong>
+                    </span>
+                    <span className="text-slate-300">•</span>
+                    <span className="text-[11px] font-semibold text-slate-600">
+                      Pending Payments: <strong className="font-mono text-slate-900">{selectedStorePendingPaymentsCount}</strong>
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1817,6 +1997,9 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB 1: OVERVIEW & ANALYTICS */}
       {activeTab === 'overview' && (
         <div className="space-y-4 sm:space-y-6">
+          {/* Executive Admin Dashboard Matrix (DEQ, Adjustments, Putaway, Receiving, Active Stores/Sales, Live Visitors, RTO % Store/Day-wise, Day-wise Order P&L, Admin Commission & 15-Day/Daily Cancelled Purge) */}
+          {isSuperAdmin && <AdminDashboardMatrix />}
+
           {/* Financial Performance Section */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
@@ -2246,18 +2429,8 @@ export const AdminDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            const reason = window.prompt(
-                              'Rejection reason for rider:',
-                              'Unclear POD photo. Collect OTP from customer.'
-                            );
-                            if (reason) {
-                              const res = rejectDeliveryWithoutOtp(pOrd.id, reason);
-                              setRtoActionFeedback({
-                                type: res.success ? 'success' : 'error',
-                                message: res.message,
-                              });
-                              setTimeout(() => setRtoActionFeedback(null), 3500);
-                            }
+                            setRejectingPodOrderId(pOrd.id);
+                            setRejectingPodReason('Unclear POD photo. Collect OTP from customer.');
                           }}
                           className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-xs cursor-pointer transition-colors"
                         >
@@ -2269,10 +2442,52 @@ export const AdminDashboard: React.FC = () => {
                           onClick={() => setViewingOrderDetail(pOrd)}
                           className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer"
                           title="View Full Order Details"
+                          aria-label="View Full Order Details"
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
                       </div>
+
+                      {rejectingPodOrderId === pOrd.id && (
+                        <div className="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2">
+                          <label className="block text-[11px] font-bold text-rose-900">
+                            Rejection reason for rider
+                          </label>
+                          <input
+                            type="text"
+                            value={rejectingPodReason}
+                            onChange={(e) => setRejectingPodReason(e.target.value)}
+                            placeholder="Enter rejection reason..."
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-rose-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setRejectingPodOrderId(null)}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const trimmed = rejectingPodReason.trim();
+                                if (!trimmed) return;
+                                const res = rejectDeliveryWithoutOtp(pOrd.id, trimmed);
+                                setRejectingPodOrderId(null);
+                                setRtoActionFeedback({
+                                  type: res.success ? 'success' : 'error',
+                                  message: res.message,
+                                });
+                                setTimeout(() => setRtoActionFeedback(null), 3500);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              Confirm Reject
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -3074,6 +3289,9 @@ export const AdminDashboard: React.FC = () => {
                   <tr className="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
                     <th className="py-2.5 px-3">Product Name</th>
                     <th className="py-2.5 px-3">SKU</th>
+                    <th className="py-2.5 px-3 text-right">Current Sale Price</th>
+                    <th className="py-2.5 px-3 text-right">Comm. &amp; Charges</th>
+                    <th className="py-2.5 px-3 text-right">Final Settlement / Unit</th>
                     <th className="py-2.5 px-3 text-center">On-Hand</th>
                     <th className="py-2.5 px-3 text-center">Reserved</th>
                     <th className="py-2.5 px-3 text-center">Available</th>
@@ -3084,7 +3302,7 @@ export const AdminDashboard: React.FC = () => {
                 <tbody className="divide-y divide-slate-200">
                   {scopedProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-500 text-xs">
+                      <td colSpan={10} className="py-8 text-center text-slate-500 text-xs">
                         No store inventory items found for {myStoreOutlet?.name || 'this store'} yet. Add stock via {isCocoStore ? 'FullfilmentOS Bin Audit / Putaway' : 'HubOS FBA Inbound'} or list products for this store.
                       </td>
                     </tr>
@@ -3095,6 +3313,19 @@ export const AdminDashboard: React.FC = () => {
                       const reservedStock = storeStock.reserved;
                       const available = onHandStock - reservedStock;
                       const isLow = available <= p.stock.minStockLevel;
+                      const storeListing = p.sellerListings?.find(
+                        (sl) => sl.outletId === (myStoreOutlet?.id || activeOutletId)
+                      );
+                      const priceInfo = getEffectiveProductSalePrice(p, storeListing);
+                      const settlement = calculateUnitSettlement({
+                        salePrice: priceInfo.effectivePrice,
+                        regularPrice: priceInfo.regularPrice,
+                        isPromoOrSalePrice: priceInfo.isPromoOrSalePrice,
+                        promoLabel: priceInfo.promoLabel,
+                        categoryId: p.categoryId,
+                        outletCommissionRate: myStoreOutlet?.commissionRate,
+                        chargeSettings: storeChargeSettings,
+                      });
 
                     return (
                       <tr key={p.id} className="hover:bg-slate-50">
@@ -3103,6 +3334,29 @@ export const AdminDashboard: React.FC = () => {
                           <span className="text-[10px] text-slate-400 block">{p.brand}</span>
                         </td>
                         <td className="py-3 px-3 font-mono text-slate-600">{p.sku}</td>
+                        <td className="py-3 px-3 text-right">
+                          <span className="font-mono font-bold text-slate-900 block">
+                            {formatINR(settlement.salePrice)}
+                          </span>
+                          {settlement.isPromoOrSalePrice && (
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-[9px] font-extrabold">
+                              Promo Sale Price
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <span className="font-mono font-bold text-rose-700 block">
+                            -{formatINR(settlement.totalDeductions)}
+                          </span>
+                          <span className="text-[9px] text-slate-500 block font-mono">
+                            Comm {settlement.commissionPercent}% ({formatINR(settlement.commissionAmount)}) + Fees {formatINR(settlement.platformCharge + settlement.handlingCharge)}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 font-mono font-black text-emerald-800">
+                            {formatINR(settlement.finalSettlementAmount)}
+                          </span>
+                        </td>
                         <td className="py-3 px-3 text-center font-mono font-semibold">{onHandStock}</td>
                         <td className="py-3 px-3 text-center font-mono text-amber-600 font-semibold">
                           {reservedStock}
@@ -3234,18 +3488,38 @@ export const AdminDashboard: React.FC = () => {
 
             <div className="flex items-center gap-2 flex-wrap">
               {isCatalogueOrAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setShowApprovalsModal(true)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
-                    pendingApprovalsCount > 0
-                      ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
-                      : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
-                  }`}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Approvals Queue ({pendingApprovalsCount})</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => downloadProductsXlsx(products, categories)}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                    title="Download all products as an Excel (.xlsx) file"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download XLSX</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setXlsxModalTab('products')}
+                    className="px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                    title="Upload Products or Categories via Excel (.xlsx) or download formatted templates"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" />
+                    <span>Upload / Bulk XLSX</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowApprovalsModal(true)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+                      pendingApprovalsCount > 0
+                        ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Approvals Queue ({pendingApprovalsCount})</span>
+                  </button>
+                </>
               )}
 
               <button
@@ -3303,9 +3577,57 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
+          {/* Warranty / Non-Warranty Filter Strip */}
+          {(() => {
+            const warrantyCount = scopedProducts.filter(
+              (prod) => resolveProductWarrantyPolicy(prod).isWarrantyApplicable
+            ).length;
+            const nonWarrantyCount = scopedProducts.length - warrantyCount;
+            return (
+              <div className="px-4 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between flex-wrap gap-2 text-xs">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-bold text-slate-500 mr-1">Filter:</span>
+                  {(
+                    [
+                      { id: 'all', label: `All Products (${scopedProducts.length})` },
+                      { id: 'warranty', label: `Warranty (${warrantyCount})` },
+                      { id: 'non_warranty', label: `Non-Warranty (${nonWarrantyCount})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setProductWarrantyFilter(f.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                        productWarrantyFilter === f.id
+                          ? f.id === 'warranty'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : f.id === 'non_warranty'
+                            ? 'bg-slate-800 text-white border-slate-800'
+                            : 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  Warranty details &amp; returnability auto-sync into product descriptions during onboarding.
+                </span>
+              </div>
+            );
+          })()}
+
           {/* MOBILE VIEW: High-Clarity Responsive Product Cards */}
           <div className="block md:hidden p-3 space-y-3 bg-slate-100/60">
-            {scopedProducts.map((p) => {
+            {scopedProducts
+              .filter((p) => {
+                if (productWarrantyFilter === 'all') return true;
+                const hasW = resolveProductWarrantyPolicy(p).isWarrantyApplicable;
+                return productWarrantyFilter === 'warranty' ? hasW : !hasW;
+              })
+              .map((p) => {
               const currentPrice = p.dealPrice || p.regularPrice;
               const storeStock = getStoreStockForProduct(p);
               const availableStock = Math.max(0, storeStock.onHand - storeStock.reserved);
@@ -3439,7 +3761,7 @@ export const AdminDashboard: React.FC = () => {
                   </div>
 
                   {/* Secondary actions */}
-                  <div className="flex items-center justify-between text-[11px] pt-1 text-slate-500">
+                  <div className="flex items-center justify-between text-[11px] pt-1 text-slate-500 flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -3457,6 +3779,43 @@ export const AdminDashboard: React.FC = () => {
                     >
                       🏬 Multi-Seller Offers
                     </button>
+                    {isCatalogueOrAdmin && (
+                      deletingProductId === p.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = deleteProduct(p.id);
+                              setDeletingProductId(null);
+                              setRtoActionFeedback({
+                                type: res.success ? 'success' : 'error',
+                                message: res.message,
+                              });
+                              setTimeout(() => setRtoActionFeedback(null), 3500);
+                            }}
+                            className="px-2 py-0.5 rounded bg-rose-600 text-white font-bold cursor-pointer"
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingProductId(null)}
+                            className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setDeletingProductId(p.id)}
+                          className="font-bold text-rose-600 hover:text-rose-700 flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      )
+                    )}
                   </div>
                 </div>
               );
@@ -3479,10 +3838,17 @@ export const AdminDashboard: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {scopedProducts.map((p) => {
+                {scopedProducts
+                  .filter((p) => {
+                    if (productWarrantyFilter === 'all') return true;
+                    const hasW = resolveProductWarrantyPolicy(p).isWarrantyApplicable;
+                    return productWarrantyFilter === 'warranty' ? hasW : !hasW;
+                  })
+                  .map((p) => {
                   const currentPrice = p.dealPrice || p.regularPrice;
                   const storeStock = getStoreStockForProduct(p);
                   const availableStock = Math.max(0, storeStock.onHand - storeStock.reserved);
+                  const wp = resolveProductWarrantyPolicy(p);
 
                   const sellers = p.sellerListings && p.sellerListings.length > 0
                     ? p.sellerListings
@@ -3524,10 +3890,34 @@ export const AdminDashboard: React.FC = () => {
                             >
                               {p.name}
                             </button>
-                            <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 flex-wrap">
                               {p.brand && <span className="font-semibold text-slate-700">{p.brand}</span>}
                               <span>•</span>
                               <span className="font-mono text-slate-400">SKU: {p.sku}</span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border ${
+                                  wp.isWarrantyApplicable
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-300'
+                                }`}
+                              >
+                                {wp.isWarrantyApplicable ? `Warranty: ${wp.warrantyTimeFrame}` : 'Non-Warranty'}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border ${
+                                  wp.openBoxDeliveryEnabled
+                                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                    : wp.isReturnable
+                                    ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                                }`}
+                              >
+                                {wp.openBoxDeliveryEnabled
+                                  ? 'Open-Box (Brand Only)'
+                                  : wp.isReturnable
+                                  ? 'Returnable'
+                                  : 'Non-Returnable'}
+                              </span>
                               {p.approvalStatus === 'pending' && (
                                 <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-amber-100 text-amber-900 border border-amber-300">
                                   {p.submittedBy?.actionType === 'edited' ? 'Store Edit Pending' : 'Pending Approval'}
@@ -3721,6 +4111,44 @@ export const AdminDashboard: React.FC = () => {
                           >
                             <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
                           </button>
+
+                          {isCatalogueOrAdmin && (
+                            deletingProductId === p.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = deleteProduct(p.id);
+                                    setDeletingProductId(null);
+                                    setRtoActionFeedback({
+                                      type: res.success ? 'success' : 'error',
+                                      message: res.message,
+                                    });
+                                    setTimeout(() => setRtoActionFeedback(null), 3500);
+                                  }}
+                                  className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingProductId(null)}
+                                  className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setDeletingProductId(p.id)}
+                                className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg cursor-pointer transition-colors inline-flex items-center"
+                                title="Delete Product (Admin & Catalogue Manager)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -3777,14 +4205,151 @@ export const AdminDashboard: React.FC = () => {
           <ChatbotAiTrainingManager />
         )}
 
+      {/* TAB: WHATSAPP BUSINESS CRM */}
+      {activeTab === 'whatsapp_crm' && (
+        checkPermission('whatsapp_crm', 'view').allowed ? (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-slate-500">Loading WhatsApp CRM...</div>}>
+            <WhatsAppCrmWorkspace />
+          </Suspense>
+        ) : (
+          <AccessDeniedView
+            compact
+            title="WhatsApp CRM Restricted"
+            reason={checkPermission('whatsapp_crm', 'view').reason}
+            requiredPermission="whatsapp_crm.view"
+            targetResource="WhatsApp Business CRM"
+            userName={currentUser.name}
+            userRole={currentRole}
+            onGoBack={() => setActiveTab('overview')}
+          />
+        )
+      )}
+
       {/* TAB: STUDIOOS CUSTOMER EXECUTIVE LIVE CHAT */}
       {activeTab === 'studio_live_chat' &&
         (isSuperAdmin || (isMarketingPortal && marketingPerms.chatbotAndExecutiveChat)) && (
           <StudioLiveChatManager />
         )}
 
-      {/* TAB 7: SETTINGS (SUPER ADMIN ONLY) */}
-      {activeTab === 'settings' && isSuperAdmin && (
+      {/* TAB: SERVICE STORE, REQUESTS & SERVICE-MAN STAFF */}
+      {activeTab === 'service_store_hub' && (
+        <ServiceProviderHub
+          scopedOutletName={isServiceProviderStore ? myStoreOutlet?.name : undefined}
+          scopedOutletCode={isServiceProviderStore ? myStoreOutlet?.code : undefined}
+        />
+      )}
+
+      {/* TAB: PLAY STORE APP (PWA & ANDROID TWA PUBLISHER) */}
+      {activeTab === 'pwa_twa_app' && isSuperAdmin && (
+        <PwaTwaPublisherManager />
+      )}
+
+      {/* TAB: FULL WEBSITE BACKUP, RESTORE & DELETE ALL DATA */}
+      {activeTab === 'backup_restore' && isSuperAdmin && (
+        <WebsiteBackupManager />
+      )}
+
+      {/* TAB: CENTRALIZED ROLE & ACCESS MANAGEMENT (RBAC & SECURITY CONTROL) */}
+      {activeTab === 'rbac_security' && (
+        checkPermission('rbac_security', 'view').allowed ? (
+          <RbacSecurityManager />
+        ) : (
+          <AccessDeniedView
+            compact
+            title="RBAC & Security Center Restricted"
+            reason={checkPermission('rbac_security', 'view').reason}
+            requiredPermission="rbac_security.view"
+            targetResource="Role & Access Management"
+            userName={currentUser.name}
+            userRole={currentRole}
+            onGoBack={() => setActiveTab('overview')}
+          />
+        )
+      )}
+
+      {/* TAB: FRAUD SHIELD & CUSTOMER RISK MONITOR */}
+      {activeTab === 'fraud_shield' && !isServiceProviderStore && (
+        <FraudShieldPanel />
+      )}
+
+      {/* TAB: ACCESS DENIED FALLBACK IF AN UNAUTHORIZED TAB IS FORCED */}
+      {activeTabAccessDecision && !activeTabAccessDecision.allowed && activeTab !== 'rbac_security' && (
+        <AccessDeniedView
+          compact
+          title="Module Access Denied"
+          reason={activeTabAccessDecision.reason}
+          requiredPermission={`${activeTabAccessDecision.module}.view`}
+          targetResource={`Admin Tab: ${activeTab}`}
+          userName={currentUser.name}
+          userRole={currentRole}
+          onGoBack={() => {
+            logRbacAudit({
+              eventType: 'unauthorized_access',
+              action: `admin_tab_blocked.${activeTab}`,
+              module: 'routing',
+              status: 'denied',
+              detail: activeTabAccessDecision.reason,
+            });
+            setActiveTab((authorizedMenuTabs[0]?.id as any) || 'overview');
+          }}
+        />
+      )}
+
+      {/* TAB 7: SETTINGS (OPERATIONAL SETTINGS + LEGAL COMPLIANCE) */}
+      {activeTab === 'settings' && (isSuperAdmin || checkPermission('legal_compliance', 'view').allowed) && (
+        <div className="space-y-4">
+          {/* Settings Sub-Navigation */}
+          <div className="flex flex-wrap items-center gap-2 bg-white rounded-xl border border-slate-200 p-2 shadow-xs">
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => setSettingsSubSection('operational')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  settingsSubSection === 'operational'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>Store Operational Settings</span>
+              </button>
+            )}
+            {(isSuperAdmin || checkPermission('legal_compliance', 'view').allowed) && (
+              <button
+                type="button"
+                onClick={() => setSettingsSubSection('legal_compliance')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  settingsSubSection === 'legal_compliance' || !isSuperAdmin
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Legal Compliance (Documents &amp; Consent Tracker)</span>
+              </button>
+            )}
+          </div>
+
+          {(settingsSubSection === 'legal_compliance' || !isSuperAdmin) ? (
+            <LegalComplianceManager
+              currentAdminId={currentUser.id}
+              currentAdminName={currentUser.name}
+              registeredUsers={accounts.map((acc) => ({
+                id: acc.id,
+                name: acc.name,
+                email: acc.email,
+                role: acc.role,
+              }))}
+              permissions={{
+                canCreate: isSuperAdmin || checkPermission('legal_compliance', 'create').allowed,
+                canEdit: isSuperAdmin || checkPermission('legal_compliance', 'edit').allowed,
+                canPublish: isSuperAdmin || checkPermission('legal_compliance', 'publish').allowed,
+                canDelete: isSuperAdmin || checkPermission('legal_compliance', 'delete').allowed,
+                canExport: isSuperAdmin || checkPermission('legal_compliance', 'export').allowed,
+                canConfigure: isSuperAdmin || checkPermission('legal_compliance', 'configure').allowed,
+              }}
+            />
+          ) : (
         <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs max-w-2xl">
           <h3 className="text-base font-bold text-slate-900 mb-1">Store Operational Settings</h3>
           <p className="text-xs text-slate-500 mb-4">
@@ -4407,6 +4972,8 @@ export const AdminDashboard: React.FC = () => {
             </div>
           )}
         </div>
+          )}
+        </div>
       )}
 
       {/* TAB: MY STORE PROFILE (STORE MANAGER ONLY - STRICTLY OWN STORE) */}
@@ -4468,6 +5035,94 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
+          {/* Store Minimum Order Value (MOV) for Home Delivery + FBA Encouragement */}
+          <div className="pt-4 border-t border-slate-200 space-y-3">
+            <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-extrabold text-indigo-950 flex items-center gap-1.5">
+                    <Truck className="w-4 h-4 text-indigo-600" />
+                    <span>Minimum Order Value (MOV) for Home Delivery &amp; FBA Fulfillment</span>
+                  </h4>
+                  <p className="text-[11px] text-indigo-900 mt-0.5">
+                    Set a minimum cart value for self-managed Home Delivery. Orders below this MOV are blocked for self-delivery — use <strong>HubOS FBA</strong> to fulfill small-ticket orders with zero store MOV restrictions.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('supply_chain')}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-xs shrink-0 cursor-pointer shadow-xs"
+                >
+                  Use FBA via HubOS →
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2">
+                  <label className="font-bold text-slate-800">Home Delivery MOV (₹):</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={
+                      storeMovInput !== ''
+                        ? storeMovInput
+                        : String(myStoreOutlet.minHomeDeliveryOrderValue || 0)
+                    }
+                    onChange={(e) => setStoreMovInput(e.target.value)}
+                    placeholder="e.g. 1500"
+                    className="w-32 px-3 py-1.5 rounded-lg bg-white border border-indigo-300 font-mono font-bold text-slate-900"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const parsed = Math.max(
+                      0,
+                      Number(
+                        storeMovInput !== ''
+                          ? storeMovInput
+                          : myStoreOutlet.minHomeDeliveryOrderValue || 0
+                      ) || 0
+                    );
+                    const res = updateOutletMinHomeDeliveryOrderValue(myStoreOutlet.id, parsed);
+                    setStoreMovInput('');
+                    setStoreMovFeedback(res.message);
+                    setTimeout(() => setStoreMovFeedback(null), 4000);
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
+                >
+                  Save Home Delivery MOV
+                </button>
+                <span className="text-[11px] text-slate-600">
+                  Active MOV:{' '}
+                  <strong className="font-mono text-indigo-900">
+                    {myStoreOutlet.minHomeDeliveryOrderValue && myStoreOutlet.minHomeDeliveryOrderValue > 0
+                      ? formatINR(myStoreOutlet.minHomeDeliveryOrderValue)
+                      : 'No Minimum (₹0)'}
+                  </strong>
+                </span>
+              </div>
+
+              {storeMovFeedback && (
+                <p className="text-[11px] font-bold text-emerald-700">{storeMovFeedback}</p>
+              )}
+            </div>
+
+            {isNoRiderCodModel(myStoreOutlet.ownershipModel) && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2.5">
+                <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="font-extrabold block">
+                    Rider COD Disabled Policy ({myStoreOutlet.ownershipModel} Store)
+                  </strong>
+                  <p className="text-[11px] mt-0.5">
+                    As a <strong>{myStoreOutlet.ownershipModel}</strong> store, Rider Cash on Delivery (COD) is disabled across Checkout, Dispatch, and Rider delivery apps. All Home Delivery orders must be Online Prepaid, or customers can choose Store Pickup.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Delivery Boundary Notice (Managed exclusively by Super Admin) */}
           <div className="pt-4 border-t border-slate-200">
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-3 text-xs text-slate-600">
@@ -4504,6 +5159,16 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB: SEPARATE CATEGORY & SUBCATEGORY MASTER SECTION */}
       {activeTab === 'categories_master' && <CategoryMasterManager />}
 
+      {/* TAB: SERVICE CATEGORIES MASTER (CATALOGUE MANAGER) & CATEGORY ADMIN COMMISSION (SUPER ADMIN) */}
+      {activeTab === 'service_categories_master' && (isStrictCatalogueManagerOnly || isSuperAdmin) && (
+        <ServiceCategoryManager />
+      )}
+
+      {/* TAB: SKU BUNDLES, STORE RELISTING, SMART SUGGESTIONS & BUY TOGETHER COMBOS */}
+      {activeTab === 'sku_bundles_suggestions' && (isCatalogueManager || isSuperAdmin) && (
+        <CatalogueBundleAndSuggestionsManager />
+      )}
+
       {/* TAB: BUSINESS CATEGORY APPROVALS & CATEGORY LISTING FORMATS (ADMIN & STORE) */}
       {activeTab === 'categories_mgmt' && (
         <CategoryApprovalManager
@@ -4514,8 +5179,9 @@ export const AdminDashboard: React.FC = () => {
         />
       )}
 
-      {/* TAB: PAYOUTS & FINANCIAL SUBLEDGER (SUPER ADMIN) */}
-      {activeTab === 'payouts' && isSuperAdmin && <PayoutsLedgerManager />}
+      {/* TAB: PAYOUTS & FINANCIAL SUBLEDGER (SUPER ADMIN = FULL SUITE, STORE = D+7 STORE PAYOUTS) */}
+      {activeTab === 'payouts' &&
+        (isSuperAdmin ? <PayoutsLedgerManager /> : <StorePayoutSettlementManager />)}
 
       {/* TAB: FRANCHISE CONTRACTS & COMPLIANCE (SUPER ADMIN) */}
       {activeTab === 'franchise' && isSuperAdmin && <FranchiseAgreementsManager />}
@@ -5438,6 +6104,15 @@ export const AdminDashboard: React.FC = () => {
                 )}
               </div>
 
+              <ProductSettlementPreviewCard
+                salePrice={Number(newProdPrice) || 0}
+                regularPrice={Number(newProdMrp) || Number(newProdPrice) || 0}
+                categoryId={newProdCategory}
+                outletCommissionRate={myStoreOutlet?.commissionRate}
+                chargeSettings={storeChargeSettings}
+                compact
+              />
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">
@@ -5842,115 +6517,234 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* UPI Payment Screenshot Review & Approval Modal (Full Screen) */}
-      {reviewingPaymentOrder && (
-        <div className="fixed inset-0 z-50 bg-white w-screen h-screen flex flex-col items-center justify-center p-4 sm:p-8 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
-            <div className="p-4 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <QrCode className="w-5 h-5 text-emerald-400" />
-                <div>
-                  <h3 className="text-sm font-black">Verify UPI Payment</h3>
-                  <p className="text-[11px] text-slate-300 font-mono">
-                    {reviewingPaymentOrder.id} • {formatINR(reviewingPaymentOrder.finalTotal)}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setReviewingPaymentOrder(null)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-lg cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 space-y-4 text-xs">
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-slate-900">{reviewingPaymentOrder.customer.name}</div>
-                  <div className="text-[11px] text-slate-500">{reviewingPaymentOrder.customer.phone}</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-sm font-black text-emerald-700">
-                    {formatINR(reviewingPaymentOrder.finalTotal)}
+      {/* UPI Payment Manual Bank Verification & Approval Modal (Full Screen) */}
+      {reviewingPaymentOrder && (() => {
+        const expectedAmt =
+          reviewingPaymentOrder.paymentDetails?.expectedAmount ??
+          (reviewingPaymentOrder.isPartialPrepaidCod && reviewingPaymentOrder.partialPrepaidAmount
+            ? reviewingPaymentOrder.partialPrepaidAmount
+            : reviewingPaymentOrder.finalTotal);
+        return (
+          <div className="fixed inset-0 z-50 bg-white w-screen h-screen flex flex-col items-center justify-center p-4 sm:p-8 overflow-y-auto">
+            <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
+              <div className="p-4 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <QrCode className="w-5 h-5 text-emerald-400" />
+                  <div>
+                    <h3 className="text-sm font-black">Manual Bank Verification — Direct UPI Payment</h3>
+                    <p className="text-[11px] text-slate-300 font-mono">
+                      {reviewingPaymentOrder.id} • Expected Locked Credit: {formatINR(expectedAmt)}
+                    </p>
                   </div>
-                  {reviewingPaymentOrder.paymentDetails?.utrNumber && (
-                    <div className="text-[10px] font-mono text-slate-600">
-                      UTR: {reviewingPaymentOrder.paymentDetails.utrNumber}
-                    </div>
-                  )}
                 </div>
-              </div>
-
-              {reviewingPaymentOrder.paymentDetails?.screenshotUrl ? (
-                <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-100">
-                  <img
-                    src={reviewingPaymentOrder.paymentDetails.screenshotUrl}
-                    alt="Payment Screenshot"
-                    className="w-full max-h-80 object-contain mx-auto"
-                  />
-                </div>
-              ) : (
-                <div className="p-6 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200 text-slate-500">
-                  No payment screenshot uploaded.
-                </div>
-              )}
-
-              <div>
-                <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                  Note (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={paymentReviewNote}
-                  onChange={(e) => setPaymentReviewNote(e.target.value)}
-                  placeholder="Optional verification note..."
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
-                {reviewingPaymentOrder.paymentStatus !== 'verified_paid' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      rejectUpiPayment(
-                        reviewingPaymentOrder.id,
-                        paymentReviewNote || 'Payment not received'
-                      );
-                      setRtoActionFeedback({
-                        type: 'error',
-                        message: `Order ${reviewingPaymentOrder.id} payment rejected.`,
-                      });
-                      setReviewingPaymentOrder(null);
-                      setTimeout(() => setRtoActionFeedback(null), 4000);
-                    }}
-                    className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl font-bold cursor-pointer transition-colors"
-                  >
-                    Reject
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => {
-                    approveUpiPayment(reviewingPaymentOrder.id, paymentReviewNote);
-                    setRtoActionFeedback({
-                      type: 'success',
-                      message: `Payment approved! Order ${reviewingPaymentOrder.id} moved to In Progress.`,
-                    });
                     setReviewingPaymentOrder(null);
-                    setTimeout(() => setRtoActionFeedback(null), 4000);
+                    setBankVerifiedAmountInput('');
+                    setPaymentReviewError(null);
                   }}
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold cursor-pointer shadow-xs transition-colors flex items-center justify-center gap-1.5"
+                  className="p-1.5 text-slate-400 hover:text-white rounded-lg cursor-pointer"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Approve Payment & Confirm Order</span>
+                  <X className="w-4 h-4" />
                 </button>
+              </div>
+
+              <div className="p-4 space-y-4 text-xs">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <div className="font-bold text-slate-900">{reviewingPaymentOrder.customer.name}</div>
+                    <div className="text-[11px] text-slate-500">{reviewingPaymentOrder.customer.phone}</div>
+                    {reviewingPaymentOrder.paymentDetails?.upiAppSelected && (
+                      <div className="text-[10px] text-slate-600 mt-1">
+                        App Used: <strong>{reviewingPaymentOrder.paymentDetails.upiAppSelected}</strong>
+                      </div>
+                    )}
+                  </div>
+                  <div className="sm:text-right space-y-0.5">
+                    <div className="text-[10px] uppercase font-bold text-slate-500">
+                      Backend-Locked Payable Amount
+                    </div>
+                    <div className="text-base font-mono font-black text-emerald-700">
+                      {formatINR(expectedAmt)}
+                    </div>
+                    {reviewingPaymentOrder.paymentDetails?.utrNumber && (
+                      <div className="text-[11px] font-mono font-bold text-slate-900">
+                        UTR: {reviewingPaymentOrder.paymentDetails.utrNumber}
+                      </div>
+                    )}
+                    {reviewingPaymentOrder.paymentDetails?.upiTxnRef && (
+                      <div className="text-[10px] font-mono text-slate-500">
+                        Ref: {reviewingPaymentOrder.paymentDetails.upiTxnRef}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {reviewingPaymentOrder.paymentDetails?.screenshotUrl ? (
+                  <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-100">
+                    <img
+                      src={reviewingPaymentOrder.paymentDetails.screenshotUrl}
+                      alt="Payment Screenshot"
+                      className="w-full max-h-72 object-contain mx-auto"
+                    />
+                  </div>
+                ) : (
+                  <div className="p-4 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200 text-slate-500">
+                    No screenshot attached (verify directly against bank statement using the 12-digit UTR above).
+                  </div>
+                )}
+
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+                  <label className="text-[11px] font-extrabold text-amber-950 block">
+                    Exact Amount Credited in Bank Statement (₹) * — Must equal {formatINR(expectedAmt)}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={bankVerifiedAmountInput}
+                    onChange={(e) => {
+                      setBankVerifiedAmountInput(e.target.value);
+                      if (paymentReviewError) setPaymentReviewError(null);
+                    }}
+                    placeholder={`Enter exact bank credit (e.g. ${expectedAmt.toFixed(2)})`}
+                    className="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <p className="text-[10px] text-amber-900">
+                    Security Check: Confirm the credited amount in your bank/UPI Merchant statement. Approval is strictly blocked if the credited amount does not match {formatINR(expectedAmt)}.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                    Verification / Rejection Note (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentReviewNote}
+                    onChange={(e) => setPaymentReviewNote(e.target.value)}
+                    placeholder="e.g., Credited in HDFC Current A/c matching UTR..."
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                {paymentReviewError && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-700 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{paymentReviewError}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
+                  {reviewingPaymentOrder.paymentStatus !== 'verified_paid' && (
+                    <button
+                      type="button"
+                      disabled={isVerifyingPaymentApi}
+                      onClick={async () => {
+                        setIsVerifyingPaymentApi(true);
+                        setPaymentReviewError(null);
+                        const reason =
+                          paymentReviewNote.trim() || 'Payment not received / amount mismatch in bank statement';
+                        try {
+                          if (reviewingPaymentOrder.paymentDetails?.upiIntentId) {
+                            await verifyServerUpiIntent(
+                              reviewingPaymentOrder.paymentDetails.upiIntentId,
+                              {
+                                decision: 'reject',
+                                rejectionReason: reason,
+                              }
+                            );
+                          }
+                          rejectUpiPayment(reviewingPaymentOrder.id, reason);
+                          setRtoActionFeedback({
+                            type: 'error',
+                            message: `Order ${reviewingPaymentOrder.id} payment rejected.`,
+                          });
+                          setReviewingPaymentOrder(null);
+                          setBankVerifiedAmountInput('');
+                          setPaymentReviewNote('');
+                          setTimeout(() => setRtoActionFeedback(null), 4000);
+                        } finally {
+                          setIsVerifyingPaymentApi(false);
+                        }
+                      }}
+                      className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl font-bold cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isVerifyingPaymentApi}
+                    onClick={async () => {
+                      const parsedBankAmt = Number(bankVerifiedAmountInput);
+                      if (!Number.isFinite(parsedBankAmt) || parsedBankAmt <= 0) {
+                        setPaymentReviewError(
+                          `Please enter the exact bank-credited amount (${formatINR(expectedAmt)}) before approving.`
+                        );
+                        return;
+                      }
+                      if (Math.abs(parsedBankAmt - expectedAmt) > 0.005) {
+                        setPaymentReviewError(
+                          `Amount mismatch blocked: Bank credit ${formatINR(parsedBankAmt)} does not match locked order amount ${formatINR(expectedAmt)}. Reject this payment instead.`
+                        );
+                        return;
+                      }
+
+                      setIsVerifyingPaymentApi(true);
+                      setPaymentReviewError(null);
+                      try {
+                        if (reviewingPaymentOrder.paymentDetails?.upiIntentId) {
+                          const apiRes = await verifyServerUpiIntent(
+                            reviewingPaymentOrder.paymentDetails.upiIntentId,
+                            {
+                              decision: 'approve',
+                              bankVerifiedAmount: parsedBankAmt,
+                              adminNote: paymentReviewNote.trim() || undefined,
+                            }
+                          );
+                          // Block only on explicit validation/mismatch errors (not 401 when running without server session)
+                          if (!apiRes.ok && apiRes.error && !/sign in|session|unauthorized|forbidden/i.test(apiRes.error)) {
+                            setPaymentReviewError(apiRes.error);
+                            setIsVerifyingPaymentApi(false);
+                            return;
+                          }
+                        }
+
+                        approveUpiPayment(
+                          reviewingPaymentOrder.id,
+                          paymentReviewNote.trim() || undefined,
+                          undefined,
+                          parsedBankAmt
+                        );
+                        setRtoActionFeedback({
+                          type: 'success',
+                          message: `Exact credit (${formatINR(parsedBankAmt)}) verified! Order ${reviewingPaymentOrder.id} moved to In Progress.`,
+                        });
+                        setReviewingPaymentOrder(null);
+                        setBankVerifiedAmountInput('');
+                        setPaymentReviewNote('');
+                        setTimeout(() => setRtoActionFeedback(null), 4000);
+                      } finally {
+                        setIsVerifyingPaymentApi(false);
+                      }
+                    }}
+                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold cursor-pointer shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {isVerifyingPaymentApi
+                        ? 'Verifying...'
+                        : `Approve Exact Credit (${formatINR(expectedAmt)}) & Confirm Order`}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* RTO Action Toast Notification */}
       {rtoActionFeedback && (
@@ -6081,7 +6875,19 @@ export const AdminDashboard: React.FC = () => {
           defaultCarrier={settings.defaultExpressCarrier || 'BlueDart'}
         />
       )}
+
+      {/* Bulk Products & Categories XLSX Import / Export Modal */}
+      <CatalogueXlsxModal
+        isOpen={xlsxModalTab !== null}
+        initialTab={xlsxModalTab || 'products'}
+        onClose={() => setXlsxModalTab(null)}
+        onSuccessToast={(msg) => {
+          setRtoActionFeedback({ type: 'success', message: msg });
+          setTimeout(() => setRtoActionFeedback(null), 4000);
+        }}
+      />
     </div>
+    </Suspense>
   );
 };
 

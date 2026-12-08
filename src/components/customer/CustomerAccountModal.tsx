@@ -41,8 +41,21 @@ import {
   ArrowDownLeft,
   History,
   Smartphone,
+  Lock,
+  Download,
+  Scale,
+  AlertTriangle,
 } from 'lucide-react';
 import { Product } from '../../types';
+import {
+  AccountDeletionRequestRecord,
+  PrivacyConsentPreferences,
+  loadAccountDeletionRequests,
+  loadPrivacyPreferences,
+  savePrivacyPreferences,
+  submitAccountDeletionRequest,
+} from '../../utils/legalCompliance';
+import { MyDevicesPanel } from './MyDevicesPanel';
 
 export const CustomerAccountModal: React.FC = () => {
   const {
@@ -71,9 +84,16 @@ export const CustomerAccountModal: React.FC = () => {
     referralProgramConfig,
     returnExchangeRequests,
     jeCashTransactions,
+    openPolicyModal,
   } = useStore();
 
-  const [activeTab, setActiveTab] = useState<'orders' | 'jecash' | 'referrals' | 'wishlist' | 'coupons' | 'profile'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'jecash' | 'referrals' | 'wishlist' | 'coupons' | 'profile' | 'security' | 'privacy'>('orders');
+  const [privacyPrefs, setPrivacyPrefs] = useState<PrivacyConsentPreferences>(() => loadPrivacyPreferences());
+  const [deletionRequests, setDeletionRequests] = useState<AccountDeletionRequestRecord[]>(() =>
+    loadAccountDeletionRequests()
+  );
+  const [deletionReason, setDeletionReason] = useState('');
+  const [confirmDeletionStep, setConfirmDeletionStep] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedCouponCode, setCopiedCouponCode] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -432,6 +452,18 @@ export const CustomerAccountModal: React.FC = () => {
               label: `Profile & Addresses (${currentUser.savedAddresses.length})`,
               icon: <MapPin className="w-4 h-4 shrink-0" />,
               activeClass: 'bg-slate-900 text-white border-slate-900 shadow-xs',
+            },
+            {
+              id: 'security',
+              label: 'Security · My Devices',
+              icon: <Smartphone className="w-4 h-4 shrink-0" />,
+              activeClass: 'bg-emerald-700 text-white border-emerald-700 shadow-xs',
+            },
+            {
+              id: 'privacy',
+              label: 'Privacy & Rights (DPDP)',
+              icon: <Lock className="w-4 h-4 shrink-0" />,
+              activeClass: 'bg-indigo-700 text-white border-indigo-700 shadow-xs',
             },
           ].map((tab) => {
             const isActive = activeTab === tab.id;
@@ -1836,6 +1868,257 @@ export const CustomerAccountModal: React.FC = () => {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* TAB 7: PRIVACY, DPDP ACT 2023 DATA RIGHTS & ACCOUNT ERASURE */}
+          {activeTab === 'privacy' && (
+            <div className="max-w-3xl mx-auto space-y-5">
+              <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 sm:p-5 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-sm sm:text-base font-extrabold text-indigo-950 flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-indigo-700" />
+                    Your Data Privacy &amp; Consumer Rights (DPDP Act, 2023)
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => openPolicyModal('privacy')}
+                    className="text-xs font-bold text-indigo-700 underline hover:text-indigo-900 cursor-pointer"
+                  >
+                    Read Full Privacy Policy
+                  </button>
+                </div>
+                <p className="text-xs text-indigo-900 leading-relaxed">
+                  Control how your personal data is used, download a machine-readable copy of your account records, file a statutory consumer grievance, or request permanent erasure of your personal profile.
+                </p>
+              </div>
+
+              {/* Granular Consent Controls */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-2xs">
+                <h4 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                  1. Granular Consent Management (Opt-In Only)
+                </h4>
+
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">Essential Order Fulfillment &amp; GST Invoicing</div>
+                    <p className="text-[11px] text-slate-500">
+                      Required for delivering orders, warranty tracking, and statutory tax invoices.
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase shrink-0">
+                    Always Active
+                  </span>
+                </div>
+
+                <label className="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">Optional WhatsApp / SMS Promotional Offers</div>
+                    <p className="text-[11px] text-slate-500">
+                      OFF by default. Toggle on only if you want festive deal alerts.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={privacyPrefs.marketingWhatsAppAndSms}
+                    onChange={(e) => {
+                      const saved = savePrivacyPreferences({
+                        marketingWhatsAppAndSms: e.target.checked,
+                        analyticsAndPersonalization: privacyPrefs.analyticsAndPersonalization,
+                      });
+                      setPrivacyPrefs(saved);
+                      showToast('Marketing consent preference updated.');
+                    }}
+                    className="w-4 h-4 rounded text-indigo-600 cursor-pointer shrink-0"
+                  />
+                </label>
+
+                <label className="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">Optional Personalization &amp; Usage Analytics</div>
+                    <p className="text-[11px] text-slate-500">
+                      OFF by default. Helps tailor product recommendations without selling data.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={privacyPrefs.analyticsAndPersonalization}
+                    onChange={(e) => {
+                      const saved = savePrivacyPreferences({
+                        marketingWhatsAppAndSms: privacyPrefs.marketingWhatsAppAndSms,
+                        analyticsAndPersonalization: e.target.checked,
+                      });
+                      setPrivacyPrefs(saved);
+                      showToast('Analytics preference updated.');
+                    }}
+                    className="w-4 h-4 rounded text-indigo-600 cursor-pointer shrink-0"
+                  />
+                </label>
+
+                <p className="text-[10px] text-slate-400">
+                  Last consent update: {new Date(privacyPrefs.updatedAt).toLocaleString('en-IN')} · Policy {privacyPrefs.policyVersionAccepted}
+                </p>
+              </div>
+
+              {/* Right to Access & Portability + Consumer Grievance */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-2xs">
+                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <Download className="w-4 h-4 text-blue-600" />
+                    2. Download My Personal Data
+                  </h4>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    Export a JSON copy of your profile, saved addresses, order history, and consent timestamps (Section 11, DPDP Act 2023).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const payload = {
+                        exportedAt: new Date().toISOString(),
+                        policyVersion: privacyPrefs.policyVersionAccepted,
+                        profile: {
+                          id: currentUser.id,
+                          name: currentUser.name,
+                          phone: currentUser.phone,
+                          email: currentUser.email,
+                          savedAddresses: currentUser.savedAddresses,
+                        },
+                        privacyPreferences: privacyPrefs,
+                        ordersCount: myOrders.length,
+                        orders: myOrders.map((o) => ({
+                          id: o.id,
+                          createdAt: o.createdAt,
+                          finalTotal: o.finalTotal,
+                          orderStatus: o.orderStatus,
+                          paymentMethod: o.paymentMethod,
+                        })),
+                      };
+                      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `my-personal-data-${currentUser.id || 'account'}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      showToast('Personal data archive downloaded (JSON).');
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download JSON Data Archive</span>
+                  </button>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-2xs">
+                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <Scale className="w-4 h-4 text-rose-600" />
+                    3. Statutory Grievance Officer
+                  </h4>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    Raise a formal complaint for defective items, refund delays, service warranty disputes, or privacy concerns (48h acknowledgment, 30d resolution SLA).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openPolicyModal('grievance')}
+                    className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <Scale className="w-3.5 h-3.5" />
+                    <span>Open Grievance Portal &amp; File Ticket</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Right to Erasure / Account Deletion (DPDP Act 2023 + Play Store Requirement) */}
+              <div className="bg-white rounded-2xl border border-rose-200 p-4 sm:p-5 space-y-3 shadow-2xs">
+                <h4 className="text-xs sm:text-sm font-extrabold text-rose-900 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-600" />
+                  4. Request Account &amp; Personal Data Deletion (Right to Erasure)
+                </h4>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  You may request deletion of your account profile, saved addresses, wishlist, and marketing preferences at any time. Personal profile data is erased within 7 days. <em>Note: Issued GST tax invoices are retained strictly for statutory tax compliance (72 months under Section 36 of the CGST Act, 2017).</em>
+                </p>
+
+                <input
+                  type="text"
+                  value={deletionReason}
+                  onChange={(e) => setDeletionReason(e.target.value)}
+                  placeholder="Optional reason for account deletion..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+
+                {confirmDeletionStep ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rec = submitAccountDeletionRequest({
+                          userId: currentUser.id,
+                          userName: currentUser.name,
+                          userPhone: currentUser.phone,
+                          userEmail: currentUser.email,
+                          reason: deletionReason,
+                        });
+                        setDeletionRequests(loadAccountDeletionRequests());
+                        setDeletionReason('');
+                        setConfirmDeletionStep(false);
+                        showToast(
+                          `Account erasure request ${rec.id} scheduled (completes by ${new Date(
+                            rec.scheduledCompletionAt
+                          ).toLocaleDateString('en-IN')}).`
+                        );
+                      }}
+                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      Confirm Account Erasure Request
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeletionStep(false)}
+                      className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeletionStep(true)}
+                    className="px-4 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-extrabold cursor-pointer"
+                  >
+                    Request Account &amp; Personal Data Deletion
+                  </button>
+                )}
+
+                {deletionRequests.length > 0 && (
+                  <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                      Submitted Erasure Requests
+                    </span>
+                    {deletionRequests.map((req) => (
+                      <div key={req.id} className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200 text-[11px] flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-mono font-bold text-rose-900">{req.id}</span>
+                        <span className="text-rose-800">
+                          Scheduled completion: {new Date(req.scheduledCompletionAt).toLocaleDateString('en-IN')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'security' && (
+            <MyDevicesPanel
+              userId={currentUser.id}
+              userName={currentUser.name}
+              userEmail={currentUser.email}
+              userRole={currentUser.role}
+              onForceLocalLogout={() => {
+                logoutUser();
+                setActiveModal(null);
+              }}
+              onToast={(text, type) => showToast(text, type || 'success')}
+            />
           )}
         </div>
       </div>

@@ -12,6 +12,7 @@ import {
 import { isPromotionalPageCurrentlyActive } from '../../utils/promotionalEngine';
 import { formatINR } from '../../utils/currency';
 import { StorePromotionAndJeAssuredHub } from './StorePromotionAndJeAssuredHub';
+import { AutoplaySilentVideo, readVideoFileAsMediaUrl } from '../common/AutoplaySilentVideo';
 import {
   Sparkles,
   Plus,
@@ -99,6 +100,8 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
 
   const isSuperAdmin =
     currentRole === 'super_admin' ||
+    currentRole === 'category_manager' ||
+    currentRole === 'catalogue_manager' ||
     currentRole === 'marketing_manager' ||
     currentRole === 'marketing_staff';
 
@@ -150,6 +153,8 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
 
   // Banner & Visuals
   const [bannerImageUrlForm, setBannerImageUrlForm] = useState(PRESET_BANNERS[0].url);
+  const [bannerVideoUrlForm, setBannerVideoUrlForm] = useState('');
+  const bannerVideoFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [bannerHeadlineForm, setBannerHeadlineForm] = useState('');
   const [bannerSubtextForm, setBannerSubtextForm] = useState('');
   const [bannerThemeForm, setBannerThemeForm] = useState(PRESET_BANNERS[0].theme);
@@ -208,6 +213,7 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
     setIsActiveForm(true);
 
     setBannerImageUrlForm(PRESET_BANNERS[0].url);
+    setBannerVideoUrlForm('');
     setBannerHeadlineForm('🔥 Special Promotion Deals');
     setBannerSubtextForm('Handpicked electronics with express same-day delivery & JE Assured warranty.');
     setBannerThemeForm(PRESET_BANNERS[0].theme);
@@ -244,6 +250,7 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
     setIsActiveForm(promo.isActive);
 
     setBannerImageUrlForm(promo.bannerImageUrl || PRESET_BANNERS[0].url);
+    setBannerVideoUrlForm(promo.bannerVideoUrl || '');
     setBannerHeadlineForm(promo.bannerHeadline);
     setBannerSubtextForm(promo.bannerSubtext);
     setBannerThemeForm(promo.bannerTheme || PRESET_BANNERS[0].theme);
@@ -289,6 +296,7 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
       monthStartDays: Number(monthStartDaysForm),
 
       bannerImageUrl: bannerImageUrlForm.trim(),
+      bannerVideoUrl: bannerVideoUrlForm.trim() || undefined,
       bannerHeadline: bannerHeadlineForm.trim(),
       bannerSubtext: bannerSubtextForm.trim(),
       bannerTheme: bannerThemeForm.trim(),
@@ -1040,6 +1048,71 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
                       className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold uppercase"
                     />
                   </div>
+                </div>
+
+                {/* Optional Autoplay Looping Video Banner */}
+                <div className="p-3 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="font-bold text-slate-800 text-[11px]">
+                      Banner Video URL or Upload (Optional — Autoplay Loop, Zero Controls)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        ref={bannerVideoFileInputRef}
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/*"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const res = await readVideoFileAsMediaUrl(file);
+                            setBannerVideoUrlForm(res.url);
+                            showFeedback('success', `Banner video "${res.fileName}" loaded!`);
+                          } catch (err) {
+                            showFeedback('error', err instanceof Error ? err.message : 'Failed to load video.');
+                          }
+                        }}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => bannerVideoFileInputRef.current?.click()}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+                      >
+                        Upload Video File
+                      </button>
+                      {bannerVideoUrlForm && (
+                        <button
+                          type="button"
+                          onClick={() => setBannerVideoUrlForm('')}
+                          className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={bannerVideoUrlForm}
+                    onChange={(e) => setBannerVideoUrlForm(e.target.value)}
+                    placeholder="https://example.com/promo-banner.mp4 or upload from device"
+                    className="w-full p-2 bg-white border border-indigo-200 rounded-lg font-mono text-[11px]"
+                  />
+                  {bannerVideoUrlForm.trim() && (
+                    <div className="relative h-28 rounded-xl overflow-hidden border border-indigo-300 bg-slate-950">
+                      <AutoplaySilentVideo
+                        src={bannerVideoUrlForm.trim()}
+                        poster={bannerImageUrlForm}
+                        alt={bannerHeadlineForm || 'Promo video banner'}
+                        className="w-full h-full object-cover opacity-80"
+                      />
+                      <div className="absolute bottom-1.5 left-2 px-2 py-0.5 rounded bg-slate-950/75 text-white text-[9px] font-bold uppercase">
+                        Autoplay Looping Video Banner Preview
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Preset Banner Selector */}

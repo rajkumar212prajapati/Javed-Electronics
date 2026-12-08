@@ -7,6 +7,8 @@ import {
 } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
+import { isNoRiderCodModel } from '../../utils/settlementCalculator';
+import { getSafeExternalUrl } from '../../utils/safeUrl';
 import {
   X,
   Truck,
@@ -51,13 +53,18 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
     deliveryPartners,
     ridersList,
     syncShiprocketOrderStatus,
+    outlets,
   } = useStore();
 
   const isCod = order.paymentMethod === 'cod';
+  const orderOutlet = outlets.find((o) => o.id === order.outletId);
+  const isRiderCodDisallowed = isCod && isNoRiderCodModel(orderOutlet?.ownershipModel);
 
   // 1. Choose Option: 'rider' (Option 1) vs 'express_partner' (Option 2 - Shiprocket)
   const [fulfillmentType, setFulfillmentType] = useState<DispatchFulfillmentType>(
-    order.dispatchDetails?.fulfillmentType || 'express_partner'
+    isRiderCodDisallowed
+      ? 'express_partner'
+      : order.dispatchDetails?.fulfillmentType || 'express_partner'
   );
 
   // 2. Express Partner state (Shiprocket / Delhivery etc.)
@@ -239,6 +246,12 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
       }
     } else {
       // In-House Rider
+      if (isRiderCodDisallowed) {
+        setErrorMsg(
+          `Rider COD dispatch is prohibited for ${orderOutlet?.ownershipModel} store (${orderOutlet?.name}). Only prepaid orders can be dispatched with a store rider.`
+        );
+        return;
+      }
       if (!customRiderName.trim()) {
         setErrorMsg('Please select or provide a rider name.');
         return;
@@ -364,11 +377,15 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Local Rider */}
               <div
-                onClick={() => setFulfillmentType('rider')}
-                className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all ${
-                  fulfillmentType === 'rider'
-                    ? 'border-indigo-600 bg-indigo-50/50 shadow-xs'
-                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                onClick={() => {
+                  if (!isRiderCodDisallowed) setFulfillmentType('rider');
+                }}
+                className={`p-3.5 rounded-xl border-2 transition-all ${
+                  isRiderCodDisallowed
+                    ? 'opacity-55 cursor-not-allowed border-rose-200 bg-rose-50/40'
+                    : fulfillmentType === 'rider'
+                    ? 'cursor-pointer border-indigo-600 bg-indigo-50/50 shadow-xs'
+                    : 'cursor-pointer border-slate-200 hover:border-slate-300 bg-white'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1.5">
@@ -381,14 +398,23 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
                   <input
                     type="radio"
                     name="fulfillment_type"
+                    disabled={isRiderCodDisallowed}
                     checked={fulfillmentType === 'rider'}
-                    onChange={() => setFulfillmentType('rider')}
+                    onChange={() => {
+                      if (!isRiderCodDisallowed) setFulfillmentType('rider');
+                    }}
                     className="text-indigo-600"
                   />
                 </div>
-                <p className="text-[11px] text-slate-500 pl-8">
-                  Assign to store delivery team for fast same-day hyperlocal doorstep dispatch.
-                </p>
+                {isRiderCodDisallowed ? (
+                  <p className="text-[11px] text-rose-700 font-semibold pl-8">
+                    Disabled: {orderOutlet?.ownershipModel} stores cannot take Rider COD.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-500 pl-8">
+                    Assign to store delivery team for fast same-day hyperlocal doorstep dispatch.
+                  </p>
+                )}
               </div>
 
               {/* Express Shiprocket */}
@@ -665,9 +691,9 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
                     placeholder="https://shiprocket.co/tracking/..."
                     className="flex-1 p-2 bg-white border border-slate-300 rounded-lg font-mono text-slate-900 text-xs focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                   />
-                  {trackingUrl && (
+                  {getSafeExternalUrl(trackingUrl) && (
                     <a
-                      href={trackingUrl}
+                      href={getSafeExternalUrl(trackingUrl)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg font-bold flex items-center gap-1 cursor-pointer shrink-0"

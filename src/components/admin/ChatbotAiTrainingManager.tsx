@@ -87,6 +87,9 @@ export const ChatbotAiTrainingManager: React.FC = () => {
   const [newPillLabel, setNewPillLabel] = useState('');
   const [newPillQuery, setNewPillQuery] = useState('');
   const [personaSaveMsg, setPersonaSaveMsg] = useState(false);
+  const [formValidationError, setFormValidationError] = useState<string | null>(null);
+  const [confirmResetKb, setConfirmResetKb] = useState(false);
+  const [pendingDeleteQaId, setPendingDeleteQaId] = useState<string | null>(null);
 
   // Simulator state
   const [simMessages, setSimMessages] = useState<
@@ -236,6 +239,7 @@ export const ChatbotAiTrainingManager: React.FC = () => {
       setActionTarget('');
       setActionIcon('package');
     }
+    setFormValidationError(null);
     setIsModalOpen(true);
   };
 
@@ -243,9 +247,10 @@ export const ChatbotAiTrainingManager: React.FC = () => {
   const handleSaveKnowledgeItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formQuestion.trim() || !formAnswer.trim()) {
-      alert('Question and Answer are required.');
+      setFormValidationError('Question and Answer are both required before saving.');
       return;
     }
+    setFormValidationError(null);
 
     const keywordsArray = formKeywords
       .split(',')
@@ -327,13 +332,8 @@ export const ChatbotAiTrainingManager: React.FC = () => {
 
   // Reset to default training data
   const handleResetToDefaults = () => {
-    if (
-      window.confirm(
-        'Are you sure you want to restore the recommended retail training Q&As? Any custom additions will be replaced with verified defaults.'
-      )
-    ) {
-      resetKnowledgeBaseToDefaults();
-    }
+    resetKnowledgeBaseToDefaults();
+    setConfirmResetKb(false);
   };
 
   // Simulator Query Evaluation Engine
@@ -546,15 +546,35 @@ export const ChatbotAiTrainingManager: React.FC = () => {
             <Plus className="w-4 h-4" />
             <span>Add Training Q&amp;A</span>
           </button>
-          <button
-            type="button"
-            onClick={handleResetToDefaults}
-            className="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Restore default comprehensive retail electronics training pairs"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-            <span>Reset Defaults</span>
-          </button>
+          {confirmResetKb ? (
+            <div className="inline-flex items-center gap-1.5 bg-slate-800 border border-amber-400/50 rounded-xl px-3 py-2 text-xs">
+              <span className="text-amber-200 font-semibold">Restore defaults?</span>
+              <button
+                type="button"
+                onClick={handleResetToDefaults}
+                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResetKb(false)}
+                className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg text-[11px] font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmResetKb(true)}
+              className="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Restore default comprehensive retail electronics training pairs"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+              <span>Reset Defaults</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -855,18 +875,36 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                             <Edit3 className="w-4 h-4" />
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`Delete question: "${item.question}"?`)) {
-                                deleteKnowledgeItem(item.id);
-                              }
-                            }}
-                            className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors cursor-pointer"
-                            title="Delete Item"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {pendingDeleteQaId === item.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  deleteKnowledgeItem(item.id);
+                                  setPendingDeleteQaId(null);
+                                }}
+                                className="px-2 py-1 text-[10px] font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-md cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteQaId(null)}
+                                className="px-2 py-1 text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteQaId(item.id)}
+                              className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                              title="Delete Item"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1337,6 +1375,11 @@ export const ChatbotAiTrainingManager: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveKnowledgeItem} className="space-y-4 text-xs">
+              {formValidationError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+                  {formValidationError}
+                </div>
+              )}
               {/* Question */}
               <div>
                 <label className="font-bold text-slate-800 block mb-1">

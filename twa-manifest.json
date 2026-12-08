@@ -1,0 +1,60 @@
+{
+  "packageId": "com.javedelectronics.app",
+  "host": "ais-pre-fvxzwih4ql3tyxdlewbj5x-341655797401.asia-east1.run.app",
+  "name": "Javed Electronics",
+  "launcherName": "JavedElect",
+  "display": "standalone",
+  "themeColor": "#1E3A8A",
+  "themeColorDark": "#0F172A",
+  "navigationColor": "#0F172A",
+  "navigationColorDark": "#0F172A",
+  "navigationDividerColor": "#1E293B",
+  "navigationDividerColorDark": "#1E293B",
+  "backgroundColor": "#0F172A",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://ais-pre-fvxzwih4ql3tyxdlewbj5x-341655797401.asia-east1.run.app/pwa-512x512.png",
+  "maskableIconUrl": "https://ais-pre-fvxzwih4ql3tyxdlewbj5x-341655797401.asia-east1.run.app/pwa-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "javedelectronics"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Shop Electronics",
+      "shortName": "Shop",
+      "url": "https://ais-pre-fvxzwih4ql3tyxdlewbj5x-341655797401.asia-east1.run.app/",
+      "chosenIconUrl": "https://ais-pre-fvxzwih4ql3tyxdlewbj5x-341655797401.asia-east1.run.app/pwa-192x192.png"
+    },
+    {
+      "name": "Track My Order",
+      "shortName": "Track Order",
+      "url": "https://ais-pre-fvxzwih4ql3tyxdlewbj5x-341655797401.asia-east1.run.app/?action=track",
+      "chosenIconUrl": "https://ais-pre-fvxzwih4ql3tyxdlewbj5x-341655797401.asia-east1.run.app/pwa-192x192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://ais-pre-fvxzwih4ql3tyxdlewbj5x-341655797401.asia-east1.run.app/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "locationDelegation": {
+      "enabled": true
+    },
+    "playBilling": {
+      "enabled": false
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://ais-pre-fvxzwih4ql3tyxdlewbj5x-341655797401.asia-east1.run.app/",
+  "minSdkVersion": 21,
+  "orientation": "default",
+  "fingerprints": []
+}

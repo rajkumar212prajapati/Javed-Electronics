@@ -8,6 +8,7 @@ import {
   ProductCategory,
 } from '../../types';
 import { formatINR } from '../../utils/currency';
+import { getSafeExternalUrl, getSafeImageSrc } from '../../utils/safeUrl';
 import {
   RotateCcw,
   RefreshCw,
@@ -1475,9 +1476,9 @@ export const ReturnRefundManager: React.FC = () => {
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                     Evidence &amp; Proof
                   </span>
-                  {viewingRequest.unboxingVideoUrl && (
+                  {getSafeExternalUrl(viewingRequest.unboxingVideoUrl) && (
                     <a
-                      href={viewingRequest.unboxingVideoUrl}
+                      href={getSafeExternalUrl(viewingRequest.unboxingVideoUrl)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-bold text-xs hover:bg-blue-100"
@@ -1488,17 +1489,29 @@ export const ReturnRefundManager: React.FC = () => {
 
                   {viewingRequest.evidenceImages && viewingRequest.evidenceImages.length > 0 && (
                     <div className="flex items-center gap-2 overflow-x-auto pt-1">
-                      {viewingRequest.evidenceImages.map((img: string, i: number) => (
-                        <a
-                          key={i}
-                          href={img}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-14 h-14 rounded-lg overflow-hidden border border-slate-200 shrink-0 block hover:opacity-80"
-                        >
-                          <img src={img} alt="Proof" className="w-full h-full object-cover" />
-                        </a>
-                      ))}
+                      {viewingRequest.evidenceImages.map((img: string, i: number) => {
+                        const safeImgSrc = getSafeImageSrc(img);
+                        const safeImgHref = getSafeExternalUrl(img);
+                        if (!safeImgSrc) return null;
+                        return safeImgHref ? (
+                          <a
+                            key={i}
+                            href={safeImgHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-14 h-14 rounded-lg overflow-hidden border border-slate-200 shrink-0 block hover:opacity-80"
+                          >
+                            <img src={safeImgSrc} alt="Proof" className="w-full h-full object-cover" />
+                          </a>
+                        ) : (
+                          <div
+                            key={i}
+                            className="w-14 h-14 rounded-lg overflow-hidden border border-slate-200 shrink-0"
+                          >
+                            <img src={safeImgSrc} alt="Proof" className="w-full h-full object-cover" />
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

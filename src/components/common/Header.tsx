@@ -18,9 +18,12 @@ import {
   Zap,
   Boxes,
   Store,
+  ShoppingBag,
+  Wrench,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PredictiveSearchDropdown, saveRecentSearch } from './PredictiveSearchDropdown';
+import { NotificationCenter } from './NotificationCenter';
 
 export const Header: React.FC = () => {
   const {
@@ -49,6 +52,8 @@ export const Header: React.FC = () => {
     setIsPartnerPortalOpen,
     setAuthInitialMode,
     logoutUser,
+    activeStoreMode,
+    setActiveStoreMode,
   } = useStore();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -221,15 +226,19 @@ export const Header: React.FC = () => {
                 {currentUser.name.split(' ')[0]}
               </span>
               <button
-                onClick={() => setActiveModal('auth')}
-                title="Switch Account"
+                type="button"
+                onClick={() => setActiveModal('operational_login')}
+                title="Switch Operational Account"
+                aria-label="Switch Operational Account"
                 className="p-1 text-slate-500 hover:text-blue-700 rounded cursor-pointer"
               >
                 <KeyRound className="w-3.5 h-3.5" />
               </button>
               <button
+                type="button"
                 onClick={() => logoutUser()}
                 title="Sign Out"
+                aria-label="Sign Out"
                 className="p-1 text-slate-500 hover:text-rose-600 rounded cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -245,7 +254,7 @@ export const Header: React.FC = () => {
   // 2. CUSTOMER STOREFRONT HEADER (Lightweight Premium Background + Category-Wise Tabs)
   // ============================================================================
   return (
-    <header className="relative z-30 bg-linear-to-b from-slate-50/95 via-white to-indigo-50/35 border-b border-slate-200/80 text-slate-900 shadow-2xs no-print w-full max-w-full overflow-hidden box-border">
+    <header className="relative z-30 bg-linear-to-b from-slate-50/95 via-white to-indigo-50/35 border-b border-slate-200/80 text-slate-900 shadow-2xs no-print w-full max-w-full overflow-visible box-border">
       <div className="relative max-w-7xl mx-auto px-3 sm:px-4 pt-2.5 sm:pt-3.5 pb-2.5 space-y-2.5 w-full box-border">
         {/* ROW 1: Compact Brand Identity + Location Bar + Right Utilities */}
         <div className="flex items-center justify-between gap-2">
@@ -253,6 +262,7 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setActiveStoreMode('sale');
                 setActiveBudgetFilter(null);
                 setSelectedCategory('all');
                 setSelectedBrand('all');
@@ -270,15 +280,59 @@ export const Header: React.FC = () => {
                   {brandingSettings.brandName}
                 </span>
                 <span className="text-[10px] text-slate-500 font-medium block truncate">
-                  Authorized Multi-Branch Electronics Store
+                  {activeStoreMode === 'service'
+                    ? 'Authorized Doorstep Service Store'
+                    : 'Authorized Multi-Branch Electronics Store'}
                 </span>
               </div>
             </button>
 
+            {/* Store Switcher beside Store Logo: Sale Store <-> Service Store */}
+            <div
+              role="tablist"
+              aria-label="Switch between Sale Store and Service Store"
+              className="hidden sm:inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/90 shadow-2xs shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeStoreMode === 'sale'}
+                onClick={() => {
+                  setActiveStoreMode('sale');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  activeStoreMode === 'sale'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                <span>Sale Store</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeStoreMode === 'service'}
+                onClick={() => {
+                  setActiveStoreMode('service');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  activeStoreMode === 'service'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-blue-700'
+                }`}
+              >
+                <Wrench className="w-3.5 h-3.5 shrink-0" />
+                <span>Service Store</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setActiveModal('pincode_check')}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200/90 text-xs text-slate-700 hover:border-blue-300 shadow-2xs transition-colors cursor-pointer"
+              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200/90 text-xs text-slate-700 hover:border-blue-300 shadow-2xs transition-colors cursor-pointer"
             >
               <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
               <span className="font-bold text-slate-900">{defaultPincode}</span>
@@ -293,9 +347,13 @@ export const Header: React.FC = () => {
           <div className="hidden md:flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="header" />
 
+            <NotificationCenter />
+
             <button
+              type="button"
               onClick={() => setActiveModal('customer_account')}
               title="Wishlist"
+              aria-label={`Wishlist (${wishlist.length} items)`}
               className="relative p-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 shadow-2xs transition-colors cursor-pointer"
             >
               <Heart className="w-4 h-4" />
@@ -309,6 +367,7 @@ export const Header: React.FC = () => {
             {isAuthenticated ? (
               <div className="flex items-center gap-1 bg-white text-slate-900 px-2.5 py-1.5 rounded-xl border border-slate-200/90 text-xs font-bold shadow-2xs">
                 <button
+                  type="button"
                   onClick={() => setActiveModal('customer_account')}
                   className="flex items-center gap-1.5 cursor-pointer"
                 >
@@ -316,15 +375,19 @@ export const Header: React.FC = () => {
                   <span>{currentUser.name.split(' ')[0]}</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setActiveModal('auth')}
                   title="Switch Account"
+                  aria-label="Switch Account"
                   className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => logoutUser()}
                   title="Logout"
+                  aria-label="Logout"
                   className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -361,6 +424,7 @@ export const Header: React.FC = () => {
 
           {/* Mobile Compact Location & Menu Controls */}
           <div className="flex items-center gap-1.5 shrink-0 md:hidden">
+            <NotificationCenter compact />
             <button
               type="button"
               onClick={() => setActiveModal('pincode_check')}
@@ -392,7 +456,8 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              aria-label="Menu"
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
               className="p-1.5 rounded-lg bg-white border border-slate-200/90 text-slate-700 hover:text-slate-900 cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
@@ -400,7 +465,50 @@ export const Header: React.FC = () => {
           </div>
         </div>
 
-        {/* ROW 2: Crisp Search Bar with Predictive Dropdown + Store QR Button */}
+        {/* Mobile Compact Sale Store <-> Service Store Switcher */}
+        <div
+          role="tablist"
+          aria-label="Switch Store Mode"
+          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200 sm:hidden"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeStoreMode === 'sale'}
+            onClick={() => {
+              setActiveStoreMode('sale');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`py-1.5 px-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              activeStoreMode === 'sale'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600'
+            }`}
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>Sale Store</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeStoreMode === 'service'}
+            onClick={() => {
+              setActiveStoreMode('service');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`py-1.5 px-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              activeStoreMode === 'service'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600'
+            }`}
+          >
+            <Wrench className="w-3.5 h-3.5" />
+            <span>Service Store</span>
+          </button>
+        </div>
+
+        {/* ROW 2: Crisp Search Bar with Predictive Dropdown + Store QR Button (Sale Store Only) */}
+        {activeStoreMode === 'sale' && (
         <div className="flex items-center gap-2">
           <div ref={searchContainerRef} className="relative flex-1 min-w-0">
             <form onSubmit={handleSearchSubmit} className="relative w-full">
@@ -424,6 +532,7 @@ export const Header: React.FC = () => {
               {searchQuery && (
                 <button
                   type="button"
+                  aria-label="Clear search"
                   onClick={() => {
                     setSearchQuery('');
                     setIsSearchFocused(true);
@@ -450,12 +559,14 @@ export const Header: React.FC = () => {
             type="button"
             onClick={handleStoreQr}
             title="Scan or Share Store QR"
+            aria-label="Scan or Share Store QR"
             className="h-10 sm:h-11 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-2xs transition-colors text-xs font-semibold"
           >
             <QrCode className="w-4 h-4 text-blue-600" />
             <span className="hidden sm:inline">Store QR</span>
           </button>
         </div>
+        )}
       </div>
 
       {/* Mobile Utility Drawer (When Menu Icon Tapped) */}

@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
 import { generateWhatsAppOrderMessage, getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
+import { submitServerUpiUtr } from '../../services/paymentService';
+import { isValidUtrFormat, normalizeUtr } from '../../utils/fraudGuards';
 import {
   CheckCircle2,
   Clock,
@@ -11,6 +13,10 @@ import {
   MessageCircle,
   X,
   ArrowLeft,
+  AlertTriangle,
+  Lock,
+  ShieldCheck,
+  Copy,
 } from 'lucide-react';
 import { cleanCustomerName } from '../../utils/cleaners';
 
@@ -19,17 +25,88 @@ export const OrderConfirmationModal: React.FC = () => {
     activeModal,
     setActiveModal,
     selectedOrderForModal,
+    orders,
     settings,
+    submitOrderUpiUtr,
   } = useStore();
+
+  const [utrInput, setUtrInput] = useState('');
+  const [submittingUtr, setSubmittingUtr] = useState(false);
+  const [utrError, setUtrError] = useState<string | null>(null);
+  const [utrSuccess, setUtrSuccess] = useState<string | null>(null);
+  const [copiedVpa, setCopiedVpa] = useState(false);
 
   if (activeModal !== 'order_confirmation' || !selectedOrderForModal) {
     return null;
   }
 
-  const order = selectedOrderForModal;
+  const order = orders.find((o) => o.id === selectedOrderForModal.id) || selectedOrderForModal;
+  const isDirectUpiOrder =
+    order.paymentMethod === 'upi_qr' || order.partialPrepaidMethod === 'upi_qr';
+  const isPaymentRejected = order.paymentStatus === 'failed';
   const isVerifying =
     order.paymentStatus === 'verifying' || order.orderStatus === 'payment_verifying';
+  const isPaymentPending =
+    !isVerifying &&
+    !isPaymentRejected &&
+    (order.orderStatus === 'payment_pending' ||
+      (isDirectUpiOrder && order.paymentStatus === 'pending'));
   const isInProgress = order.orderStatus === 'in_progress';
+
+  const expectedUpiAmount =
+    order.paymentDetails?.expectedAmount ??
+    (order.isPartialPrepaidCod && order.partialPrepaidAmount
+      ? order.partialPrepaidAmount
+      : order.finalTotal);
+
+  const handleInlineUtrSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isValidUtrFormat(utrInput)) {
+      setUtrError(
+        'Enter a valid 10–24 character UPI UTR / Bank Reference number (at least 6 digits, no dummy digits).'
+      );
+      return;
+    }
+
+    const cleaned = normalizeUtr(utrInput);
+    setSubmittingUtr(true);
+    setUtrError(null);
+    setUtrSuccess(null);
+
+    try {
+      if (order.paymentDetails?.upiIntentId && order.paymentDetails?.upiIntentToken) {
+        const apiRes = await submitServerUpiUtr({
+          intentId: order.paymentDetails.upiIntentId,
+          intentToken: order.paymentDetails.upiIntentToken,
+          utrNumber: cleaned,
+          upiAppSelected: order.paymentDetails.upiAppSelected || 'Direct UPI',
+          customerOutcome: 'completed',
+        });
+        if (!apiRes.ok) {
+          setUtrError(apiRes.error || 'Could not submit UTR. Please verify and try again.');
+          setSubmittingUtr(false);
+          return;
+        }
+      }
+
+      const localRes = submitOrderUpiUtr(order.id, {
+        utrNumber: cleaned,
+        upiAppSelected: order.paymentDetails?.upiAppSelected || 'Direct UPI',
+      });
+      if (!localRes.success) {
+        setUtrError(localRes.message || 'Could not save UTR on this order.');
+        setSubmittingUtr(false);
+        return;
+      }
+
+      setUtrInput('');
+      setUtrSuccess(
+        `UTR ${cleaned} submitted! Order is now Pending Manual Verification by our Finance team.`
+      );
+    } finally {
+      setSubmittingUtr(false);
+    }
+  };
 
   const whatsappMessage = generateWhatsAppOrderMessage(order);
   const whatsappUrl = getWhatsAppClickToChatUrl(settings.whatsappNumber, whatsappMessage);
@@ -48,7 +125,11 @@ export const OrderConfirmationModal: React.FC = () => {
               <ArrowLeft className="w-4 h-4" />
               <span>Done</span>
             </button>
-            <h1 className="text-base sm:text-lg font-bold text-slate-900">Order Confirmation</h1>
+            <h1 className="text-base sm:text-lg font-bold text-slate-900">
+              {isPaymentPending || isVerifying || isPaymentRejected
+                ? 'Order Saved — Payment Verification'
+                : 'Order Confirmation'}
+            </h1>
           </div>
 
           <button
@@ -67,14 +148,18 @@ export const OrderConfirmationModal: React.FC = () => {
           <div className="bg-white rounded-xl border border-slate-200 p-5 text-center space-y-4">
             <div
               className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto ${
-                isVerifying
+                isPaymentRejected
+                  ? 'bg-rose-100 text-rose-600'
+                  : isVerifying || isPaymentPending
                   ? 'bg-amber-100 text-amber-600'
                   : isInProgress
                   ? 'bg-blue-100 text-blue-600'
                   : 'bg-emerald-100 text-emerald-600'
               }`}
             >
-              {isVerifying ? (
+              {isPaymentRejected ? (
+                <AlertTriangle className="w-7 h-7 text-rose-600" />
+              ) : isVerifying || isPaymentPending ? (
                 <Clock className="w-7 h-7 text-amber-600" />
               ) : (
                 <CheckCircle2 className="w-7 h-7" />
@@ -83,18 +168,92 @@ export const OrderConfirmationModal: React.FC = () => {
 
             <div>
               <h2 className="text-lg font-bold text-slate-900">
-                {isVerifying
-                  ? 'Verifying Payment'
+                {isPaymentRejected
+                  ? 'Payment Rejected — Action Required'
+                  : isPaymentPending
+                  ? 'Payment Pending — Submit UPI UTR'
+                  : isVerifying
+                  ? 'Pending Manual Bank Verification'
                   : isInProgress
                   ? 'Order In Progress'
                   : 'Order Confirmed'}
               </h2>
               <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                {isVerifying
-                  ? 'Payment screenshot received. Your order will move to In Progress once approved.'
+                {isPaymentRejected
+                  ? order.paymentDetails?.rejectionReason ||
+                    'Your submitted UPI payment could not be verified. Please check the exact amount and resubmit a valid 12-digit UTR below.'
+                  : isPaymentPending
+                  ? `Pay the exact locked amount of ${formatINR(expectedUpiAmount)} via UPI and submit your 12-digit UTR below so our Finance team can verify your order.`
+                  : isVerifying
+                  ? 'Your UPI UTR has been received. Your order remains Pending until Finance confirms exact credit in our bank statement.'
                   : 'Thank you for your order with Javed Electronics.'}
               </p>
             </div>
+
+            {/* Inline Direct UPI UTR Submission / Resubmission Box */}
+            {isDirectUpiOrder && (isPaymentPending || isPaymentRejected) && (
+              <form
+                onSubmit={handleInlineUtrSubmit}
+                className="p-4 bg-amber-50/80 border border-amber-200 rounded-xl text-left space-y-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-amber-200/80">
+                  <div className="flex items-center gap-1.5 font-extrabold text-amber-950">
+                    <Lock className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Locked Payable Amount: {formatINR(expectedUpiAmount)}</span>
+                  </div>
+                  {order.paymentDetails?.merchantVpa && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(order.paymentDetails?.merchantVpa || '');
+                        setCopiedVpa(true);
+                        setTimeout(() => setCopiedVpa(false), 2000);
+                      }}
+                      className="px-2 py-0.5 bg-white border border-amber-300 rounded text-[10px] font-bold text-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>{copiedVpa ? 'Copied VPA' : order.paymentDetails.merchantVpa}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-800 block mb-1">
+                    Enter 12-Digit UPI UTR / Bank Reference Number *
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={utrInput}
+                      onChange={(e) => {
+                        setUtrInput(e.target.value);
+                        if (utrError) setUtrError(null);
+                      }}
+                      placeholder="e.g., 434018293456"
+                      className="flex-1 px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submittingUtr}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>{submittingUtr ? 'Submitting...' : 'Submit UTR'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {utrError && (
+                  <p className="text-[11px] font-semibold text-rose-700">{utrError}</p>
+                )}
+              </form>
+            )}
+
+            {utrSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-semibold text-emerald-800 text-left">
+                {utrSuccess}
+              </div>
+            )}
 
             {/* Order Summary Box */}
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-left space-y-2.5 text-xs">
@@ -107,14 +266,20 @@ export const OrderConfirmationModal: React.FC = () => {
                 </div>
                 <span
                   className={`font-bold uppercase text-[10px] px-2.5 py-0.5 rounded-md border ${
-                    isVerifying
+                    isPaymentRejected
+                      ? 'bg-rose-50 text-rose-800 border-rose-200'
+                      : isVerifying || isPaymentPending
                       ? 'bg-amber-50 text-amber-800 border-amber-200'
                       : isInProgress
                       ? 'bg-blue-50 text-blue-800 border-blue-200'
                       : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                   }`}
                 >
-                  {isVerifying
+                  {isPaymentRejected
+                    ? 'Payment Rejected'
+                    : isPaymentPending
+                    ? 'Payment Pending'
+                    : isVerifying
                     ? 'Verifying Payment'
                     : isInProgress
                     ? 'In Progress'
@@ -176,6 +341,27 @@ export const OrderConfirmationModal: React.FC = () => {
                 <span>Total Amount</span>
                 <span className="font-mono">{formatINR(order.finalTotal)}</span>
               </div>
+
+              {(order.paymentDetails?.upiTxnRef || order.paymentDetails?.utrNumber) && (
+                <div className="pt-2 border-t border-slate-200 space-y-1 text-[11px]">
+                  {order.paymentDetails.upiTxnRef && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>UPI Transaction Ref (tr)</span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {order.paymentDetails.upiTxnRef}
+                      </span>
+                    </div>
+                  )}
+                  {order.paymentDetails.utrNumber && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Submitted UPI UTR</span>
+                      <span className="font-mono font-bold text-emerald-700">
+                        {order.paymentDetails.utrNumber}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {order.paymentDetails?.screenshotUrl && (
                 <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
@@ -249,6 +435,34 @@ export const OrderConfirmationModal: React.FC = () => {
                     </span>
                   </p>
                 </div>
+
+                {order.itemPickupLocations &&
+                  new Set(order.itemPickupLocations.map((l) => l.outletId)).size > 1 && (
+                    <div className="pt-2 border-t border-indigo-200 space-y-1.5">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-950 block">
+                        Item-Wise Pickup Locations ({new Set(order.itemPickupLocations.map((l) => l.outletId)).size} Stores)
+                      </span>
+                      {order.itemPickupLocations.map((loc) => (
+                        <div
+                          key={`${loc.productId}-${loc.outletId}`}
+                          className="p-2 rounded-lg bg-white border border-indigo-200 text-[11px] space-y-0.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900">
+                              {loc.productName} (x{loc.quantity})
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px] shrink-0">
+                              {loc.outletName}
+                            </span>
+                          </div>
+                          <p className="text-slate-600">{loc.outletAddress}</p>
+                          <p className="text-slate-500 font-mono text-[10px]">
+                            {loc.outletPhone} • {loc.outletHours}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                 {order.customerPickupCode8Digit && (
                   <div className="p-2.5 rounded-lg bg-white border border-emerald-300 flex items-center justify-between">

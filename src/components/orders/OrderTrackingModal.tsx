@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
 import { generateWhatsAppOrderMessage, getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
+import { getSafeExternalUrl, openSafeExternalUrl } from '../../utils/safeUrl';
+import { submitServerUpiUtr } from '../../services/paymentService';
+import { isValidUtrFormat, normalizeUtr } from '../../utils/fraudGuards';
 import {
   X,
   ArrowLeft,
@@ -22,12 +25,27 @@ import {
   Video,
   Upload,
   Trash2,
+  ShieldCheck,
+  ShieldOff,
+  Lock,
+  Ban,
+  MapPin,
+  Phone,
+  Home,
+  Building2,
+  AlertTriangle,
 } from 'lucide-react';
 import { OrderStatus, OrderItem } from '../../types';
 import { LiveOrderTrackingMap } from './LiveOrderTrackingMap';
 import { ProductReturnExchangeModal } from './ProductReturnExchangeModal';
 import { OpenBoxDeliveryModal } from './OpenBoxDeliveryModal';
 import { isOrderEligibleForOpenBox } from '../../utils/openBoxDelivery';
+import {
+  getOrderItemReturnBlockInfo,
+  resolveProductWarrantyPolicy,
+  formatWarrantyProvidedByLabel,
+  formatWarrantyClaimTypeLabel,
+} from '../../utils/warrantyPolicy';
 import { cleanCustomerName } from '../../utils/cleaners';
 
 export const OrderTrackingModal: React.FC = () => {
@@ -43,6 +61,7 @@ export const OrderTrackingModal: React.FC = () => {
     getCategoryReturnPolicy,
     returnExchangeRequests,
     products,
+    submitOrderUpiUtr,
   } = useStore();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -61,10 +80,15 @@ export const OrderTrackingModal: React.FC = () => {
   const [viewingPodModal, setViewingPodModal] = useState<string | null>(null);
   const [selectedItemForReturn, setSelectedItemForReturn] = useState<OrderItem | null>(null);
   const [showOpenBoxModal, setShowOpenBoxModal] = useState(false);
+  const [trackingUtrInput, setTrackingUtrInput] = useState('');
+  const [trackingUtrSubmitting, setTrackingUtrSubmitting] = useState(false);
+  const [trackingUtrFeedback, setTrackingUtrFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   if (activeModal !== 'order_tracking') return null;
 
-  const activeOrder = selectedOrderForModal || orders[0];
+  const activeOrder = selectedOrderForModal
+    ? orders.find((o) => o.id === selectedOrderForModal.id) || selectedOrderForModal
+    : orders[0];
 
   const selectedReturnItem =
     activeOrder?.items.find((i) => i.productId === returnProductId) || activeOrder?.items[0];
@@ -145,6 +169,7 @@ export const OrderTrackingModal: React.FC = () => {
   const getStepProgress = (status: OrderStatus) => {
     switch (status) {
       case 'pending':
+      case 'payment_pending':
       case 'payment_verifying':
       case 'awaiting_whatsapp_confirmation':
         return 1;
@@ -237,13 +262,73 @@ export const OrderTrackingModal: React.FC = () => {
     : '#';
 
   const getStatusLabel = (orderStatus: OrderStatus, paymentStatus?: string) => {
+    if (paymentStatus === 'failed') {
+      return 'Payment Rejected — Action Required';
+    }
     if (paymentStatus === 'verifying' || orderStatus === 'payment_verifying') {
       return 'Verifying Payment';
+    }
+    if (orderStatus === 'payment_pending') {
+      return 'Payment Pending';
     }
     if (orderStatus === 'in_progress') {
       return 'In Progress';
     }
     return orderStatus.replace(/_/g, ' ');
+  };
+
+  const handleTrackingUtrSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeOrder) return;
+    if (!isValidUtrFormat(trackingUtrInput)) {
+      setTrackingUtrFeedback({
+        type: 'error',
+        text: 'Please enter a valid 10–24 character UPI UTR / Bank Reference (min 6 digits, no dummy digits).',
+      });
+      return;
+    }
+
+    const cleaned = normalizeUtr(trackingUtrInput);
+    setTrackingUtrSubmitting(true);
+    setTrackingUtrFeedback(null);
+    try {
+      if (activeOrder.paymentDetails?.upiIntentId && activeOrder.paymentDetails?.upiIntentToken) {
+        const apiRes = await submitServerUpiUtr({
+          intentId: activeOrder.paymentDetails.upiIntentId,
+          intentToken: activeOrder.paymentDetails.upiIntentToken,
+          utrNumber: cleaned,
+          upiAppSelected: activeOrder.paymentDetails.upiAppSelected || 'Direct UPI',
+          customerOutcome: 'completed',
+        });
+        if (!apiRes.ok) {
+          setTrackingUtrFeedback({
+            type: 'error',
+            text: apiRes.error || 'Could not submit UTR. Please verify and try again.',
+          });
+          setTrackingUtrSubmitting(false);
+          return;
+        }
+      }
+      const localRes = submitOrderUpiUtr(activeOrder.id, {
+        utrNumber: cleaned,
+        upiAppSelected: activeOrder.paymentDetails?.upiAppSelected || 'Direct UPI',
+      });
+      if (!localRes.success) {
+        setTrackingUtrFeedback({
+          type: 'error',
+          text: localRes.message || 'Could not save UTR on this order.',
+        });
+        setTrackingUtrSubmitting(false);
+        return;
+      }
+      setTrackingUtrInput('');
+      setTrackingUtrFeedback({
+        type: 'success',
+        text: `UTR ${cleaned} submitted for manual bank verification.`,
+      });
+    } finally {
+      setTrackingUtrSubmitting(false);
+    }
   };
 
   return (
@@ -313,11 +398,13 @@ export const OrderTrackingModal: React.FC = () => {
                         className={`text-[10px] uppercase font-bold px-2.5 py-0.5 rounded-md border ${
                           activeOrder.orderStatus === 'delivered'
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : activeOrder.paymentStatus === 'failed' ||
+                              activeOrder.orderStatus === 'cancelled'
+                            ? 'bg-rose-50 text-rose-800 border-rose-200'
                             : activeOrder.orderStatus === 'payment_verifying' ||
+                              activeOrder.orderStatus === 'payment_pending' ||
                               activeOrder.paymentStatus === 'verifying'
                             ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : activeOrder.orderStatus === 'cancelled'
-                            ? 'bg-rose-50 text-rose-800 border-rose-200'
                             : 'bg-blue-50 text-blue-800 border-blue-200'
                         }`}
                       >
@@ -343,14 +430,96 @@ export const OrderTrackingModal: React.FC = () => {
                     <span className="text-xs text-slate-500 block">
                       {activeOrder.paymentMethod.replace(/_/g, ' ').toUpperCase()} •{' '}
                       {activeOrder.orderStatus === 'delivered' ||
-                      activeOrder.paymentStatus === 'verified_paid'
+                      activeOrder.paymentStatus === 'verified_paid' ||
+                      activeOrder.paymentStatus === 'paid'
                         ? 'Paid'
+                        : activeOrder.paymentStatus === 'failed'
+                        ? 'Rejected'
                         : activeOrder.paymentStatus === 'verifying'
                         ? 'Verifying'
                         : 'Pending'}
                     </span>
                   </div>
                 </div>
+
+                {/* Direct UPI UTR Submission / Resubmission Box when Pending or Rejected */}
+                {(activeOrder.paymentMethod === 'upi_qr' ||
+                  activeOrder.partialPrepaidMethod === 'upi_qr') &&
+                  activeOrder.paymentStatus !== 'verified_paid' &&
+                  activeOrder.paymentStatus !== 'paid' &&
+                  activeOrder.orderStatus !== 'cancelled' &&
+                  (activeOrder.orderStatus === 'payment_pending' ||
+                    activeOrder.paymentStatus === 'failed' ||
+                    activeOrder.paymentStatus === 'pending') && (
+                    <form
+                      onSubmit={handleTrackingUtrSubmit}
+                      className={`p-3 rounded-xl border text-xs space-y-2 ${
+                        activeOrder.paymentStatus === 'failed'
+                          ? 'bg-rose-50/80 border-rose-200'
+                          : 'bg-amber-50/80 border-amber-200'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                          {activeOrder.paymentStatus === 'failed' ? (
+                            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                          ) : (
+                            <Lock className="w-4 h-4 text-amber-700 shrink-0" />
+                          )}
+                          <span>
+                            {activeOrder.paymentStatus === 'failed'
+                              ? 'Payment Verification Rejected — Resubmit Valid 12-Digit UTR'
+                              : `Payment Pending — Submit 12-Digit UPI UTR for ${formatINR(
+                                  activeOrder.paymentDetails?.expectedAmount ??
+                                    (activeOrder.isPartialPrepaidCod && activeOrder.partialPrepaidAmount
+                                      ? activeOrder.partialPrepaidAmount
+                                      : activeOrder.finalTotal)
+                                )}`}
+                          </span>
+                        </div>
+                      </div>
+                      {activeOrder.paymentDetails?.rejectionReason && (
+                        <p className="text-[11px] text-rose-800">
+                          Reason: {activeOrder.paymentDetails.rejectionReason}
+                        </p>
+                      )}
+                      {activeOrder.paymentDetails?.merchantVpa && (
+                        <p className="text-[11px] text-slate-700">
+                          Pay exact locked amount to Merchant UPI ID:{' '}
+                          <strong className="font-mono text-slate-900">
+                            {activeOrder.paymentDetails.merchantVpa}
+                          </strong>
+                        </p>
+                      )}
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={trackingUtrInput}
+                          onChange={(e) => setTrackingUtrInput(e.target.value)}
+                          placeholder="Enter 12-digit UPI UTR / Bank Ref..."
+                          className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
+                        <button
+                          type="submit"
+                          disabled={trackingUtrSubmitting}
+                          className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white rounded-lg font-bold text-xs cursor-pointer shrink-0"
+                        >
+                          {trackingUtrSubmitting ? 'Submitting...' : 'Submit UTR'}
+                        </button>
+                      </div>
+                      {trackingUtrFeedback && (
+                        <p
+                          className={`text-[11px] font-semibold ${
+                            trackingUtrFeedback.type === 'success'
+                              ? 'text-emerald-700'
+                              : 'text-rose-700'
+                          }`}
+                        >
+                          {trackingUtrFeedback.text}
+                        </p>
+                      )}
+                    </form>
+                  )}
 
                 {/* Rider Delivery Steps Progress Tracker */}
                 {(currentStep > 0 ||
@@ -649,10 +818,10 @@ export const OrderTrackingModal: React.FC = () => {
                         </div>
                       )}
 
-                      {activeOrder.dispatchDetails.trackingUrl && (
+                      {getSafeExternalUrl(activeOrder.dispatchDetails.trackingUrl) && (
                         <div className="sm:col-span-2 pt-1">
                           <a
-                            href={activeOrder.dispatchDetails.trackingUrl}
+                            href={getSafeExternalUrl(activeOrder.dispatchDetails.trackingUrl)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700"
@@ -769,6 +938,34 @@ export const OrderTrackingModal: React.FC = () => {
                       </p>
                     </div>
 
+                    {activeOrder.itemPickupLocations &&
+                      new Set(activeOrder.itemPickupLocations.map((l) => l.outletId)).size > 1 && (
+                        <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-900 block">
+                            Item-Wise Store Pickup Locations ({new Set(activeOrder.itemPickupLocations.map((l) => l.outletId)).size} Stores)
+                          </span>
+                          {activeOrder.itemPickupLocations.map((loc) => (
+                            <div
+                              key={`${loc.productId}-${loc.outletId}`}
+                              className="p-2 rounded-lg bg-white border border-indigo-200 text-[11px] space-y-0.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-slate-900">
+                                  {loc.productName} (x{loc.quantity})
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold text-[10px] shrink-0">
+                                  {loc.outletName}
+                                </span>
+                              </div>
+                              <p className="text-slate-600">{loc.outletAddress}</p>
+                              <p className="text-slate-500 font-mono text-[10px]">
+                                {loc.outletPhone} • {loc.outletHours}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                     <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       {activeOrder.customerPickedAtCounter || activeOrder.orderStatus === 'delivered' ? (
                         <div className="w-full p-2.5 rounded-lg bg-emerald-600 text-white font-extrabold text-xs flex items-center justify-between">
@@ -841,7 +1038,7 @@ export const OrderTrackingModal: React.FC = () => {
                     order={activeOrder}
                     onWhatsAppHelp={() => {
                       const msg = `Hi Javed Electronics, I need assistance with Order #${activeOrder.id}`;
-                      window.open(getWhatsAppClickToChatUrl(settings.whatsappNumber, msg), '_blank');
+                      openSafeExternalUrl(getWhatsAppClickToChatUrl(settings.whatsappNumber, msg));
                     }}
                   />
                 )}
@@ -865,57 +1062,163 @@ export const OrderTrackingModal: React.FC = () => {
                     const existingRequest = returnExchangeRequests.find(
                       (r) => r.orderId === activeOrder.id && r.productId === item.productId
                     );
+                    const returnBlock = getOrderItemReturnBlockInfo(activeOrder, matchedProduct);
+                    const wp = resolveProductWarrantyPolicy(matchedProduct);
 
                     return (
                       <div
                         key={idx}
-                        className={`py-3 first:pt-1 last:pb-0 flex items-center justify-between gap-3 ${
+                        className={`py-3 first:pt-1 last:pb-0 space-y-2 ${
                           isZero ? 'opacity-50' : ''
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src={item.image}
-                            alt={item.productName}
-                            className="w-12 h-12 object-cover rounded-lg bg-slate-100 border border-slate-200 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <p
-                              className={`text-xs font-semibold text-slate-900 truncate ${
-                                isZero ? 'line-through' : ''
-                              }`}
-                            >
-                              {item.productName}
-                            </p>
-                            <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                              Qty: {activeQty} × {formatINR(item.unitPrice)}
-                            </p>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={item.image}
+                              alt={item.productName}
+                              className="w-12 h-12 object-cover rounded-lg bg-slate-100 border border-slate-200 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <p
+                                className={`text-xs font-semibold text-slate-900 truncate ${
+                                  isZero ? 'line-through' : ''
+                                }`}
+                              >
+                                {item.productName}
+                              </p>
+                              <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                                Qty: {activeQty} × {formatINR(item.unitPrice)}
+                              </p>
+                              <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                <span
+                                  className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${
+                                    wp.isWarrantyApplicable
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                >
+                                  {wp.isWarrantyApplicable
+                                    ? `Warranty: ${wp.warrantyTimeFrame}`
+                                    : 'Non-Warranty'}
+                                </span>
+                                {returnBlock.isOpenBoxAutoClosed ? (
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-300">
+                                    Open-Box • Brand Warranty Only
+                                  </span>
+                                ) : returnBlock.isNonReturnable ? (
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200">
+                                    Non-Returnable
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
+                            <span className="text-xs font-mono font-bold text-slate-900">
+                              {formatINR(activeQty * item.unitPrice)}
+                            </span>
+
+                            {existingRequest ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedItemForReturn(item)}
+                                className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                              >
+                                {existingRequest.status.replace(/_/g, ' ')}
+                              </button>
+                            ) : isDelivered && returnBlock.blocked ? (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold border ${
+                                  returnBlock.isOpenBoxAutoClosed
+                                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                                }`}
+                                title={returnBlock.message}
+                              >
+                                {returnBlock.isOpenBoxAutoClosed ? (
+                                  <Lock className="w-3 h-3 text-amber-700" />
+                                ) : (
+                                  <Ban className="w-3 h-3 text-rose-600" />
+                                )}
+                                <span>
+                                  {returnBlock.isOpenBoxAutoClosed
+                                    ? 'Return/Replacement Auto-Closed'
+                                    : 'Non-Returnable'}
+                                </span>
+                              </span>
+                            ) : isDelivered && policy.policyType !== 'non_returnable' ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedItemForReturn(item)}
+                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors"
+                              >
+                                Return / Exchange
+                              </button>
+                            ) : null}
                           </div>
                         </div>
 
-                        <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
-                          <span className="text-xs font-mono font-bold text-slate-900">
-                            {formatINR(activeQty * item.unitPrice)}
-                          </span>
-
-                          {existingRequest ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedItemForReturn(item)}
-                              className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
-                            >
-                              {existingRequest.status.replace(/_/g, ' ')}
-                            </button>
-                          ) : isDelivered && policy.policyType !== 'non_returnable' ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedItemForReturn(item)}
-                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors"
-                            >
-                              Return / Exchange
-                            </button>
-                          ) : null}
-                        </div>
+                        {/* Open-Box Delivery Auto-Closed Notice & Brand Warranty Service Center Info */}
+                        {isDelivered && returnBlock.isOpenBoxAutoClosed && (
+                          <div className="p-2.5 rounded-xl bg-amber-50/90 border border-amber-200 text-[11px] text-amber-950 space-y-1.5">
+                            <div className="font-extrabold flex items-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                              <span>
+                                Return &amp; Replacement Auto-Closed (Open-Box Delivery) — Brand Warranty Only
+                              </span>
+                            </div>
+                            {wp.isWarrantyApplicable ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px] bg-white/80 rounded-lg p-2 border border-amber-200/80 text-slate-800">
+                                <div className="flex items-center gap-1">
+                                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  <span>
+                                    <strong>Provider:</strong>{' '}
+                                    {formatWarrantyProvidedByLabel(
+                                      'brand',
+                                      wp.warrantyProviderName,
+                                      matchedProduct?.brand
+                                    )}{' '}
+                                    ({wp.warrantyTimeFrame})
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  {wp.warrantyClaimType === 'home_service' ? (
+                                    <Home className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                  ) : (
+                                    <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                  )}
+                                  <span>
+                                    <strong>Claim:</strong>{' '}
+                                    {formatWarrantyClaimTypeLabel(wp.warrantyClaimType)}
+                                  </span>
+                                </div>
+                                {wp.serviceCenterContact && (
+                                  <div className="flex items-center gap-1">
+                                    <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span>
+                                      <strong>Contact:</strong> {wp.serviceCenterContact}
+                                    </span>
+                                  </div>
+                                )}
+                                {wp.serviceCenterAddress && (
+                                  <div className="flex items-center gap-1">
+                                    <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span>
+                                      <strong>Address:</strong> {wp.serviceCenterAddress}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="text-[10px] text-amber-900 flex items-center gap-1">
+                                <ShieldOff className="w-3.5 h-3.5 shrink-0" />
+                                <span>This item is a Non-Warranty product.</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

@@ -4,6 +4,7 @@ import { Product } from '../../types';
 import { formatINR, calculateSavings, calculateTaxBreakdown } from '../../utils/currency';
 import { getProductEans } from '../../utils/ean';
 import { getWhatsAppClickToChatUrl, generateProductInquiryMessage } from '../../utils/whatsapp';
+import { AutoplaySilentVideo, isVideoMediaUrl } from '../common/AutoplaySilentVideo';
 import {
   X,
   ArrowLeft,
@@ -45,10 +46,24 @@ import {
   Copy,
   Gift,
   Image as ImageIcon,
+  ShieldOff,
+  Ban,
+  Home,
+  Building2,
+  MapPin,
+  Phone,
+  Lock,
 } from 'lucide-react';
 import { ProductReviews } from './ProductReviews';
 import { getProductBulkDiscountSlabs } from '../../utils/bulkDiscountEngine';
 import { ProductShareAndBacklinkModal } from './ProductShareAndBacklinkModal';
+import {
+  resolveProductWarrantyPolicy,
+  formatWarrantyProvidedByLabel,
+  formatWarrantyClaimTypeLabel,
+  stripWarrantyBlockFromDescription,
+} from '../../utils/warrantyPolicy';
+import { computeSmartProductSuggestions } from '../../utils/smartSuggestionsUtils';
 
 const FALLBACK_PRODUCT_IMAGE =
   'https://images.unsplash.com/photo-1593998066526-65fcab3021a2?auto=format&fit=crop&w=800&q=80';
@@ -70,6 +85,10 @@ export const ProductDetailModal: React.FC = () => {
     promotionalPages,
     storeSlotProductBanners,
     setActivePromotionalPage,
+    smartSuggestionRules,
+    buyTogetherCombos,
+    openPolicyModal,
+    activeOutlet,
   } = useStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -91,9 +110,13 @@ export const ProductDetailModal: React.FC = () => {
   const [imageBannerIdx, setImageBannerIdx] = useState(0);
   const [isImageBannerPaused, setIsImageBannerPaused] = useState(false);
 
-  // 3. Product Carousel State
-  const [recTab, setRecTab] = useState<'all' | 'upsell' | 'downsell' | 'similar' | 'bundle'>('all');
+  // 3. Product Carousel & Buy Together State
+  const [recTab, setRecTab] = useState<
+    'smart' | 'other_brands' | 'accessories' | 'upsell' | 'downsell' | 'bundle'
+  >('smart');
   const [productCarouselPage, setProductCarouselPage] = useState(0);
+  const [comboSelectionMap, setComboSelectionMap] = useState<Record<string, Record<string, boolean>>>({});
+  const [addedComboSuccessId, setAddedComboSuccessId] = useState<string | null>(null);
 
   // Live timer for Maha Sale countdown
   const [detailNowMs, setDetailNowMs] = useState<number>(Date.now());
@@ -147,9 +170,11 @@ export const ProductDetailModal: React.FC = () => {
     }
   }, [product?.id]);
 
-  // Multi-angle Product Gallery Slides (ensures every product has at least 4 interactive gallery slides)
-  const galleryImages = useMemo(() => {
-    if (!product) return [FALLBACK_PRODUCT_IMAGE];
+  // Multi-angle Product Gallery Slides (places JE Verified mainVideoUrl as Slide 1 when present)
+  const galleryMedia = useMemo(() => {
+    if (!product) {
+      return [{ type: 'image' as const, src: FALLBACK_PRODUCT_IMAGE, poster: FALLBACK_PRODUCT_IMAGE }];
+    }
     const base = [...(product.images || []).filter(Boolean)];
     product.colorVariants?.forEach((cv) => {
       if (cv.image && !base.includes(cv.image)) {
@@ -169,8 +194,23 @@ export const ProductDetailModal: React.FC = () => {
       }
       i++;
     }
-    return base.length > 0 ? base : [FALLBACK_PRODUCT_IMAGE];
+    const finalImages = base.length > 0 ? base : [FALLBACK_PRODUCT_IMAGE];
+    const items: Array<{ type: 'video' | 'image'; src: string; poster?: string }> = [];
+    const isJeVerified = Boolean(product.isJeAssured || product.jeAssuredHealth?.isLiveWithBadge);
+    if (isJeVerified && product.mainVideoUrl?.trim()) {
+      items.push({
+        type: 'video',
+        src: product.mainVideoUrl.trim(),
+        poster: finalImages[0] || FALLBACK_PRODUCT_IMAGE,
+      });
+    }
+    finalImages.forEach((img) => {
+      items.push({ type: 'image', src: img });
+    });
+    return items;
   }, [product]);
+
+  const galleryImages = useMemo(() => galleryMedia.map((m) => m.src), [galleryMedia]);
 
   // 1. Promotional Offer Banner Carousel Slides (Top Banner Carousel)
   const promoBannerSlides = useMemo(() => {
@@ -247,11 +287,14 @@ export const ProductDetailModal: React.FC = () => {
 
     // Include any store slot product banners matching this product first
     const customProductBanners = storeSlotProductBanners
-      .filter((b) => b.isActive && (b.productId === product.id || b.bannerImageUrl))
+      .filter((b) => b.isActive && (b.productId === product.id || b.bannerImageUrl || b.bannerVideoUrl))
       .slice(0, 2)
       .map((b, idx) => ({
         id: `custom-img-banner-${b.id}-${idx}`,
-        imageUrl: b.bannerImageUrl,
+        imageUrl: b.bannerImageUrl || b.productImage || FALLBACK_PRODUCT_IMAGE,
+        videoUrl:
+          b.bannerVideoUrl?.trim() ||
+          (isVideoMediaUrl(b.bannerImageUrl) ? b.bannerImageUrl.trim() : undefined),
         tag: b.headline || `${product.brand} Featured Showcase`,
         headline: b.headline || `${product.name} — Exclusive Store Deal`,
         subtext:
@@ -260,12 +303,17 @@ export const ProductDetailModal: React.FC = () => {
         ctaLabel: b.ctaText || 'Claim Deal Now',
       }));
 
+    const isJeVerifiedForBanner = Boolean(product.isJeAssured || product.jeAssuredHealth?.isLiveWithBadge);
+    const productVideoBannerUrl =
+      isJeVerifiedForBanner && product.mainVideoUrl?.trim() ? product.mainVideoUrl.trim() : undefined;
+
     const defaultVisualBanners = [
       {
         id: 'visual-banner-1',
         imageUrl:
           product.images[0] ||
           'https://images.unsplash.com/photo-1550009158-9ebf69173e03?auto=format&fit=crop&w=1400&q=80',
+        videoUrl: productVideoBannerUrl,
         tag: `${product.brand.toUpperCase()} FLAGSHIP SHOWCASE`,
         headline: `Engineered for Peak Performance: ${product.name}`,
         subtext:
@@ -311,20 +359,47 @@ export const ProductDetailModal: React.FC = () => {
     return cart.reduce((sum, item) => sum + item.quantity, 0);
   }, [cart]);
 
-  // 3. Segregated Recommendations for Product Carousel
+  // 3. Category-Based Smart Product Suggestions & Segregated Recommendations
+  const smartSuggestions = useMemo(
+    () =>
+      computeSmartProductSuggestions(
+        product,
+        products,
+        smartSuggestionRules,
+        buyTogetherCombos
+      ),
+    [product, products, smartSuggestionRules, buyTogetherCombos]
+  );
+
+  const smartReasonByProductId = useMemo(() => {
+    const map = new Map<string, string>();
+    smartSuggestions.allSmartProducts.forEach((item) => {
+      map.set(item.product.id, item.reasonTag);
+    });
+    smartSuggestions.otherBrandProducts.forEach((item) => {
+      if (!map.has(item.product.id)) map.set(item.product.id, item.reasonTag);
+    });
+    smartSuggestions.companionProducts.forEach((item) => {
+      map.set(item.product.id, item.reasonTag);
+    });
+    return map;
+  }, [smartSuggestions]);
+
   const {
     allCarouselProducts,
+    otherBrandCarouselProducts,
+    companionCarouselProducts,
     upsellProducts,
     downsellProducts,
-    similarProducts,
     bundleProducts,
   } = useMemo(() => {
     if (!product) {
       return {
         allCarouselProducts: [],
+        otherBrandCarouselProducts: [],
+        companionCarouselProducts: [],
         upsellProducts: [],
         downsellProducts: [],
-        similarProducts: [],
         bundleProducts: [],
       };
     }
@@ -337,7 +412,6 @@ export const ProductDetailModal: React.FC = () => {
     const sameCategory = otherProducts.filter((p) => p.categoryId === product.categoryId);
     const otherCategories = otherProducts.filter((p) => p.categoryId !== product.categoryId);
 
-    // Upsell: Higher priced products
     const higherSame = sameCategory
       .filter((p) => (p.dealPrice || p.regularPrice) > prodPrice)
       .sort((a, b) => (a.dealPrice || a.regularPrice) - (b.dealPrice || b.regularPrice));
@@ -346,7 +420,6 @@ export const ProductDetailModal: React.FC = () => {
       .sort((a, b) => (a.dealPrice || a.regularPrice) - (b.dealPrice || b.regularPrice));
     const upsells = [...higherSame, ...higherOther].slice(0, 8);
 
-    // Downsell: Lower priced alternatives
     const lowerSame = sameCategory
       .filter((p) => (p.dealPrice || p.regularPrice) < prodPrice)
       .sort((a, b) => (b.dealPrice || b.regularPrice) - (a.dealPrice || a.regularPrice));
@@ -355,38 +428,43 @@ export const ProductDetailModal: React.FC = () => {
       .sort((a, b) => (b.dealPrice || b.regularPrice) - (a.dealPrice || a.regularPrice));
     const downsells = [...lowerSame, ...lowerOther].slice(0, 8);
 
-    // Similar: same category items
-    const similars = [...sameCategory, ...otherProducts].slice(0, 8);
+    const smartOtherBrands = smartSuggestions.otherBrandProducts.map((x) => x.product);
+    const smartCompanions = smartSuggestions.companionProducts.map((x) => x.product);
+    const smartCombined = smartSuggestions.allSmartProducts.map((x) => x.product);
+    const allCombined =
+      smartCombined.length > 0
+        ? smartCombined
+        : [...sameCategory, ...otherCategories].slice(0, 10);
 
-    // Bundle accessories
-    const bundles = otherProducts
-      .filter(
-        (p) =>
-          p.categoryId === 'chargers_cables' ||
-          p.categoryId === 'computer_accessories' ||
-          p.categoryId === 'audio_headphones'
-      )
-      .slice(0, 8);
-
-    const allCombined = [...sameCategory, ...otherCategories].slice(0, 10);
+    const bundles =
+      smartSuggestions.matchingBundles.length > 0
+        ? smartSuggestions.matchingBundles
+        : smartCompanions.length > 0
+        ? smartCompanions
+        : otherProducts.slice(0, 8);
 
     return {
       allCarouselProducts: allCombined,
+      otherBrandCarouselProducts:
+        smartOtherBrands.length > 0 ? smartOtherBrands : sameCategory.slice(0, 8),
+      companionCarouselProducts:
+        smartCompanions.length > 0 ? smartCompanions : otherCategories.slice(0, 8),
       upsellProducts: upsells.length > 0 ? upsells : allCombined,
       downsellProducts: downsells.length > 0 ? downsells : allCombined,
-      similarProducts: similars,
-      bundleProducts: bundles.length > 0 ? bundles : allCombined,
+      bundleProducts: bundles,
     };
-  }, [products, product]);
+  }, [products, product, smartSuggestions]);
 
   const activeCarouselProducts = useMemo(() => {
     switch (recTab) {
+      case 'other_brands':
+        return otherBrandCarouselProducts;
+      case 'accessories':
+        return companionCarouselProducts;
       case 'upsell':
         return upsellProducts;
       case 'downsell':
         return downsellProducts;
-      case 'similar':
-        return similarProducts;
       case 'bundle':
         return bundleProducts;
       default:
@@ -395,9 +473,10 @@ export const ProductDetailModal: React.FC = () => {
   }, [
     recTab,
     allCarouselProducts,
+    otherBrandCarouselProducts,
+    companionCarouselProducts,
     upsellProducts,
     downsellProducts,
-    similarProducts,
     bundleProducts,
   ]);
 
@@ -713,17 +792,31 @@ export const ProductDetailModal: React.FC = () => {
           {/* Left Column: Interactive Product Image Gallery Carousel (5 cols) */}
           <div className="lg:col-span-5 space-y-4">
             <div className="sticky top-20 space-y-3.5">
-              {/* Main Image Carousel Stage */}
+              {/* Main Image / Autoplay Video Carousel Stage */}
               <div className="relative aspect-square rounded-3xl bg-slate-50 border border-slate-200/90 p-6 flex items-center justify-center overflow-hidden shadow-xs group">
-                <img
-                  src={galleryImages[activeImageIdx] || galleryImages[0] || FALLBACK_PRODUCT_IMAGE}
-                  alt={`${product.name} - Slide ${activeImageIdx + 1}`}
-                  onClick={() => setIsLightboxOpen(true)}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = FALLBACK_PRODUCT_IMAGE;
-                  }}
-                  className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105 cursor-zoom-in"
-                />
+                {galleryMedia[activeImageIdx]?.type === 'video' ? (
+                  <div
+                    onClick={() => setIsLightboxOpen(true)}
+                    className="w-full h-full rounded-2xl overflow-hidden cursor-zoom-in"
+                  >
+                    <AutoplaySilentVideo
+                      src={galleryMedia[activeImageIdx].src}
+                      poster={galleryMedia[activeImageIdx].poster || FALLBACK_PRODUCT_IMAGE}
+                      alt={`${product.name} - Featured Video`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <img
+                    src={galleryImages[activeImageIdx] || galleryImages[0] || FALLBACK_PRODUCT_IMAGE}
+                    alt={`${product.name} - Slide ${activeImageIdx + 1}`}
+                    onClick={() => setIsLightboxOpen(true)}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = FALLBACK_PRODUCT_IMAGE;
+                    }}
+                    className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105 cursor-zoom-in"
+                  />
+                )}
 
                 {/* Left / Right Image Gallery Carousel Arrows */}
                 {galleryImages.length > 1 && (
@@ -800,25 +893,39 @@ export const ProductDetailModal: React.FC = () => {
 
               {/* Horizontal Thumbnail Carousel Strip */}
               <div className="flex gap-2.5 overflow-x-auto pb-1 scrollbar-none">
-                {galleryImages.map((img, idx) => (
+                {galleryMedia.map((media, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => setActiveImageIdx(idx)}
-                    className={`w-16 h-16 rounded-2xl border-2 p-1.5 bg-white shrink-0 cursor-pointer transition-all ${
+                    className={`relative w-16 h-16 rounded-2xl border-2 p-1 bg-white shrink-0 cursor-pointer transition-all overflow-hidden ${
                       activeImageIdx === idx
                         ? 'border-indigo-600 ring-2 ring-indigo-200 shadow-xs'
                         : 'border-slate-200 opacity-70 hover:opacity-100 hover:border-slate-300'
                     }`}
                   >
-                    <img
-                      src={img}
-                      alt={`Thumbnail ${idx + 1}`}
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = FALLBACK_PRODUCT_IMAGE;
-                      }}
-                      className="w-full h-full object-contain"
-                    />
+                    {media.type === 'video' ? (
+                      <div className="relative w-full h-full rounded-xl overflow-hidden bg-slate-900">
+                        <AutoplaySilentVideo
+                          src={media.src}
+                          poster={media.poster || FALLBACK_PRODUCT_IMAGE}
+                          alt={`${product.name} video preview`}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute bottom-0.5 inset-x-0.5 text-center text-[8px] font-black uppercase tracking-wider bg-slate-950/80 text-white rounded">
+                          VIDEO
+                        </span>
+                      </div>
+                    ) : (
+                      <img
+                        src={media.src}
+                        alt={`Thumbnail ${idx + 1}`}
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = FALLBACK_PRODUCT_IMAGE;
+                        }}
+                        className="w-full h-full object-contain"
+                      />
+                    )}
                   </button>
                 ))}
               </div>
@@ -859,6 +966,46 @@ export const ProductDetailModal: React.FC = () => {
                 {product.name}
               </h1>
 
+              {/* SKU Bundle / Qty Pack Contents Card (When viewing a Catalogue Manager Bundle) */}
+              {product.isBundle && product.bundleItems && product.bundleItems.length > 0 && (
+                <div className="mt-3 rounded-xl bg-purple-50/80 border border-purple-200 p-3.5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-extrabold text-purple-950 flex items-center gap-1.5">
+                      <Package className="w-4 h-4 text-purple-700" />
+                      {product.bundleType === 'qty_pack'
+                        ? `Value Quantity Pack (${product.bundleItems[0].qty} Units Included)`
+                        : `Included in This Bundle (${product.bundleItems.length} Existing SKUs)`}
+                    </span>
+                    {product.targetOutletName && (
+                      <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 text-[10px] font-extrabold">
+                        Store Exclusive: {product.targetOutletName}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {product.bundleItems.map((bi, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center gap-2.5 bg-white rounded-lg border border-purple-200/80 p-2"
+                      >
+                        <img
+                          src={bi.image || FALLBACK_PRODUCT_IMAGE}
+                          alt={bi.name}
+                          className="w-10 h-10 rounded-lg object-cover bg-slate-50 border border-slate-100 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-slate-900 truncate">{bi.name}</p>
+                          <p className="text-[11px] text-slate-500">
+                            <strong className="text-purple-700">Qty: {bi.qty}×</strong> ·{' '}
+                            <span className="font-mono">{bi.sku}</span>
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Rating & Social Proof (Clickable to scroll to Customer Review Carousel) */}
               <div className="flex items-center gap-2.5 mt-2.5 flex-wrap">
                 <div className="flex items-center text-amber-400">
@@ -889,6 +1036,48 @@ export const ProductDetailModal: React.FC = () => {
                   ✓ Verified Authentic
                 </span>
               </div>
+
+              {/* Warranty / Non-Warranty & Return Policy Quick Status Strip */}
+              {(() => {
+                const wp = resolveProductWarrantyPolicy(product);
+                return (
+                  <div className="flex items-center gap-2 mt-3 flex-wrap">
+                    {wp.isWarrantyApplicable ? (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>
+                          Warranty: {wp.warrantyTimeFrame} •{' '}
+                          {wp.warrantyClaimType === 'home_service'
+                            ? 'Home Service'
+                            : 'Visit Service Center'}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-300">
+                        <ShieldOff className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Non-Warranty Product</span>
+                      </span>
+                    )}
+
+                    {wp.openBoxDeliveryEnabled ? (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-300">
+                        <Lock className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Open-Box Delivery • Return/Replacement Auto-Closed • Brand Warranty Only</span>
+                      </span>
+                    ) : wp.isReturnable ? (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-blue-800 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
+                        <RotateCcw className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Returnable ({wp.returnEligibleDays} Days)</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-rose-800 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200">
+                        <Ban className="w-3.5 h-3.5 text-rose-600" />
+                        <span>Non-Returnable</span>
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Live Maha Sale Flash Banner with Countdown */}
@@ -1086,15 +1275,188 @@ export const ProductDetailModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Description Overview */}
-            <div className="space-y-1.5">
-              <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                Product Description
-              </h4>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                {product.description}
-              </p>
-            </div>
+            {/* Description Overview + Structured Warranty & Return Policy Details */}
+            {(() => {
+              const wp = resolveProductWarrantyPolicy(product);
+              const cleanDesc = stripWarrantyBlockFromDescription(product.description || '');
+              return (
+                <div className="space-y-3">
+                  <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                    Product Description &amp; Warranty Details
+                  </h4>
+                  {cleanDesc && (
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                      {cleanDesc}
+                    </p>
+                  )}
+
+                  {/* Structured Warranty, Claim Type, Service Center & Return Policy Card */}
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-200 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        {wp.isWarrantyApplicable ? (
+                          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                        ) : (
+                          <ShieldOff className="w-4 h-4 text-slate-500" />
+                        )}
+                        <span className="text-xs font-black text-slate-900">
+                          {wp.isWarrantyApplicable
+                            ? `Warranty Product — ${wp.warrantyTimeFrame}`
+                            : 'Non-Warranty Product'}
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md border ${
+                          wp.openBoxDeliveryEnabled
+                            ? 'bg-amber-100 text-amber-900 border-amber-300'
+                            : wp.isReturnable
+                            ? 'bg-blue-100 text-blue-800 border-blue-200'
+                            : 'bg-rose-100 text-rose-800 border-rose-200'
+                        }`}
+                      >
+                        {wp.openBoxDeliveryEnabled
+                          ? 'Open-Box Delivery (Return/Replacement Auto-Closed)'
+                          : wp.isReturnable
+                          ? `Returnable (${wp.returnEligibleDays} Days)`
+                          : 'Non-Returnable'}
+                      </span>
+                    </div>
+
+                    {wp.isWarrantyApplicable ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div className="bg-white rounded-xl p-2.5 border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                            Warranty Time Frame
+                          </span>
+                          <span className="font-extrabold text-slate-900 mt-0.5 block">
+                            {wp.warrantyTimeFrame}
+                          </span>
+                        </div>
+
+                        <div className="bg-white rounded-xl p-2.5 border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                            Warranty Provided By
+                          </span>
+                          <span className="font-extrabold text-slate-900 mt-0.5 block">
+                            {formatWarrantyProvidedByLabel(
+                              wp.warrantyProvidedBy,
+                              wp.warrantyProviderName,
+                              product.brand
+                            )}
+                          </span>
+                          {wp.openBoxDeliveryEnabled && (
+                            <span className="text-[10px] font-bold text-amber-800 block mt-0.5">
+                              Brand Warranty Only (Open-Box Delivery)
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="bg-white rounded-xl p-2.5 border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                            Warranty Claim Type
+                          </span>
+                          <span className="font-extrabold text-indigo-700 mt-0.5 flex items-center gap-1.5">
+                            {wp.warrantyClaimType === 'home_service' ? (
+                              <Home className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <Building2 className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>{formatWarrantyClaimTypeLabel(wp.warrantyClaimType)}</span>
+                          </span>
+                        </div>
+
+                        <div className="bg-white rounded-xl p-2.5 border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                            Service Center Contact
+                          </span>
+                          <span className="font-bold text-slate-900 mt-0.5 flex items-start gap-1.5">
+                            <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                            <span>{wp.serviceCenterContact || 'Refer brand warranty card'}</span>
+                          </span>
+                        </div>
+
+                        {wp.serviceCenterAddress && (
+                          <div className="sm:col-span-2 bg-white rounded-xl p-2.5 border border-slate-200">
+                            <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                              Service Center Address
+                            </span>
+                            <span className="font-semibold text-slate-800 mt-0.5 flex items-start gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                              <span>{wp.serviceCenterAddress}</span>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-600 font-medium">
+                        No manufacturer or seller warranty applies to this Non-Warranty product.
+                      </p>
+                    )}
+
+                    {wp.openBoxDeliveryEnabled && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 font-semibold flex items-start gap-2">
+                        <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Open-Box Delivery Policy:</strong> Inspect physical condition, model &amp; accessories at doorstep before sharing OTP. After verified Open-Box acceptance, change-of-mind returns do not apply; however, your statutory rights under the <strong>Consumer Protection Act, 2019</strong> remain fully protected for Dead-on-Arrival (DOA), latent manufacturing defects, wrong/spurious items, or missing parts, alongside official <strong>Brand Warranty</strong>.
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Statutory Legal Metrology & E-Commerce Rules 2020 Pre-Purchase Disclosure */}
+                    <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2 text-[11px] text-slate-700">
+                      <div className="flex items-center justify-between gap-2 flex-wrap border-b border-slate-100 pb-1.5">
+                        <span className="font-extrabold text-slate-900 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                          <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
+                          Legal Metrology &amp; Seller Disclosure (E-Commerce Rules, 2020)
+                        </span>
+                        <span className="text-[10px] font-bold text-emerald-700">
+                          MRP Inclusive of All Taxes (GST)
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Country of Origin</span>
+                          <span className="font-bold text-slate-900">
+                            {product.specifications?.['Country of Origin'] ||
+                              product.specifications?.['country_of_origin'] ||
+                              'India (See Retail Box Label)'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Manufacturer / Importer / Packer</span>
+                          <span className="font-bold text-slate-900">
+                            {product.manufacturerName || `${product.brand} Authorized India Distributor`}
+                          </span>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Fulfilling Seller &amp; GSTIN</span>
+                          <span className="font-semibold text-slate-800">
+                            {activeOutlet?.name || 'Javed Electronics Flagship Store'} · {activeOutlet?.address || settings.address}, {activeOutlet?.city || settings.city} - {activeOutlet?.pincode || settings.pincode} · GSTIN:{' '}
+                            <strong className="font-mono">{activeOutlet?.gstin || settings.gstin}</strong>
+                          </span>
+                        </div>
+                      </div>
+                      <div className="pt-1 flex flex-wrap items-center gap-3 text-[10px] font-bold text-indigo-700">
+                        <button
+                          type="button"
+                          onClick={() => openPolicyModal('returns')}
+                          className="underline hover:text-indigo-900 cursor-pointer"
+                        >
+                          Returns, Refunds &amp; Cancellation Policy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openPolicyModal('grievance')}
+                          className="underline hover:text-rose-700 cursor-pointer"
+                        >
+                          Grievance Officer (48h SLA)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Technical Specifications */}
             <div className="space-y-2">
@@ -1177,16 +1539,25 @@ export const ProductDetailModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Wide Visual Image Banner Stage */}
+            {/* Wide Visual Image / Autoplay Video Banner Stage */}
             <div className="relative rounded-2xl overflow-hidden border border-slate-200 h-60 sm:h-72 md:h-80 bg-slate-950 shadow-md group">
-              <img
-                src={imageBannerSlides[imageBannerIdx].imageUrl || FALLBACK_PRODUCT_IMAGE}
-                alt={imageBannerSlides[imageBannerIdx].headline}
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = FALLBACK_PRODUCT_IMAGE;
-                }}
-                className="w-full h-full object-cover opacity-55 group-hover:scale-105 transition-transform duration-700"
-              />
+              {imageBannerSlides[imageBannerIdx]?.videoUrl ? (
+                <AutoplaySilentVideo
+                  src={imageBannerSlides[imageBannerIdx].videoUrl!}
+                  poster={imageBannerSlides[imageBannerIdx].imageUrl || FALLBACK_PRODUCT_IMAGE}
+                  alt={imageBannerSlides[imageBannerIdx].headline}
+                  className="w-full h-full object-cover opacity-65 group-hover:scale-105 transition-transform duration-700"
+                />
+              ) : (
+                <img
+                  src={imageBannerSlides[imageBannerIdx].imageUrl || FALLBACK_PRODUCT_IMAGE}
+                  alt={imageBannerSlides[imageBannerIdx].headline}
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = FALLBACK_PRODUCT_IMAGE;
+                  }}
+                  className="w-full h-full object-cover opacity-55 group-hover:scale-105 transition-transform duration-700"
+                />
+              )}
               <div className="absolute inset-0 bg-linear-to-r from-slate-950/95 via-slate-950/75 to-transparent" />
 
               <div className="absolute inset-0 p-5 sm:p-8 flex flex-col justify-between max-w-2xl">
@@ -1244,24 +1615,200 @@ export const ProductDetailModal: React.FC = () => {
         )}
 
         {/* ========================================================================= */}
-        {/* 3. PRODUCT CAROUSEL (SIMILAR, UPSELL, DOWNSELL & BUNDLE PRODUCT CAROUSEL) */}
+        {/* 2B. FREQUENTLY BOUGHT TOGETHER (CATALOGUE MANAGER & STAFF COMBOS)         */}
+        {/* ========================================================================= */}
+        {(smartSuggestions.buyTogetherCombos.length > 0 ||
+          smartSuggestions.matchingBundles.length > 0) && (
+          <section className="pt-8 border-t-2 border-slate-200 space-y-5">
+            {smartSuggestions.buyTogetherCombos.map((combo) => {
+              const selForCombo = comboSelectionMap[combo.rule.id] || {};
+              const checkedCompanions = combo.companions.filter(
+                (c) => selForCombo[c.product.id] !== false
+              );
+              const anchorPrice = combo.anchorProduct.dealPrice || combo.anchorProduct.regularPrice;
+              const selectedRegularSum =
+                anchorPrice +
+                checkedCompanions.reduce((sum, c) => sum + c.unitPrice * c.qty, 0);
+              const discountPct =
+                checkedCompanions.length > 0 ? combo.rule.discountPercent : 0;
+              const selectedSavings = Math.round((selectedRegularSum * discountPct) / 100);
+              const selectedFinalTotal = Math.max(1, selectedRegularSum - selectedSavings);
+              const totalSelectedItemsCount =
+                1 + checkedCompanions.reduce((sum, c) => sum + c.qty, 0);
+              const isJustAdded = addedComboSuccessId === combo.rule.id;
+
+              return (
+                <div
+                  key={combo.rule.id}
+                  className="rounded-2xl border-2 border-emerald-200 bg-linear-to-br from-emerald-50/70 via-white to-blue-50/40 p-4 sm:p-5 space-y-4 shadow-2xs"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider">
+                          Frequently Bought Together
+                        </span>
+                        {combo.rule.discountPercent > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-extrabold">
+                            Extra {combo.rule.discountPercent}% Combo Savings
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-base sm:text-lg font-black text-slate-900 mt-1">
+                        {combo.rule.title}
+                      </h3>
+                      {combo.rule.subtitle && (
+                        <p className="text-xs text-slate-600">{combo.rule.subtitle}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+                    {/* Visual + Chain */}
+                    <div className="lg:col-span-8 flex flex-wrap items-center gap-2.5">
+                      {/* Current Anchor Item */}
+                      <div className="flex items-center gap-2.5 bg-white rounded-xl border-2 border-slate-900 p-2.5 min-w-[190px] flex-1">
+                        <img
+                          src={combo.anchorProduct.images[0] || FALLBACK_PRODUCT_IMAGE}
+                          alt={combo.anchorProduct.name}
+                          className="w-12 h-12 rounded-lg object-contain bg-slate-50 p-1 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="text-[9px] font-black uppercase text-slate-500 block">
+                            This Item
+                          </span>
+                          <p className="text-xs font-bold text-slate-900 line-clamp-2">
+                            {combo.anchorProduct.name}
+                          </p>
+                          <span className="text-xs font-mono font-black text-slate-900">
+                            {formatINR(anchorPrice)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {combo.companions.map((comp) => {
+                        const isChecked = selForCombo[comp.product.id] !== false;
+                        return (
+                          <React.Fragment key={comp.product.id}>
+                            <span className="text-lg font-black text-emerald-600">+</span>
+                            <div
+                              className={`flex items-start gap-2.5 rounded-xl border p-2.5 min-w-[190px] flex-1 transition-all ${
+                                isChecked
+                                  ? 'bg-white border-emerald-300 shadow-2xs'
+                                  : 'bg-slate-50 border-slate-200 opacity-60'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={(e) =>
+                                  setComboSelectionMap((prev) => ({
+                                    ...prev,
+                                    [combo.rule.id]: {
+                                      ...(prev[combo.rule.id] || {}),
+                                      [comp.product.id]: e.target.checked,
+                                    },
+                                  }))
+                                }
+                                className="mt-1 rounded cursor-pointer accent-emerald-600"
+                              />
+                              <img
+                                src={comp.product.images[0] || FALLBACK_PRODUCT_IMAGE}
+                                alt={comp.product.name}
+                                onClick={() => handleSelectRecommendation(comp.product)}
+                                className="w-12 h-12 rounded-lg object-contain bg-slate-50 p-1 shrink-0 cursor-pointer"
+                              />
+                              <div className="min-w-0">
+                                <span className="text-[9px] font-black uppercase text-emerald-700 block">
+                                  Qty {comp.qty}× · {comp.product.subCategoryName || comp.product.brand}
+                                </span>
+                                <p
+                                  onClick={() => handleSelectRecommendation(comp.product)}
+                                  className="text-xs font-bold text-slate-900 line-clamp-2 hover:text-indigo-600 cursor-pointer"
+                                >
+                                  {comp.product.name}
+                                </p>
+                                <span className="text-xs font-mono font-black text-emerald-800">
+                                  {formatINR(comp.unitPrice * comp.qty)}
+                                </span>
+                              </div>
+                            </div>
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+
+                    {/* Total & 1-Click Add Selected Combo CTA */}
+                    <div className="lg:col-span-4 bg-white rounded-xl border border-emerald-200 p-4 space-y-2.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-600">
+                          Total ({totalSelectedItemsCount} items):
+                        </span>
+                        <div className="text-right">
+                          <span className="text-xl font-black font-mono text-slate-900">
+                            {formatINR(selectedFinalTotal)}
+                          </span>
+                          {selectedSavings > 0 && (
+                            <span className="block text-[11px] font-mono text-slate-400 line-through">
+                              {formatINR(selectedRegularSum)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {selectedSavings > 0 && (
+                        <div className="text-[11px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 text-center">
+                          You Save {formatINR(selectedSavings)} ({discountPct}% Combo Offer)
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addToCart(combo.anchorProduct, 1);
+                          checkedCompanions.forEach((c) => addToCart(c.product, c.qty));
+                          setAddedComboSuccessId(combo.rule.id);
+                          setTimeout(() => setAddedComboSuccessId(null), 2500);
+                        }}
+                        className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                          isJustAdded
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-900 hover:bg-emerald-700 text-white'
+                        }`}
+                      >
+                        <ShoppingCart className="w-4 h-4" />
+                        <span>
+                          {isJustAdded
+                            ? `Added ${totalSelectedItemsCount} Combo Items to Cart!`
+                            : `Add All ${totalSelectedItemsCount} Items to Cart`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        )}
+
+        {/* ========================================================================= */}
+        {/* 3. SMART CATEGORY-BASED PRODUCT SUGGESTIONS CAROUSEL                      */}
         {/* ========================================================================= */}
         <section className="pt-8 border-t-2 border-slate-200 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-md bg-indigo-100 text-indigo-900 text-[10px] font-black uppercase tracking-wider border border-indigo-200">
-                  Product Carousel
+                  Category Smart Suggestions
                 </span>
                 <span className="text-xs font-bold text-slate-500">
-                  Interactive Storefront Recommendations
+                  Other Brands, Thermal / Variant Models &amp; Essential Companion Supplies
                 </span>
               </div>
               <h3 className="text-lg sm:text-2xl font-black text-slate-900 mt-1">
-                Explore Similar Products, Upgrades &amp; Value Picks Carousel
+                Smart Suggestions for {product.subCategoryName || product.brand}
               </h3>
               <p className="text-xs text-slate-500">
-                Swipe horizontally or use the carousel arrows to compare related electronics and add directly to your cart.
+                Compare other brands in this category and add matching essentials (such as paper,
+                ink, thermal printers, cables &amp; curated bundles) directly to your cart.
               </p>
             </div>
 
@@ -1286,22 +1833,70 @@ export const ProductDetailModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Segregated Category Filter Tabs */}
+          {/* Segregated Category Smart Suggestion Tabs */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
             <button
               type="button"
               onClick={() => {
-                setRecTab('all');
+                setRecTab('smart');
                 setProductCarouselPage(0);
               }}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border shrink-0 ${
-                recTab === 'all'
+                recTab === 'smart'
                   ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>All Recommended ({allCarouselProducts.length})</span>
+              <span>Smart Suggestions ({allCarouselProducts.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRecTab('other_brands');
+                setProductCarouselPage(0);
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border shrink-0 ${
+                recTab === 'other_brands'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-sky-400" />
+              <span>Other Brands &amp; Variants ({otherBrandCarouselProducts.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRecTab('accessories');
+                setProductCarouselPage(0);
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border shrink-0 ${
+                recTab === 'accessories'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Accessories &amp; Supplies ({companionCarouselProducts.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRecTab('bundle');
+                setProductCarouselPage(0);
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border shrink-0 ${
+                recTab === 'bundle'
+                  ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5 text-purple-300" />
+              <span>Bundles &amp; Value Packs ({bundleProducts.length})</span>
             </button>
 
             <button
@@ -1335,38 +1930,6 @@ export const ProductDetailModal: React.FC = () => {
               <TrendingUp className="w-3.5 h-3.5 text-emerald-400 rotate-180" />
               <span>Budget Value Picks ({downsellProducts.length})</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setRecTab('similar');
-                setProductCarouselPage(0);
-              }}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border shrink-0 ${
-                recTab === 'similar'
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 text-blue-400" />
-              <span>Similar in Category ({similarProducts.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setRecTab('bundle');
-                setProductCarouselPage(0);
-              }}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border shrink-0 ${
-                recTab === 'bundle'
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-              }`}
-            >
-              <Package className="w-3.5 h-3.5 text-purple-400" />
-              <span>Frequently Paired ({bundleProducts.length})</span>
-            </button>
           </div>
 
           {/* Horizontal Scroll-Snap Product Carousel Track */}
@@ -1380,6 +1943,15 @@ export const ProductDetailModal: React.FC = () => {
                 item.mrp,
                 itemPrice
               );
+              const smartTag =
+                smartReasonByProductId.get(item.id) ||
+                (item.isBundle
+                  ? item.badge || 'Bundle Pack'
+                  : recTab === 'upsell'
+                  ? 'Upgrade Pick'
+                  : recTab === 'downsell'
+                  ? 'Value Saver'
+                  : 'Smart Pick');
 
               return (
                 <div
@@ -1388,17 +1960,11 @@ export const ProductDetailModal: React.FC = () => {
                 >
                   <div className="space-y-3">
                     {/* Badge */}
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
-                        {recTab === 'upsell'
-                          ? 'Upgrade Pick'
-                          : recTab === 'downsell'
-                          ? 'Value Saver'
-                          : recTab === 'bundle'
-                          ? 'Pair Add-On'
-                          : 'Store Pick'}
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md truncate">
+                        {smartTag}
                       </span>
-                      <span className="text-[10px] text-slate-400 font-bold uppercase">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase shrink-0">
                         {item.brand}
                       </span>
                     </div>
@@ -1502,11 +2068,20 @@ export const ProductDetailModal: React.FC = () => {
               <X className="w-5 h-5" />
             </button>
             <div className="relative aspect-square max-h-[75vh] w-full flex items-center justify-center bg-black rounded-xl overflow-hidden">
-              <img
-                src={galleryImages[activeImageIdx] || FALLBACK_PRODUCT_IMAGE}
-                alt={product.name}
-                className="max-w-full max-h-full object-contain"
-              />
+              {galleryMedia[activeImageIdx]?.type === 'video' ? (
+                <AutoplaySilentVideo
+                  src={galleryMedia[activeImageIdx].src}
+                  poster={galleryMedia[activeImageIdx].poster || FALLBACK_PRODUCT_IMAGE}
+                  alt={product.name}
+                  className="max-w-full max-h-full w-full h-full object-contain"
+                />
+              ) : (
+                <img
+                  src={galleryImages[activeImageIdx] || FALLBACK_PRODUCT_IMAGE}
+                  alt={product.name}
+                  className="max-w-full max-h-full object-contain"
+                />
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -1527,16 +2102,25 @@ export const ProductDetailModal: React.FC = () => {
               </button>
             </div>
             <div className="flex items-center justify-center gap-2 mt-3">
-              {galleryImages.map((img, i) => (
+              {galleryMedia.map((media, i) => (
                 <button
                   key={i}
                   type="button"
                   onClick={() => setActiveImageIdx(i)}
-                  className={`w-12 h-12 rounded-lg overflow-hidden border-2 p-1 bg-white cursor-pointer ${
+                  className={`w-12 h-12 rounded-lg overflow-hidden border-2 p-0.5 bg-white cursor-pointer ${
                     i === activeImageIdx ? 'border-amber-400' : 'border-transparent opacity-60'
                   }`}
                 >
-                  <img src={img} alt="" className="w-full h-full object-contain" />
+                  {media.type === 'video' ? (
+                    <AutoplaySilentVideo
+                      src={media.src}
+                      poster={media.poster || FALLBACK_PRODUCT_IMAGE}
+                      alt=""
+                      className="w-full h-full object-cover rounded"
+                    />
+                  ) : (
+                    <img src={media.src} alt="" className="w-full h-full object-contain" />
+                  )}
                 </button>
               ))}
             </div>

@@ -320,7 +320,7 @@ export const INITIAL_RIDERS: InHouseRider[] = [
     status: 'available',
     isOnline: true,
     activeDeliveriesCount: 1,
-    codCashInHand: 1599,
+    codCashInHand: 1258,
     aadharNumber: '5412 8901 2345',
     panNumber: 'ABCDE1234F',
     bankAccountNo: '50100452391024',

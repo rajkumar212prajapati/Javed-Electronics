@@ -23,8 +23,8 @@ export async function generateQrDataUrl(text: string, options?: QRCode.QRCodeToD
 }
 
 /**
- * Generate Indian UPI QR specification string
- * Spec: upi://pay?pa={upiId}&pn={payeeName}&am={amount}&tr={transactionRef}&cu=INR
+ * Generate Indian UPI QR specification string (NPCI Spec)
+ * Spec: upi://pay?pa={upiId}&pn={payeeName}&am={amount}&mam={amount}&tr={transactionRef}&cu=INR&mode=02
  */
 export function buildUpiPaymentUri(params: {
   upiId: string;
@@ -32,11 +32,39 @@ export function buildUpiPaymentUri(params: {
   amount: number;
   transactionRef: string;
   note?: string;
+  merchantCategoryCode?: string;
 }): string {
-  const { upiId, payeeName, amount, transactionRef, note = 'Javed Electronics Order' } = params;
-  const encodedName = encodeURIComponent(payeeName);
-  const encodedNote = encodeURIComponent(note);
-  return `upi://pay?pa=${upiId}&pn=${encodedName}&am=${amount.toFixed(2)}&tr=${transactionRef}&tn=${encodedNote}&cu=INR`;
+  const {
+    upiId,
+    payeeName,
+    amount,
+    transactionRef,
+    note = 'Javed Electronics Order',
+    merchantCategoryCode,
+  } = params;
+  const amountStr = amount.toFixed(2);
+  const query = [
+    `pa=${encodeURIComponent(upiId)}`,
+    `pn=${encodeURIComponent(payeeName)}`,
+    `tr=${encodeURIComponent(transactionRef)}`,
+    `tn=${encodeURIComponent(note)}`,
+    `am=${amountStr}`,
+    `mam=${amountStr}`,
+    `cu=INR`,
+    `mode=02`,
+  ];
+  if (merchantCategoryCode && /^\d{4}$/.test(merchantCategoryCode)) {
+    query.push(`mc=${encodeURIComponent(merchantCategoryCode)}`);
+  }
+  return `upi://pay?${query.join('&')}`;
+}
+
+/**
+ * Validates that a launch URI strictly uses an allowed UPI app intent scheme (blocks javascript:/data:/http:)
+ */
+export function isSafeUpiLaunchUri(uri: string): boolean {
+  if (!uri || typeof uri !== 'string') return false;
+  return /^(upi|tez|phonepe|paytmmp|bhim|intent):\/\//i.test(uri.trim());
 }
 
 /**

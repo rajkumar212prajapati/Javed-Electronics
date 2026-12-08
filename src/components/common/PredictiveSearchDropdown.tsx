@@ -80,9 +80,11 @@ const HighlightMatch: React.FC<{ text: string; query: string }> = ({ text, query
   const matchIndex = lowerText.indexOf(q);
 
   if (matchIndex === -1) {
-    // Check individual tokens
+    // Check individual tokens safely (escape RegExp metacharacters to prevent crashes on inputs like "(2m)" or "A+B")
     const tokens = q.split(/\s+/).filter(Boolean);
-    const regex = new RegExp(`(${tokens.join('|')})`, 'gi');
+    if (tokens.length === 0) return <span>{text}</span>;
+    const escapedTokens = tokens.map((tok) => tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const regex = new RegExp(`(${escapedTokens.join('|')})`, 'gi');
     const parts = text.split(regex);
     return (
       <span>

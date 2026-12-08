@@ -86,9 +86,9 @@ export const Footer: React.FC = () => {
               <CreditCard className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h4 className="text-white font-bold text-xs sm:text-sm">COD & Instant UPI QR</h4>
+              <h4 className="text-white font-bold text-xs sm:text-sm">COD &amp; Direct UPI App</h4>
               <p className="text-[11px] sm:text-xs text-pink-100 mt-0.5">
-                Cash on delivery, WhatsApp order, or UPI QR
+                Pay via GPay, PhonePe, Paytm, BHIM, or Cash on Delivery
               </p>
             </div>
           </div>
@@ -117,7 +117,7 @@ export const Footer: React.FC = () => {
           </div>
           <p className="text-xs text-pink-50/95 leading-relaxed">
             {brandingSettings.footerAbout ||
-              'Serving our local community in Lucknow with genuine smartphones, premium audio, fast chargers, smart TVs, and home appliances.'}
+              'Serving Nalasopara, Vasai, Virar & Palghar (Mumbai MMR) with genuine smartphones, audio, smart TVs, home appliances, and authorized doorstep repair services.'}
           </p>
           <div className="pt-1 text-xs text-pink-100">
             <span className="font-bold text-white">GSTIN:</span>{' '}
@@ -201,7 +201,7 @@ export const Footer: React.FC = () => {
                 onClick={() => openPolicyModal('returns')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
-                Returns & Replacement Policy
+                Returns, Refunds &amp; Cancellation Policy
               </button>
             </li>
             <li>
@@ -209,7 +209,7 @@ export const Footer: React.FC = () => {
                 onClick={() => openPolicyModal('warranty')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
-                Brand Warranty & Repair Service
+                Brand Warranty &amp; Service Warranty
               </button>
             </li>
             <li>
@@ -217,7 +217,7 @@ export const Footer: React.FC = () => {
                 onClick={() => openPolicyModal('privacy')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
-                Privacy Policy & Data Security
+                Privacy Policy &amp; DPDP Data Rights
               </button>
             </li>
             <li>
@@ -225,7 +225,15 @@ export const Footer: React.FC = () => {
                 onClick={() => openPolicyModal('terms')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
-                Terms & Conditions
+                Terms &amp; Conditions of Sale
+              </button>
+            </li>
+            <li>
+              <button
+                onClick={() => openPolicyModal('grievance')}
+                className="text-[#fde047] hover:text-white hover:underline font-bold transition-colors cursor-pointer text-left"
+              >
+                Grievance Officer &amp; Consumer Redressal (48h SLA)
               </button>
             </li>
           </ul>
@@ -285,6 +293,14 @@ export const Footer: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-[11px] sm:text-xs">
             <span>Prices inclusive of GST</span>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={() => openPolicyModal('grievance')}
+              className="underline hover:text-[#fde047] cursor-pointer"
+            >
+              National Consumer Helpline: 1915
+            </button>
             <span>·</span>
             <a
               href={whatsappDirectUrl}

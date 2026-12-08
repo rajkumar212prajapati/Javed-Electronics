@@ -12,7 +12,7 @@ import {
   Grid,
   ArrowRight
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { exportSheetsToExcel } from '../../utils/excelHelper';
 import { useStore } from '../../context/StoreContext';
 import { WarehouseZoneType, VelocityTier, ProductCategory } from '../../types';
 import {
@@ -135,7 +135,7 @@ export const BulkBinExcelModal: React.FC<BulkBinExcelModalProps> = ({
     notify(`Added ${newRows.length} generated bin(s) to preview list`);
   };
 
-  const handleDownloadGeneratedExcel = () => {
+  const handleDownloadGeneratedExcel = async () => {
     const newRows = buildGeneratedRows();
     const sheetRows = newRows.map(r => ({
       'Bin Code': r.binCode,
@@ -149,22 +149,17 @@ export const BulkBinExcelModal: React.FC<BulkBinExcelModalProps> = ({
       'Status': r.status
     }));
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(sheetRows);
-    ws['!cols'] = [
-      { wch: 18 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 18 },
-      { wch: 24 },
-      { wch: 15 },
-      { wch: 26 },
-      { wch: 12 }
-    ];
-    XLSX.utils.book_append_sheet(wb, ws, 'Bins Create Template');
     const whCode = currentWarehouse?.code || 'STORE';
-    XLSX.writeFile(wb, `Generated_Bins_${whCode}_${genAisle}_${genRack}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Bins Create Template',
+          rows: sheetRows,
+          colWidths: [18, 12, 12, 12, 18, 24, 15, 26, 12],
+        },
+      ],
+      `Generated_Bins_${whCode}_${genAisle}_${genRack}.xlsx`
+    );
     notify(`Downloaded ${newRows.length} generated bins as Excel (.xlsx)`);
   };
 

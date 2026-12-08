@@ -4,6 +4,18 @@ import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
 import { normalizeEanNumbers } from '../../utils/ean';
 import { EanNumbersInputSection } from './EanNumbersInputSection';
+import { AutoplaySilentVideo, readVideoFileAsMediaUrl } from '../common/AutoplaySilentVideo';
+import { ProductSettlementPreviewCard } from '../common/ProductSettlementPreviewCard';
+import { WarrantyPolicyFormSection } from './WarrantyPolicyFormSection';
+import {
+  WarrantyPolicyState,
+  resolveProductWarrantyPolicy,
+  validateWarrantyPolicy,
+  mergeWarrantyIntoDescription,
+  parseTimeFrameToMonths,
+  formatWarrantyProvidedByLabel,
+  formatWarrantyClaimTypeLabel,
+} from '../../utils/warrantyPolicy';
 import {
   X,
   Save,
@@ -21,6 +33,8 @@ import {
   ExternalLink,
   Info,
   Check,
+  Video,
+  Upload,
 } from 'lucide-react';
 
 interface ProductEditFullScreenModalProps {
@@ -40,12 +54,13 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
   onRequestJeAssured,
   isSuperAdmin = true,
 }) => {
-  const { currentRole, approveProduct, rejectProduct } = useStore();
+  const { currentRole, approveProduct, rejectProduct, deleteProduct, storeChargeSettings, activeOutlet } = useStore();
   const isCatalogueManager = currentRole === 'category_manager' || currentRole === 'catalogue_manager';
   const isCatalogueOrAdmin = isSuperAdmin || isCatalogueManager || currentRole === 'super_admin';
   const canAdjustInventory = !isCatalogueOrAdmin && ['store_manager', 'outlet_owner', 'inventory_manager'].includes(currentRole);
 
   const [activeTab, setActiveTab] = useState<'basic' | 'pricing' | 'stock' | 'assured' | 'media'>('basic');
+  const [confirmDeleteProduct, setConfirmDeleteProduct] = useState(false);
 
   // Form state
   const [name, setName] = useState(product.name);
@@ -81,11 +96,21 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
   const [isNewArrival, setIsNewArrival] = useState(Boolean(product.isNewArrival));
   const [isFestiveDeal, setIsFestiveDeal] = useState(Boolean(product.isFestiveDeal));
 
-  // Content
+  // Content & Warranty/Return Policy
   const [description, setDescription] = useState(product.description || '');
   const [shortDescription, setShortDescription] = useState(product.shortDescription || '');
+  const [warrantyPolicy, setWarrantyPolicy] = useState<WarrantyPolicyState>(() =>
+    resolveProductWarrantyPolicy(product)
+  );
+  const [warrantyError, setWarrantyError] = useState<string | null>(null);
+  const [autoSyncWarrantyDesc, setAutoSyncWarrantyDesc] = useState<boolean>(true);
   const [images, setImages] = useState<string[]>(product.images && product.images.length > 0 ? product.images : ['']);
   const [newImageUrl, setNewImageUrl] = useState('');
+  const [mainVideoUrl, setMainVideoUrl] = useState<string>(product.mainVideoUrl || '');
+  const [useVideoAsBanner, setUseVideoAsBanner] = useState<boolean>(Boolean(product.useVideoAsBanner));
+  const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
+  const [videoUploadNote, setVideoUploadNote] = useState<string | null>(null);
+  const videoFileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Feedback toast
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -94,8 +119,9 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
   if (!isOpen) return null;
 
   const currentSellingPrice = dealPrice > 0 ? dealPrice : regularPrice;
-  const grossMargin = currentSellingPrice - purchaseCost;
-  const grossMarginPct = currentSellingPrice > 0 ? Math.round((grossMargin / currentSellingPrice) * 100) : 0;
+  const exGstNetSelling = Math.round((currentSellingPrice / (1 + (Number(gstRate) || 18) / 100)) * 100) / 100;
+  const grossMargin = Math.round(exGstNetSelling - purchaseCost);
+  const grossMarginPct = exGstNetSelling > 0 ? Math.round((grossMargin / exGstNetSelling) * 100) : 0;
   const availableStock = Math.max(0, onHand - reserved);
 
   const handleAddImage = () => {
@@ -109,6 +135,25 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
     setImages(images.filter((_, idx) => idx !== index));
   };
 
+  const handleMainVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setVideoUploadError(null);
+    setVideoUploadNote(null);
+    try {
+      const result = await readVideoFileAsMediaUrl(file);
+      setMainVideoUrl(result.url);
+      setVideoUploadNote(
+        result.mode === 'data_url'
+          ? `Uploaded "${result.fileName}" (${result.sizeMb} MB) — saved permanently.`
+          : `Loaded "${result.fileName}" (${result.sizeMb} MB) for live autoplay in this session. For permanent multi-session storage of large videos (>1.8 MB), paste a hosted MP4/WebM URL.`
+      );
+    } catch (err) {
+      setVideoUploadError(err instanceof Error ? err.message : 'Failed to load video file.');
+    }
+  };
+
   const handleSave = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
 
@@ -119,6 +164,42 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
       return;
     }
     setEanError(null);
+
+    const polErr = validateWarrantyPolicy(warrantyPolicy);
+    if (polErr) {
+      setWarrantyError(polErr);
+      setActiveTab('basic');
+      return;
+    }
+    setWarrantyError(null);
+
+    const effectiveProvidedBy =
+      warrantyPolicy.openBoxDeliveryEnabled && warrantyPolicy.isWarrantyApplicable
+        ? 'brand'
+        : warrantyPolicy.warrantyProvidedBy;
+    const effectiveWarrantyMonths = warrantyPolicy.isWarrantyApplicable
+      ? parseTimeFrameToMonths(warrantyPolicy.warrantyTimeFrame, product.warrantyMonths || 12)
+      : 0;
+    const effectiveReturnable = warrantyPolicy.openBoxDeliveryEnabled
+      ? false
+      : warrantyPolicy.isReturnable;
+    const effectiveReturnDays = effectiveReturnable
+      ? Math.max(1, warrantyPolicy.returnEligibleDays || 7)
+      : 0;
+
+    const finalWarrantyInfo = warrantyPolicy.isWarrantyApplicable
+      ? `${warrantyPolicy.warrantyTimeFrame.trim()} — ${formatWarrantyProvidedByLabel(
+          effectiveProvidedBy,
+          warrantyPolicy.warrantyProviderName,
+          brand.trim()
+        )} (${formatWarrantyClaimTypeLabel(warrantyPolicy.warrantyClaimType)})`
+      : 'Non-Warranty Product';
+
+    const mergedDescription = mergeWarrantyIntoDescription(
+      description,
+      warrantyPolicy,
+      brand.trim()
+    );
 
     const updatedProduct: Product = {
       ...product,
@@ -138,6 +219,31 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
       purchaseCost: Number(purchaseCost),
       gstRate: Number(gstRate),
       hsnCode: hsnCode.trim(),
+      warrantyMonths: effectiveWarrantyMonths,
+      returnEligibleDays: effectiveReturnDays,
+      warrantyInfo: finalWarrantyInfo,
+      isWarrantyApplicable: warrantyPolicy.isWarrantyApplicable,
+      warrantyTimeFrame: warrantyPolicy.isWarrantyApplicable
+        ? warrantyPolicy.warrantyTimeFrame.trim()
+        : undefined,
+      warrantyProvidedBy: warrantyPolicy.isWarrantyApplicable ? effectiveProvidedBy : undefined,
+      warrantyProviderName:
+        warrantyPolicy.isWarrantyApplicable && warrantyPolicy.warrantyProviderName.trim()
+          ? warrantyPolicy.warrantyProviderName.trim()
+          : undefined,
+      warrantyClaimType: warrantyPolicy.isWarrantyApplicable
+        ? warrantyPolicy.warrantyClaimType
+        : undefined,
+      serviceCenterAddress:
+        warrantyPolicy.isWarrantyApplicable && warrantyPolicy.serviceCenterAddress.trim()
+          ? warrantyPolicy.serviceCenterAddress.trim()
+          : undefined,
+      serviceCenterContact:
+        warrantyPolicy.isWarrantyApplicable && warrantyPolicy.serviceCenterContact.trim()
+          ? warrantyPolicy.serviceCenterContact.trim()
+          : undefined,
+      isReturnable: effectiveReturnable,
+      openBoxDeliveryEnabled: warrantyPolicy.openBoxDeliveryEnabled,
       stock: canAdjustInventory
         ? {
             onHand: Number(onHand),
@@ -154,9 +260,11 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
       isBestSeller,
       isNewArrival,
       isFestiveDeal,
-      description,
+      description: mergedDescription,
       shortDescription,
       images: images.filter((img) => img.trim().length > 0),
+      mainVideoUrl: isJeAssured && mainVideoUrl.trim() ? mainVideoUrl.trim() : undefined,
+      useVideoAsBanner: isJeAssured && Boolean(mainVideoUrl.trim()) ? useVideoAsBanner : false,
     };
 
     onSave(updatedProduct);
@@ -222,6 +330,43 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
               <ShieldCheck className="w-4 h-4 text-slate-950" />
               <span className="hidden sm:inline">JE Assured Badge</span>
             </button>
+          )}
+
+          {isCatalogueOrAdmin && (
+            confirmDeleteProduct ? (
+              <div className="flex items-center gap-1.5 bg-rose-950/80 border border-rose-500/50 rounded-xl px-2.5 py-1">
+                <span className="text-[11px] font-bold text-rose-200 hidden sm:inline">Delete permanently?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = deleteProduct(product.id);
+                    if (res.success) {
+                      onClose();
+                    }
+                  }}
+                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteProduct(false)}
+                  className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg text-[11px] font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteProduct(true)}
+                className="px-3 py-1.5 bg-rose-600/90 hover:bg-rose-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                title="Delete this product permanently"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span className="hidden sm:inline">Delete Product</span>
+              </button>
+            )
           )}
 
           <button
@@ -481,12 +626,32 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                   />
                 </div>
 
+                <WarrantyPolicyFormSection
+                  value={warrantyPolicy}
+                  brandName={brand}
+                  error={warrantyError}
+                  autoSyncDescription={autoSyncWarrantyDesc}
+                  onToggleAutoSyncDescription={setAutoSyncWarrantyDesc}
+                  onSyncNowToDescription={() =>
+                    setDescription((prev) => mergeWarrantyIntoDescription(prev, warrantyPolicy, brand))
+                  }
+                  onChange={(nextPol) => {
+                    setWarrantyPolicy(nextPol);
+                    setWarrantyError(null);
+                    if (autoSyncWarrantyDesc) {
+                      setDescription((prev) =>
+                        mergeWarrantyIntoDescription(prev, nextPol, brand)
+                      );
+                    }
+                  }}
+                />
+
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Detailed Product Description
+                    Detailed Product Description (Includes Warranty &amp; Return Policy Details)
                   </label>
                   <textarea
-                    rows={4}
+                    rows={6}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 leading-relaxed"
@@ -593,27 +758,72 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                 </div>
               )}
 
-              {/* Profit Margin Summary Banner */}
-              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {/* True Net Ex-GST Profit Margin Summary Banner */}
+              <div
+                className={`border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  grossMargin < 0
+                    ? 'bg-rose-50 border-rose-300'
+                    : 'bg-linear-to-r from-blue-50 to-indigo-50 border-blue-200'
+                }`}
+              >
                 <div>
-                  <div className="text-[10px] uppercase font-bold text-blue-700 tracking-wider">
-                    Calculated Gross Profit Margin
+                  <div
+                    className={`text-[10px] uppercase font-bold tracking-wider ${
+                      grossMargin < 0 ? 'text-rose-700' : 'text-blue-700'
+                    }`}
+                  >
+                    {grossMargin < 0
+                      ? 'P&L Alert: Loss-Making SKU After GST!'
+                      : 'Calculated Net Profit Margin (Ex-GST Basis)'}
                   </div>
                   <div className="text-xs text-slate-600">
-                    Selling Price: {formatINR(currentSellingPrice)} • Cost: {formatINR(purchaseCost)}
+                    Selling: {formatINR(currentSellingPrice)} → Net Ex-GST ({gstRate}%):{' '}
+                    <strong>{formatINR(exGstNetSelling)}</strong> • Cost: {formatINR(purchaseCost)}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
                   <div className="text-right">
-                    <div className="text-base font-black text-indigo-900 font-mono">
-                      +{formatINR(grossMargin)}
+                    <div
+                      className={`text-base font-black font-mono ${
+                        grossMargin < 0 ? 'text-rose-700' : 'text-indigo-900'
+                      }`}
+                    >
+                      {grossMargin >= 0 ? '+' : ''}
+                      {formatINR(grossMargin)}
                     </div>
-                    <div className="text-[11px] font-bold text-emerald-700">
-                      {grossMarginPct}% Margin
+                    <div
+                      className={`text-[11px] font-bold ${
+                        grossMargin < 0 ? 'text-rose-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {grossMarginPct}% Ex-GST Margin
                     </div>
                   </div>
                 </div>
               </div>
+
+              {/* Live Commission & Final Settlement Breakdown (applies on current Promo/Sale price if active) */}
+              <ProductSettlementPreviewCard
+                salePrice={currentSellingPrice}
+                regularPrice={regularPrice}
+                isPromoOrSalePrice={Boolean(
+                  (dealPrice > 0 && dealPrice < regularPrice) ||
+                    isFestiveDeal ||
+                    product.isMahaSaleActive
+                )}
+                promoLabel={
+                  product.isMahaSaleActive
+                    ? 'Maha Sale Promo Price'
+                    : isFestiveDeal
+                    ? 'Festive Sale Price'
+                    : dealPrice > 0 && dealPrice < regularPrice
+                    ? 'Promotion / Deal Price'
+                    : undefined
+                }
+                categoryId={categoryId}
+                outletCommissionRate={activeOutlet?.commissionRate}
+                chargeSettings={storeChargeSettings}
+              />
             </div>
           )}
 
@@ -869,7 +1079,168 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
 
           {/* TAB 5: MEDIA & IMAGES */}
           {activeTab === 'media' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-5">
+            <div className="space-y-5">
+              {/* JE VERIFIED FRONT / MAIN AUTOPLAY VIDEO (Catalogue Manager & Super Admin) */}
+              <div className="bg-white rounded-2xl border border-indigo-200 p-5 sm:p-6 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                      <Video className="w-4 h-4 text-indigo-600" />
+                      <span>Front / Main Product Video (JE Verified Exclusive)</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Autoplays continuously in a loop with zero pause, forward, or playback buttons. Clicking the video redirects customers directly to the product page.
+                    </p>
+                  </div>
+                  <span
+                    className={`self-start sm:self-auto px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                      isJeAssured
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    {isJeAssured ? 'JE Verified Active' : 'Requires JE Verified'}
+                  </span>
+                </div>
+
+                {!isCatalogueOrAdmin ? (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
+                    <Info className="w-4 h-4 text-slate-400 shrink-0" />
+                    <span>
+                      Only a <strong>Catalogue Manager</strong> (or Super Admin) can upload or edit the main front video for JE Verified products.
+                    </span>
+                  </div>
+                ) : !isJeAssured ? (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 text-xs text-amber-900">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold">Enable JE Verified (JE Assured) to attach a front product video</p>
+                        <p className="text-amber-800/90 mt-0.5">
+                          Front/main autoplay videos are reserved exclusively for JE Verified products.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsJeAssured(true)}
+                      className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1.5"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Enable JE Verified</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    {/* Left Controls */}
+                    <div className="lg:col-span-7 space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          ref={videoFileInputRef}
+                          type="file"
+                          accept="video/mp4,video/webm,video/quicktime,video/*"
+                          onChange={handleMainVideoFileUpload}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => videoFileInputRef.current?.click()}
+                          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Upload Video File (MP4 / WebM)</span>
+                        </button>
+                        {mainVideoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMainVideoUrl('');
+                              setUseVideoAsBanner(false);
+                              setVideoUploadNote(null);
+                              setVideoUploadError(null);
+                            }}
+                            className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove Video</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Or Paste Direct Video URL (.mp4 / .webm)
+                        </label>
+                        <input
+                          type="url"
+                          value={mainVideoUrl}
+                          onChange={(e) => {
+                            setMainVideoUrl(e.target.value);
+                            setVideoUploadError(null);
+                          }}
+                          placeholder="https://example.com/product-showcase.mp4"
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                        />
+                      </div>
+
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={useVideoAsBanner}
+                          disabled={!mainVideoUrl.trim()}
+                          onChange={(e) => setUseVideoAsBanner(e.target.checked)}
+                          className="mt-0.5 rounded border-indigo-400 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <div className="text-xs">
+                          <span className="font-bold text-slate-900 block">
+                            Also feature this video as Homepage Banner
+                          </span>
+                          <span className="text-slate-600 text-[11px]">
+                            Displays this looping control-free video in the homepage spotlight &amp; featured video banner slot. Clicking redirects straight to this product page.
+                          </span>
+                        </div>
+                      </label>
+
+                      {videoUploadError && (
+                        <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold">
+                          {videoUploadError}
+                        </div>
+                      )}
+                      {videoUploadNote && (
+                        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-medium">
+                          {videoUploadNote}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right Live Autoplay Preview */}
+                    <div className="lg:col-span-5">
+                      <div className="text-[11px] font-bold text-slate-600 mb-1.5 flex items-center justify-between">
+                        <span>Storefront Front Card Preview</span>
+                        <span className="text-[10px] font-mono text-indigo-600">Autoplay • Loop • Zero Controls</span>
+                      </div>
+                      <div className="relative w-44 sm:w-48 aspect-[4/5] rounded-2xl overflow-hidden bg-slate-900 border border-slate-300 shadow-sm mx-auto lg:mx-0">
+                        {mainVideoUrl.trim() ? (
+                          <AutoplaySilentVideo
+                            src={mainVideoUrl.trim()}
+                            poster={images[0]}
+                            alt={name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 p-4 text-center">
+                            <Video className="w-7 h-7 mb-1.5 opacity-60" />
+                            <span className="text-[11px] font-semibold">No front video uploaded</span>
+                            <span className="text-[10px] text-slate-500 mt-0.5">Upload MP4/WebM or paste URL</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-5">
               <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2 flex items-center gap-2">
                 <ImageIcon className="w-4 h-4 text-indigo-600" />
                 <span>Product Imagery &amp; Photo Gallery</span>
@@ -922,6 +1293,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                   <span>Add Image</span>
                 </button>
               </div>
+            </div>
             </div>
           )}
         </div>

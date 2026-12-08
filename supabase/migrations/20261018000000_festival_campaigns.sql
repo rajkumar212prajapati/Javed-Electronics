@@ -91,29 +91,19 @@ CREATE POLICY "Public can view active published festival campaigns"
   );
 
 -- Policy B: Authenticated Admins have full access (select, insert, update, delete)
+-- Strictly trusts server-controlled app_metadata / service_role (never user-editable raw_user_meta_data)
 DROP POLICY IF EXISTS "Admins have full access to festival campaigns" ON public.festival_campaigns;
 CREATE POLICY "Admins have full access to festival campaigns"
   ON public.festival_campaigns
   FOR ALL
   TO authenticated
   USING (
-    -- Checks if user has admin role in app metadata or profile
     (auth.jwt() -> 'app_metadata' ->> 'role') IN ('super_admin', 'store_manager') OR
-    (auth.jwt() ->> 'role') = 'service_role' OR
-    EXISTS (
-      SELECT 1 FROM auth.users 
-      WHERE auth.users.id = auth.uid() 
-      AND (auth.users.raw_user_meta_data->>'role') IN ('super_admin', 'store_manager')
-    )
+    (auth.jwt() ->> 'role') = 'service_role'
   )
   WITH CHECK (
     (auth.jwt() -> 'app_metadata' ->> 'role') IN ('super_admin', 'store_manager') OR
-    (auth.jwt() ->> 'role') = 'service_role' OR
-    EXISTS (
-      SELECT 1 FROM auth.users 
-      WHERE auth.users.id = auth.uid() 
-      AND (auth.users.raw_user_meta_data->>'role') IN ('super_admin', 'store_manager')
-    )
+    (auth.jwt() ->> 'role') = 'service_role'
   );
 
 -- 6. Supabase Storage: Setup festival-banners bucket (Optional / recommended)
