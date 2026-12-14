@@ -76,6 +76,9 @@ export const ServerAdminSessionUnlockCard: React.FC<ServerAdminSessionUnlockCard
         setStatusSuccess(result.message);
         onUnlocked();
       } else {
+        if (result.status === 409 && isFirstRun) {
+          setAuthMode(result.mode || 'env_configured');
+        }
         setStatusError(result.message);
       }
     } catch (err) {

@@ -781,21 +781,32 @@ const aiLimiter = createRateLimiter(25, 60 * 1000);
 const shippingLimiter = createRateLimiter(30, 60 * 1000);
 const mapplsLimiter = createRateLimiter(60, 60 * 1000);
 
-app.get('/api/admin/auth/status', (req, res) => {
+const handleAdminAuthStatus = (req: express.Request, res: express.Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
   const envConfigured = getEnvAdminPasscode().length > 0;
   const isClaimed = envConfigured || Boolean(claimedAdminHash);
   return res.json({
     ok: true,
     mode: envConfigured ? 'env_configured' : claimedAdminHash ? 'claimed' : 'unclaimed',
+    envConfigured,
     isClaimed,
     authenticated: verifyAdminBearerToken(req),
   });
-});
+};
 
-app.post('/api/admin/auth/claim', adminAuthLimiter, (req, res) => {
-  if (getEnvAdminPasscode().length > 0 || claimedAdminHash) {
+const handleAdminAuthClaim = (req: express.Request, res: express.Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  if (getEnvAdminPasscode().length > 0) {
     return res.status(409).json({
       ok: false,
+      mode: 'env_configured',
+      error: 'Admin passcode is already configured via ADMIN_API_PASSCODE. Please unlock with your configured passcode.',
+    });
+  }
+  if (claimedAdminHash) {
+    return res.status(409).json({
+      ok: false,
+      mode: 'claimed',
       error: 'Admin passcode is already configured. Please sign in with your existing passcode.',
     });
   }
@@ -830,9 +841,10 @@ app.post('/api/admin/auth/claim', adminAuthLimiter, (req, res) => {
     token,
     message: 'Server admin passcode claimed and session unlocked.',
   });
-});
+};
 
-app.post('/api/admin/auth/login', adminAuthLimiter, (req, res) => {
+const handleAdminAuthLogin = (req: express.Request, res: express.Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
   const passcode = String(req.body?.passcode || '').trim();
   if (!passcode) {
     return res.status(400).json({ ok: false, error: 'Admin passcode is required.' });
@@ -882,9 +894,10 @@ app.post('/api/admin/auth/login', adminAuthLimiter, (req, res) => {
     detail: 'Super Admin server session verified.',
   });
   return res.json({ ok: true, token, message: 'Admin session verified.' });
-});
+};
 
-app.post('/api/admin/auth/logout', (req, res) => {
+const handleAdminAuthLogout = (req: express.Request, res: express.Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
   const authHeader = req.get('authorization') || '';
   if (authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
@@ -917,7 +930,18 @@ app.post('/api/admin/auth/logout', (req, res) => {
     detail: 'Server Bearer & cross-subdomain cookie session invalidated.',
   });
   return res.json({ ok: true });
-});
+};
+
+app.get('/api/admin/auth/status', handleAdminAuthStatus);
+app.post('/api/admin/auth/claim', adminAuthLimiter, handleAdminAuthClaim);
+app.post('/api/admin/auth/login', adminAuthLimiter, handleAdminAuthLogin);
+app.post('/api/admin/auth/logout', handleAdminAuthLogout);
+
+// Canonical aliases for Vercel / operational admin session & setup endpoints
+app.get('/api/admin/session', handleAdminAuthStatus);
+app.post('/api/admin/session', adminAuthLimiter, handleAdminAuthLogin);
+app.delete('/api/admin/session', handleAdminAuthLogout);
+app.post('/api/admin/setup', adminAuthLimiter, handleAdminAuthClaim);
 
 // ============================================================================
 // CENTRALIZED RBAC & IMMUTABLE AUDIT LOG APIs (DENY-BY-DEFAULT)
