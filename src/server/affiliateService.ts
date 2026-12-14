@@ -47,6 +47,7 @@ import {
   round2,
 } from '../utils/affiliateEngine.ts';
 import { getServerSupabaseAdmin } from './supabaseAdmin.ts';
+import { getRuntimeDataDir } from './runtimePaths.ts';
 
 export interface AffiliateActor {
   id: string;
@@ -88,7 +89,7 @@ export type ServiceResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; error: string };
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = getRuntimeDataDir();
 const STATE_FILE = path.join(DATA_DIR, 'influencer-affiliate-state.json');
 
 function isIsolatedTestMode(): boolean {

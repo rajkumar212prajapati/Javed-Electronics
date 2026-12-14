@@ -1,11 +1,11 @@
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { getRuntimeDataDir, isServerlessRuntime } from './src/server/runtimePaths.ts';
 import {
   DEFAULT_RBAC_ROLES,
   RBAC_MODULES,
@@ -32,6 +32,7 @@ import {
   checkServerDatabaseHealth,
   fetchAuthoritativeProductPrices,
   getServerSupabaseAdmin,
+  getServerSupabaseStatus,
   syncAuditLogToPostgres,
   syncUpiIntentToPostgres,
 } from './src/server/supabaseAdmin.ts';
@@ -86,7 +87,7 @@ app.use((req, res, next) => {
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-Requested-With, X-Simulated-Host, X-Affiliate-Preview-Role'
+        'Content-Type, Authorization, X-Requested-With, X-Simulated-Host, X-Device-Session-Token, X-Affiliate-Preview-Role, X-Affiliate-Preview-User-Id, X-Affiliate-Preview-Email'
       );
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     } else if (req.method === 'OPTIONS') {
@@ -264,10 +265,11 @@ function createRateLimiter(maxRequests: number, windowMs: number) {
   };
 }
 
-const SERVER_DATA_DIR = path.resolve(__dirname, 'data');
+const SERVER_DATA_DIR = getRuntimeDataDir();
 const ADMIN_AUTH_FILE = path.resolve(SERVER_DATA_DIR, 'admin-auth.json');
 const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const activeAdminSessions = new Map<string, number>();
+const revokedAdminTokens = new Set<string>();
 
 interface StoredAdminHash {
   salt: string;
@@ -322,20 +324,77 @@ function getEnvAdminPasscode(): string {
   return String(process.env.ADMIN_API_PASSCODE || '').trim();
 }
 
+function resolveDeterministicSessionSecret(): string {
+  const explicit = String(process.env.RBAC_SESSION_SECRET || '').trim();
+  if (explicit) return explicit;
+  const fallbackSeed =
+    String(process.env.ADMIN_API_PASSCODE || '').trim() ||
+    String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (fallbackSeed) {
+    return crypto
+      .createHash('sha256')
+      .update(`je-rbac-session-v1:${fallbackSeed}`)
+      .digest('hex');
+  }
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const RBAC_SESSION_SECRET = resolveDeterministicSessionSecret();
+
 function issueAdminBearerToken(): string {
-  const token = crypto.randomBytes(32).toString('hex');
-  activeAdminSessions.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
+  const now = Date.now();
+  const exp = now + ADMIN_SESSION_TTL_MS;
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: 'server-super-admin',
+      role: 'super_admin',
+      iat: now,
+      exp,
+      jti: crypto.randomBytes(12).toString('hex'),
+    }),
+    'utf-8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', RBAC_SESSION_SECRET)
+    .update(`jeadm.${payload}`)
+    .digest('hex');
+  const token = `jeadm.${payload}.${sig}`;
+  activeAdminSessions.set(token, exp);
   if (activeAdminSessions.size > 500) {
-    const now = Date.now();
-    for (const [k, exp] of activeAdminSessions.entries()) {
-      if (now > exp) activeAdminSessions.delete(k);
+    for (const [k, expiresAt] of activeAdminSessions.entries()) {
+      if (now > expiresAt) activeAdminSessions.delete(k);
     }
   }
   return token;
 }
 
-const RBAC_SESSION_SECRET =
-  String(process.env.RBAC_SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+function verifySignedAdminBearerToken(token: string): boolean {
+  if (!token.startsWith('jeadm.')) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  const [, payloadB64, sigHex] = parts;
+  if (!payloadB64 || !sigHex || !/^[a-f0-9]{64}$/i.test(sigHex)) return false;
+  const expectedSig = crypto
+    .createHmac('sha256', RBAC_SESSION_SECRET)
+    .update(`jeadm.${payloadB64}`)
+    .digest('hex');
+  if (!timingSafeCompareHex(sigHex.toLowerCase(), expectedSig.toLowerCase())) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf-8')) as {
+      sub?: string;
+      role?: string;
+      exp?: number;
+    };
+    return (
+      parsed.sub === 'server-super-admin' &&
+      parsed.role === 'super_admin' &&
+      typeof parsed.exp === 'number' &&
+      Date.now() < parsed.exp
+    );
+  } catch {
+    return false;
+  }
+}
 
 interface ServerRbacSessionRecord {
   subject: RbacSubject;
@@ -416,23 +475,93 @@ function verifySignedRbacTokenFormat(token: string): boolean {
   if (dotIdx <= 5) return false;
   const rawTokenId = token.slice(5, dotIdx);
   const providedSig = token.slice(dotIdx + 1);
+  if (!/^[a-f0-9]{64}$/i.test(providedSig)) return false;
   const expectedSig = crypto
     .createHmac('sha256', RBAC_SESSION_SECRET)
     .update(rawTokenId)
     .digest('hex');
-  return timingSafeCompareHex(providedSig, expectedSig);
+  return timingSafeCompareHex(providedSig.toLowerCase(), expectedSig.toLowerCase());
 }
 
-function issueRbacBearerToken(subject: RbacSubject): string {
-  const rawTokenId = crypto.randomBytes(24).toString('hex');
-  const signedToken = signRbacTokenPayload(rawTokenId);
+function verifyStatelessRbacToken(token: string): RbacSubject | null {
+  if (!token.startsWith('rbac2.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, payloadB64, sigHex] = parts;
+  if (!payloadB64 || !sigHex || !/^[a-f0-9]{64}$/i.test(sigHex)) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', RBAC_SESSION_SECRET)
+    .update(`rbac2.${payloadB64}`)
+    .digest('hex');
+  if (!timingSafeCompareHex(sigHex.toLowerCase(), expectedSig.toLowerCase())) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf-8')) as {
+      sub?: Partial<RbacSubject> & { phone?: string };
+      exp?: number;
+    };
+    if (!parsed || typeof parsed.exp !== 'number' || Date.now() >= parsed.exp) return null;
+    const sub = parsed.sub;
+    if (!sub || !sub.id || !sub.role || sub.isActive === false) return null;
+    const rebuilt: RbacSubject & { phone?: string } = {
+      id: String(sub.id),
+      name: String(sub.name || 'User'),
+      email: String(sub.email || ''),
+      role: String(sub.role),
+      department: sub.department,
+      additionalRoles: Array.isArray(sub.additionalRoles) ? sub.additionalRoles : undefined,
+      outletId: sub.outletId,
+      isAuthenticated: true,
+      isActive: true,
+      adminApprovalStatus: sub.adminApprovalStatus || 'approved',
+    };
+    if (sub.phone) {
+      rebuilt.phone = String(sub.phone);
+    }
+    return rebuilt;
+  } catch {
+    return null;
+  }
+}
+
+function issueRbacBearerToken(subject: RbacSubject & { phone?: string }): string {
+  const now = Date.now();
+  const expiresAt = now + ADMIN_SESSION_TTL_MS;
+  const normalizedSubject: RbacSubject & { phone?: string } = {
+    ...subject,
+    isAuthenticated: true,
+  };
+  const payloadB64 = Buffer.from(
+    JSON.stringify({
+      sub: {
+        id: normalizedSubject.id,
+        name: normalizedSubject.name,
+        email: normalizedSubject.email,
+        phone: normalizedSubject.phone,
+        role: normalizedSubject.role,
+        department: normalizedSubject.department,
+        additionalRoles: normalizedSubject.additionalRoles,
+        outletId: normalizedSubject.outletId,
+        isActive: normalizedSubject.isActive !== false,
+        adminApprovalStatus: normalizedSubject.adminApprovalStatus || 'approved',
+      },
+      iat: now,
+      exp: expiresAt,
+      jti: crypto.randomBytes(12).toString('hex'),
+    }),
+    'utf-8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', RBAC_SESSION_SECRET)
+    .update(`rbac2.${payloadB64}`)
+    .digest('hex');
+  const signedToken = `rbac2.${payloadB64}.${sig}`;
+
   activeRbacSessions.set(signedToken, {
-    subject: { ...subject, isAuthenticated: true },
-    issuedAt: Date.now(),
-    expiresAt: Date.now() + ADMIN_SESSION_TTL_MS,
+    subject: normalizedSubject,
+    issuedAt: now,
+    expiresAt,
   });
   if (activeRbacSessions.size > 1000) {
-    const now = Date.now();
     for (const [k, rec] of activeRbacSessions.entries()) {
       if (now > rec.expiresAt) activeRbacSessions.delete(k);
     }
@@ -459,15 +588,15 @@ function resolveServerRbacSubject(req: express.Request): RbacSubject | null {
     }
   }
 
-  if (!token) return null;
+  if (!token || revokedAdminTokens.has(token)) return null;
 
-  // 1. Check legacy/super-admin server session tokens (backward-compatible)
+  // 1. Check super-admin server session tokens (in-memory + stateless HMAC across serverless instances)
   const adminExp = activeAdminSessions.get(token);
-  if (adminExp) {
-    if (Date.now() > adminExp) {
-      activeAdminSessions.delete(token);
-      return null;
-    }
+  const validInMemoryAdmin = typeof adminExp === 'number' && Date.now() <= adminExp;
+  if (adminExp && !validInMemoryAdmin) {
+    activeAdminSessions.delete(token);
+  }
+  if (validInMemoryAdmin || verifySignedAdminBearerToken(token)) {
     return {
       id: 'server-super-admin',
       name: fromCookie
@@ -482,7 +611,20 @@ function resolveServerRbacSubject(req: express.Request): RbacSubject | null {
     };
   }
 
-  // 2. Check HMAC-signed RBAC session tokens
+  // 2. Check stateless HMAC-signed RBAC session tokens (works across multiple serverless instances)
+  if (token.startsWith('rbac2.')) {
+    const cached = activeRbacSessions.get(token);
+    if (cached) {
+      if (Date.now() > cached.expiresAt) {
+        activeRbacSessions.delete(token);
+        return null;
+      }
+      return cached.subject;
+    }
+    return verifyStatelessRbacToken(token);
+  }
+
+  // 3. Check legacy HMAC-signed in-memory RBAC session tokens
   if (!verifySignedRbacTokenFormat(token)) return null;
   const session = activeRbacSessions.get(token);
   if (!session) return null;
@@ -748,13 +890,19 @@ app.post('/api/admin/auth/logout', (req, res) => {
     const token = authHeader.slice(7).trim();
     activeAdminSessions.delete(token);
     activeRbacSessions.delete(token);
+    revokedAdminTokens.add(token);
     orderSecurityService.revokeTokensForSession(token);
   }
   const cookies = parseCookiesFromHeader(req.get('cookie'));
   if (cookies[SESSION_COOKIE_NAME]) {
-    activeAdminSessions.delete(cookies[SESSION_COOKIE_NAME]);
-    activeRbacSessions.delete(cookies[SESSION_COOKIE_NAME]);
-    orderSecurityService.revokeTokensForSession(cookies[SESSION_COOKIE_NAME]);
+    const cookieToken = cookies[SESSION_COOKIE_NAME];
+    activeAdminSessions.delete(cookieToken);
+    activeRbacSessions.delete(cookieToken);
+    revokedAdminTokens.add(cookieToken);
+    orderSecurityService.revokeTokensForSession(cookieToken);
+  }
+  if (revokedAdminTokens.size > 1000) {
+    revokedAdminTokens.clear();
   }
   clearCrossSubdomainSessionCookie(req, res);
   appendServerAuditLog({
@@ -2185,7 +2333,7 @@ shiprocketRouter.post('/auth', requireRbacPermission('dispatch', 'configure'), a
       message: 'Running in simulated demonstration mode (Shiprocket credentials not provided in env).',
     });
   } catch {
-    return res.status(500).json({ error: 'Shiprocket authentication error' });
+    return res.status(500).json({ ok: false, error: 'Shiprocket authentication error' });
   }
 });
 
@@ -2193,7 +2341,7 @@ shiprocketRouter.post('/create-order', requireRbacPermission('dispatch', 'create
   try {
     const payload = req.body;
     if (!payload || !payload.order_id) {
-      return res.status(400).json({ error: 'Order details and order_id are required.' });
+      return res.status(400).json({ ok: false, error: 'Order details and order_id are required.' });
     }
 
     const token = await getShiprocketAuthToken();
@@ -2268,7 +2416,7 @@ shiprocketRouter.post('/create-order', requireRbacPermission('dispatch', 'create
       message: 'Order created in simulated mode (Shiprocket demo fallback)',
     });
   } catch (error: any) {
-    return res.status(500).json({ error: error.message || 'Failed to create shipment' });
+    return res.status(500).json({ ok: false, error: 'Failed to create shipment.' });
   }
 });
 
@@ -2276,7 +2424,7 @@ shiprocketRouter.post('/generate-awb', requireRbacPermission('dispatch', 'assign
   try {
     const { shipment_id, courier_id } = req.body;
     if (!shipment_id) {
-      return res.status(400).json({ error: 'shipment_id is required to assign AWB.' });
+      return res.status(400).json({ ok: false, error: 'shipment_id is required to assign AWB.' });
     }
 
     const token = await getShiprocketAuthToken();
@@ -2324,16 +2472,20 @@ shiprocketRouter.post('/generate-awb', requireRbacPermission('dispatch', 'assign
       isSimulated: true,
       message: 'Simulated AWB generated successfully (Demo Mode)',
     });
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message || 'Failed to generate AWB' });
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Failed to generate AWB.' });
   }
 });
 
 shiprocketRouter.get('/track/:identifier', async (req: express.Request, res: express.Response) => {
+  const subject = resolveServerRbacSubject(req);
+  if (!subject || !subject.isAuthenticated || subject.isActive === false) {
+    return res.status(401).json({ ok: false, error: 'Authentication required to track shipments.' });
+  }
   try {
-    const identifier = req.params.identifier;
-    if (!identifier) {
-      return res.status(400).json({ error: 'Identifier (AWB code or Order ID) is required.' });
+    const identifier = String(req.params.identifier || '').trim();
+    if (!identifier || identifier.length > 64 || !/^[A-Za-z0-9_-]+$/.test(identifier)) {
+      return res.status(400).json({ ok: false, error: 'Valid AWB code or Order ID is required.' });
     }
 
     const token = await getShiprocketAuthToken();
@@ -2366,8 +2518,8 @@ shiprocketRouter.get('/track/:identifier', async (req: express.Request, res: exp
     }
 
     return res.json(generateSimulatedTracking(identifier));
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message || 'Failed to retrieve tracking' });
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Failed to retrieve tracking.' });
   }
 });
 
@@ -2375,7 +2527,7 @@ shiprocketRouter.post('/sync-status', requireRbacPermission('dispatch', 'edit'),
   try {
     const { orderId, awbCode, isCod } = req.body;
     if (!orderId || !awbCode) {
-      return res.status(400).json({ error: 'orderId and awbCode are required for status synchronization.' });
+      return res.status(400).json({ ok: false, error: 'orderId and awbCode are required for status synchronization.' });
     }
 
     const token = await getShiprocketAuthToken();
@@ -2441,8 +2593,8 @@ shiprocketRouter.post('/sync-status', requireRbacPermission('dispatch', 'edit'),
     };
 
     return res.json(result);
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message || 'Status sync failed' });
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Status sync failed.' });
   }
 });
 
@@ -3260,7 +3412,7 @@ interface TwaConfigState {
   updatedAt: string;
 }
 
-const TWA_DATA_DIR = path.resolve(__dirname, 'data');
+const TWA_DATA_DIR = getRuntimeDataDir();
 const TWA_CONFIG_FILE = path.resolve(TWA_DATA_DIR, 'twa-config.json');
 const TWA_PLACEHOLDER_FP =
   '00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00';
@@ -7016,8 +7168,8 @@ app.post('/api/domains/session/supabase', adminAuthLimiter, async (req: RequestW
     });
 
     return res.json({ ok: true, token: rbacToken, subject });
-  } catch (err: any) {
-    return res.status(500).json({ ok: false, error: err?.message || 'Supabase token verification failed.' });
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Supabase token verification failed.' });
   }
 });
 
@@ -7027,13 +7179,19 @@ app.post('/api/domains/session/logout', (req, res) => {
     const token = authHeader.slice(7).trim();
     activeAdminSessions.delete(token);
     activeRbacSessions.delete(token);
+    revokedAdminTokens.add(token);
     orderSecurityService.revokeTokensForSession(token);
   }
   const cookies = parseCookiesFromHeader(req.get('cookie'));
   if (cookies[SESSION_COOKIE_NAME]) {
-    activeAdminSessions.delete(cookies[SESSION_COOKIE_NAME]);
-    activeRbacSessions.delete(cookies[SESSION_COOKIE_NAME]);
-    orderSecurityService.revokeTokensForSession(cookies[SESSION_COOKIE_NAME]);
+    const cookieToken = cookies[SESSION_COOKIE_NAME];
+    activeAdminSessions.delete(cookieToken);
+    activeRbacSessions.delete(cookieToken);
+    revokedAdminTokens.add(cookieToken);
+    orderSecurityService.revokeTokensForSession(cookieToken);
+  }
+  if (revokedAdminTokens.size > 1000) {
+    revokedAdminTokens.clear();
   }
   clearCrossSubdomainSessionCookie(req, res);
   return res.json({ ok: true });
@@ -7094,6 +7252,16 @@ function requireAuthenticatedOrderSubject(
 // Customer password login -> server-signed customer-only RBAC session (never elevates role)
 app.post('/api/orders/session/customer', adminAuthLimiter, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  const isProdWithLiveDb =
+    (process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production') &&
+    getServerSupabaseStatus().configured &&
+    process.env.ALLOW_DEMO_ACCOUNTS !== '1';
+  if (isProdWithLiveDb) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Demo customer login is disabled in production. Please sign in with your verified account.',
+    });
+  }
   const identifier = String(req.body?.identifier || '').trim().toLowerCase();
   const password = String(req.body?.password || '').trim();
   if (!identifier || !password) {
@@ -7282,8 +7450,44 @@ app.get('/api/orders/:orderId', orderLookupLimiter, (req, res) => {
   return res.status(404).json({ ok: false, error: ORDER_ACCESS_DENIED_MESSAGE });
 });
 
+// JSON 404 fallback for unmatched /api/* endpoints (never return raw HTML to API callers)
+app.use('/api', (_req, res) => {
+  return res.status(404).json({ ok: false, error: 'API endpoint not found.' });
+});
+
+// Global Express JSON error handler for /api/* routes (prevents raw HTML 500 crashes)
+app.use(
+  (
+    err: unknown,
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    const status =
+      typeof (err as { status?: unknown })?.status === 'number'
+        ? (err as { status: number }).status
+        : typeof (err as { statusCode?: unknown })?.statusCode === 'number'
+          ? (err as { statusCode: number }).statusCode
+          : 500;
+    const rawMessage = err instanceof Error ? err.message : 'Internal server error';
+    console.error(`[API Error] ${req.method} ${req.originalUrl}:`, err);
+    if (req.originalUrl.startsWith('/api') || req.accepts('json')) {
+      return res.status(status >= 400 && status < 600 ? status : 500).json({
+        ok: false,
+        error: status >= 500 ? 'Internal server error. Please retry.' : rawMessage,
+      });
+    }
+    return res.status(status >= 400 && status < 600 ? status : 500).type('text/plain').send('Internal server error');
+  }
+);
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
+    const vitePkg = 'vite';
+    const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -7399,6 +7603,10 @@ async function startServer() {
 
 export { app };
 
-if (process.env.RBAC_TEST_MODE !== '1' && process.env.VERCEL !== '1') {
+const isDirectMainEntry =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (process.env.RBAC_TEST_MODE !== '1' && !isServerlessRuntime() && isDirectMainEntry) {
   startServer();
 }

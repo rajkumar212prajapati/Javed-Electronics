@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { fileURLToPath } from 'url';
+import { getRuntimeDataDir } from './runtimePaths.ts';
 import {
   API_PREFIX_ALLOWED_DOMAIN_MODULES,
   DEFAULT_DOMAIN_MAPPINGS,
@@ -25,10 +25,7 @@ import type {
 } from '../types/domainRouting.ts';
 import type { RbacModuleId } from '../types/rbac.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DATA_DIR = path.resolve(__dirname, '../../data');
+const DATA_DIR = getRuntimeDataDir();
 const DOMAIN_CONFIG_FILE = path.resolve(DATA_DIR, 'domain-routing-config.json');
 
 interface PersistedDomainState {
@@ -318,8 +315,32 @@ export function isAllowedCorsOrigin(origin: string | undefined | null): boolean 
     if (mapping.aliases?.some((a) => normalizeHostname(a) === host)) return true;
   }
 
-  // Allow dev / preview hostnames (localhost, *.run.app, *.vercel.app)
-  if (isDevPassthroughHost(host, DEV_PASSTHROUGH_HOST_SUFFIXES)) {
+  // Allow this deployment's own Vercel/Cloud Run/APP_URL hostnames
+  const ownDeploymentHosts = [
+    process.env.VERCEL_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.APP_URL,
+  ]
+    .map((val) => {
+      const s = String(val || '').trim();
+      if (!s) return '';
+      try {
+        return normalizeHostname(s.includes('://') ? new URL(s).hostname : s);
+      } catch {
+        return normalizeHostname(s);
+      }
+    })
+    .filter(Boolean);
+  if (ownDeploymentHosts.includes(host)) {
+    return true;
+  }
+
+  // Allow dev / preview passthrough suffixes ONLY outside strict production mode
+  const explicitEnv = String(process.env.APP_ENV || process.env.VERCEL_ENV || '')
+    .trim()
+    .toLowerCase();
+  const isStrictProduction = explicitEnv === 'production';
+  if (!isStrictProduction && isDevPassthroughHost(host, DEV_PASSTHROUGH_HOST_SUFFIXES)) {
     return true;
   }
 

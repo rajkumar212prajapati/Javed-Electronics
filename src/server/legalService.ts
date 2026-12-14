@@ -10,7 +10,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { resolveWritableDataFile } from './runtimePaths.ts';
 import { getServerSupabaseAdmin } from './supabaseAdmin.ts';
 import {
   extractPlainTextFromLegalHtml,
@@ -32,9 +32,7 @@ import type {
   TermsAcceptanceLog,
 } from '../types/legal.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const STATE_FILE = path.resolve(__dirname, '../../data/legal_cms_state.json');
+const STATE_FILE = resolveWritableDataFile('legal_cms_state.json');
 
 const VALID_DOC_TYPES = new Set<LegalDocumentType>([
   'terms',

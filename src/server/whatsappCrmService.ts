@@ -16,7 +16,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { resolveWritableDataFile } from './runtimePaths.ts';
 import ExcelJS from 'exceljs';
 import { getServerSupabaseAdmin } from './supabaseAdmin.ts';
 import type {
@@ -57,9 +57,7 @@ import type {
   WhatsAppTemplateRecord,
 } from '../types/whatsappCrm.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const STATE_FILE = path.resolve(__dirname, '../../data/whatsapp_crm_state.json');
+const STATE_FILE = resolveWritableDataFile('whatsapp_crm_state.json');
 
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
 const STOP_KEYWORDS = new Set([

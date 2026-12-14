@@ -37,6 +37,8 @@ import {
   sqftToSqm,
 } from '../utils/darkStoreMath.ts';
 
+import { getRuntimeDataDir } from './runtimePaths.ts';
+
 export interface ExpansionActor {
   id: string;
   name: string;
@@ -52,7 +54,7 @@ interface DarkStorePersistenceState {
   auditLogs: DarkStoreAuditEntry[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = getRuntimeDataDir();
 const STATE_FILE = path.join(DATA_DIR, 'dark-store-expansion-state.json');
 
 function isIsolatedTestMode(): boolean {

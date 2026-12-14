@@ -11,7 +11,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { resolveWritableDataFile } from './runtimePaths.ts';
 import { getServerSupabaseAdmin } from './supabaseAdmin.ts';
 import { PRIMARY_BRANCH } from '../config/branches.ts';
 import { legalService } from './legalService.ts';
@@ -41,9 +41,7 @@ import type {
   UserGranularConsentRecord,
 } from '../types/compliance.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const STATE_FILE = path.resolve(__dirname, '../../data/indian_compliance_state.json');
+const STATE_FILE = resolveWritableDataFile('indian_compliance_state.json');
 
 export interface ComplianceActor {
   id: string;

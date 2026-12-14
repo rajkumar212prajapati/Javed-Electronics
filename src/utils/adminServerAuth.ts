@@ -29,7 +29,10 @@ export async function fetchAdminServerAuthStatus(): Promise<{
     credentials: 'include',
     headers: getAdminAuthHeaders(),
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Admin auth server unavailable (${res.status}).`);
+  }
   return {
     mode: data?.mode || 'unclaimed',
     isClaimed: Boolean(data?.isClaimed),
@@ -53,7 +56,14 @@ export async function claimOrLoginAdminServer(
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.ok || !data?.token) {
-    return { ok: false, message: data?.error || 'Server admin verification failed.' };
+    return {
+      ok: false,
+      message:
+        data?.error ||
+        (res.status >= 500
+          ? `Server error (${res.status}) while verifying admin session.`
+          : 'Server admin verification failed.'),
+    };
   }
   setAdminServerToken(String(data.token));
   return { ok: true, message: data.message || 'Server admin session unlocked.' };

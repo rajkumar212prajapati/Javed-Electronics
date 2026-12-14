@@ -286,6 +286,7 @@ export async function queryAdminDeviceRegistry(params?: {
 }> {
   const res = await fetch('/api/admin/devices/registry', {
     method: 'POST',
+    credentials: 'include',
     headers: buildDeviceHeaders(true),
     body: JSON.stringify(params || {}),
   });

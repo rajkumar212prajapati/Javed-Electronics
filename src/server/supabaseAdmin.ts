@@ -15,7 +15,32 @@ export interface ServerSupabaseStatus {
   mode: 'postgresql_live' | 'ephemeral_fallback';
 }
 
+export function isTestIsolatedEnvironment(): boolean {
+  if (process.env.ALLOW_TEST_SUPABASE_WRITES === '1') {
+    return false;
+  }
+  return (
+    process.env.NODE_ENV === 'test' ||
+    process.env.RBAC_TEST_MODE === '1' ||
+    process.env.LEGAL_TEST_ISOLATED === '1' ||
+    process.env.DEVICE_TEST_ISOLATED === '1' ||
+    process.env.WHATSAPP_TEST_ISOLATED === '1' ||
+    process.env.DARK_STORE_TEST_ISOLATED === '1' ||
+    process.env.AFFILIATE_TEST_ISOLATED === '1' ||
+    process.env.DOMAIN_TEST_ISOLATED === '1' ||
+    process.env.COMPLIANCE_TEST_ISOLATED === '1'
+  );
+}
+
 export function getServerSupabaseStatus(): ServerSupabaseStatus {
+  if (isTestIsolatedEnvironment()) {
+    return {
+      configured: false,
+      urlConfigured: false,
+      serviceRoleConfigured: false,
+      mode: 'ephemeral_fallback',
+    };
+  }
   const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
   const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   const urlConfigured = url.startsWith('https://') && url !== 'https://your-project.supabase.co';
@@ -30,6 +55,7 @@ export function getServerSupabaseStatus(): ServerSupabaseStatus {
 }
 
 export function getServerSupabaseAdmin(): SupabaseClient | null {
+  if (isTestIsolatedEnvironment()) return null;
   const status = getServerSupabaseStatus();
   if (!status.configured) return null;
 
@@ -67,7 +93,9 @@ export async function checkServerDatabaseHealth(): Promise<{
     return {
       connected: false,
       mode: 'ephemeral_fallback',
-      error: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not configured on server.',
+      error: isTestIsolatedEnvironment()
+        ? 'Isolated test mode active (production database writes disabled).'
+        : 'Database service not configured on server.',
     };
   }
 
@@ -77,6 +105,7 @@ export async function checkServerDatabaseHealth(): Promise<{
   }
 
   const startedAt = Date.now();
+  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
   try {
     const { error } = await client.from('branches').select('id').limit(1);
     const latencyMs = Date.now() - startedAt;
@@ -85,7 +114,7 @@ export async function checkServerDatabaseHealth(): Promise<{
         connected: false,
         mode: 'postgresql_live',
         latencyMs,
-        error: `${error.code || 'DB_ERR'}: ${error.message}`,
+        error: isProd ? 'Database connectivity check failed.' : `${error.code || 'DB_ERR'}: ${error.message}`,
       };
     }
     return { connected: true, mode: 'postgresql_live', latencyMs };
@@ -94,7 +123,11 @@ export async function checkServerDatabaseHealth(): Promise<{
       connected: false,
       mode: 'postgresql_live',
       latencyMs: Date.now() - startedAt,
-      error: err instanceof Error ? err.message : 'Database connection check failed.',
+      error: isProd
+        ? 'Database connectivity check failed.'
+        : err instanceof Error
+          ? err.message
+          : 'Database connection check failed.',
     };
   }
 }

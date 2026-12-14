@@ -11,7 +11,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { resolveWritableDataFile } from './runtimePaths.ts';
 import { getServerSupabaseAdmin } from './supabaseAdmin.ts';
 import { isValidDeviceUuid, parseUserAgentDevice } from '../utils/deviceDetection.ts';
 import type {
@@ -30,9 +30,7 @@ import type {
   UserDeviceSummaryView,
 } from '../types/device.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const STATE_FILE = path.resolve(__dirname, '../../data/device_registry_state.json');
+const STATE_FILE = resolveWritableDataFile('device_registry_state.json');
 
 const DEFAULT_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const INACTIVE_DEVICE_THRESHOLD_MS = 30 * 24 * 60 * 60 * 1000; // 30 days

@@ -36,11 +36,11 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/index.ts"
+      "destination": "/api/index.mjs"
     },
     {
       "source": "/.well-known/(.*)",
-      "destination": "/api/index.ts"
+      "destination": "/api/index.mjs"
     },
     {
       "source": "/((?!assets/|pwa-|icon|apple-touch-icon|favicon\\.ico|manifest\\.webmanifest|sw\\.js|workbox-).*)",
