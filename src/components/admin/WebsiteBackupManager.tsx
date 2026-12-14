@@ -115,18 +115,15 @@ export const WebsiteBackupManager: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="rounded-2xl bg-linear-to-r from-slate-900 via-slate-800 to-indigo-950 text-white p-5 sm:p-6 shadow-sm border border-slate-700">
+      {/* Top Header */}
+      <div className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 text-[11px] font-bold">
-              <Database className="w-3.5 h-3.5" />
-              Super Admin Full Site Data Control
-            </span>
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+          <div className="space-y-1 min-w-0">
+            <div className="text-xs text-slate-500">Super Admin Full Site Data Control</div>
+            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
               Full Website Backup, Restore &amp; Data Reset
             </h2>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+            <p className="text-xs text-slate-500 max-w-2xl">
               Take an instant full-website snapshot at any time (products, categories, orders, accounts, Service Store
               listings &amp; requests, branding, coupons, payouts, and settings), restore from any backup file, or wipe all data cleanly.
             </p>
@@ -134,15 +131,15 @@ export const WebsiteBackupManager: React.FC = () => {
           <button
             type="button"
             onClick={() => setSnapshotTick((t) => t + 1)}
-            className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold flex items-center gap-1.5 self-start cursor-pointer"
+            className="px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 self-start cursor-pointer shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
             <span>Refresh Live Stats</span>
           </button>
         </div>
 
         {/* Live Data Snapshot Metrics */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mt-5 pt-4 border-t border-white/10">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mt-4 pt-4 border-t border-slate-100">
           {[
             { label: 'Products', value: counts.products },
             { label: 'Orders', value: counts.orders },
@@ -150,11 +147,11 @@ export const WebsiteBackupManager: React.FC = () => {
             { label: 'Service Requests', value: counts.serviceRequests },
             { label: 'Storage Modules', value: `${liveSnapshot.summary.totalKeys} (${liveSnapshot.summary.totalSizeKb} KB)` },
           ].map((stat) => (
-            <div key={stat.label} className="bg-white/8 rounded-xl px-3 py-2.5 border border-white/10">
-              <span className="text-[10px] uppercase tracking-wider text-slate-300 font-semibold block">
+            <div key={stat.label} className="bg-slate-50/80 rounded-lg px-3 py-2 border border-slate-200/80">
+              <span className="text-[11px] text-slate-500 font-medium block">
                 {stat.label}
               </span>
-              <span className="text-sm sm:text-base font-extrabold text-white mt-0.5 block">
+              <span className="text-sm sm:text-base font-semibold text-slate-900 tabular-nums mt-0.5 block">
                 {stat.value}
               </span>
             </div>

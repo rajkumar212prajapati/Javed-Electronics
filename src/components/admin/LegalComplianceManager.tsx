@@ -3,18 +3,22 @@ import {
   AlertTriangle,
   Archive,
   ArrowUpDown,
+  Building2,
   CheckCircle2,
   Clock,
+  Cookie,
   Download,
   Edit3,
   Eye,
   FileCheck2,
   FilePlus2,
+  FileSearch,
   FileText,
   History,
   Lock,
   RefreshCw,
   RotateCcw,
+  Scale,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -61,6 +65,10 @@ import {
 import { LegalRichTextEditor } from './LegalRichTextEditor';
 import { LegalDocumentRenderer } from '../common/LegalDocumentRenderer';
 import { ServerAdminSessionUnlockCard } from './ServerAdminSessionUnlockCard';
+import {
+  ComplianceGovernancePanels,
+  type GovernancePanelTab,
+} from './ComplianceGovernancePanels';
 
 interface LegalComplianceManagerProps {
   currentAdminId: string;
@@ -77,7 +85,12 @@ interface LegalComplianceManagerProps {
   onShowToast?: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-type ComplianceSubTab = 'documents' | 'tracker' | 'exports' | 'retention';
+type ComplianceSubTab =
+  | 'documents'
+  | 'tracker'
+  | 'exports'
+  | 'retention'
+  | GovernancePanelTab;
 
 interface ConfirmDialogState {
   title: string;
@@ -123,6 +136,7 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
   onShowToast,
 }) => {
   const [subTab, setSubTab] = useState<ComplianceSubTab>('documents');
+  const [governanceRefreshSignal, setGovernanceRefreshSignal] = useState(0);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
 
@@ -236,9 +250,10 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
     setBannerError(null);
     try {
       const docs = await fetchAdminLegalDocuments();
-      setDocuments(docs);
+      const safeDocs = Array.isArray(docs) ? docs : [];
+      setDocuments(safeDocs);
       if (historyDoc) {
-        const refreshed = docs.find((d) => d.id === historyDoc.id) || null;
+        const refreshed = safeDocs.find((d) => d.id === historyDoc.id) || null;
         setHistoryDoc(refreshed);
       }
     } catch (err) {
@@ -255,7 +270,7 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
   const loadAuditLogs = useCallback(async () => {
     try {
       const logs = await fetchAdminLegalAuditLogs(150);
-      setAuditLogs(logs);
+      setAuditLogs(Array.isArray(logs) ? logs : []);
     } catch {
       // Non-blocking
     }
@@ -278,9 +293,11 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
         page: trackerPage,
         pageSize: 20,
       });
-      setTrackerStats(res.stats);
-      setTrackerRows(res.rows);
-      setTrackerTotalRows(res.totalRows);
+      if (res?.stats) {
+        setTrackerStats(res.stats);
+      }
+      setTrackerRows(Array.isArray(res?.rows) ? res.rows : []);
+      setTrackerTotalRows(typeof res?.totalRows === 'number' ? res.totalRows : 0);
     } catch (err) {
       setBannerError(
         err instanceof Error ? err.message : 'Unable to load consent tracker records.'
@@ -305,7 +322,7 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
     setExportsLoading(true);
     try {
       const logs = await fetchAdminLegalExportLogs(100);
-      setExportLogs(logs);
+      setExportLogs(Array.isArray(logs) ? logs : []);
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Failed to load export history.');
     } finally {
@@ -317,16 +334,18 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
     setRetentionLoading(true);
     try {
       const res = await fetchAdminLegalRetention();
-      setRetentionSettings(res.settings);
-      setRetentionRuns(res.runs);
-      setEligiblePreviewCount(res.eligiblePreviewCount);
-      setProtectedCount(res.protectedCount);
-      setRetDaysInput(res.settings.retentionDays);
-      setRetAutoCleanupInput(res.settings.autoCleanupEnabled);
-      setRetPreserveActiveInput(res.settings.preserveActiveVersionConsents);
-      setRetPreserveHoldInput(res.settings.preserveLegalHold);
-      setRetDpdpAckInput(res.settings.dpdpReviewAcknowledged);
-      setRetDpdpNotesInput(res.settings.dpdpReviewNotes || '');
+      if (res?.settings) {
+        setRetentionSettings(res.settings);
+        setRetDaysInput(res.settings.retentionDays ?? 30);
+        setRetAutoCleanupInput(Boolean(res.settings.autoCleanupEnabled));
+        setRetPreserveActiveInput(res.settings.preserveActiveVersionConsents !== false);
+        setRetPreserveHoldInput(res.settings.preserveLegalHold !== false);
+        setRetDpdpAckInput(Boolean(res.settings.dpdpReviewAcknowledged));
+        setRetDpdpNotesInput(res.settings.dpdpReviewNotes || '');
+      }
+      setRetentionRuns(Array.isArray(res?.runs) ? res.runs : []);
+      setEligiblePreviewCount(typeof res?.eligiblePreviewCount === 'number' ? res.eligiblePreviewCount : 0);
+      setProtectedCount(typeof res?.protectedCount === 'number' ? res.protectedCount : 0);
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Failed to load retention settings.');
     } finally {
@@ -347,8 +366,9 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
   }, [subTab, loadDocuments, loadTracker, loadExportLogs, loadRetention]);
 
   const filteredDocuments = useMemo(() => {
-    if (docTypeFilter === 'all') return documents;
-    return documents.filter((d) => d.documentType === docTypeFilter);
+    const safeDocs = Array.isArray(documents) ? documents : [];
+    if (docTypeFilter === 'all') return safeDocs;
+    return safeDocs.filter((d) => d.documentType === docTypeFilter);
   }, [documents, docTypeFilter]);
 
   // =========================================================================
@@ -540,8 +560,8 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
         userName: row.userName,
         email: row.email,
         role: row.role,
-        compliant: data.compliant,
-        history: data.history,
+        compliant: Boolean(data?.compliant),
+        history: Array.isArray(data?.history) ? data.history : [],
       });
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Unable to fetch user consent history.', 'error');
@@ -640,10 +660,10 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
         dpdpReviewAcknowledged: retDpdpAckInput,
         dpdpReviewNotes: retDpdpNotesInput,
       });
-      setRetentionSettings(updated.settings);
-      setRetentionRuns(updated.runs);
-      setEligiblePreviewCount(updated.eligiblePreviewCount);
-      setProtectedCount(updated.protectedCount);
+      if (updated?.settings) setRetentionSettings(updated.settings);
+      setRetentionRuns(Array.isArray(updated?.runs) ? updated.runs : []);
+      setEligiblePreviewCount(typeof updated?.eligiblePreviewCount === 'number' ? updated.eligiblePreviewCount : 0);
+      setProtectedCount(typeof updated?.protectedCount === 'number' ? updated.protectedCount : 0);
       notify('Retention & DPDP compliance settings saved.');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to save retention settings.', 'error');
@@ -660,15 +680,15 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
       tone: 'amber',
       onConfirm: async () => {
         const res = await runAdminLegalRetentionCleanup();
-        setRetentionSettings(res.settings);
-        setRetentionRuns(res.runs);
-        setEligiblePreviewCount(res.eligiblePreviewCount);
-        setProtectedCount(res.protectedCount);
-        if (res.run.status === 'skipped') {
+        if (res?.settings) setRetentionSettings(res.settings);
+        setRetentionRuns(Array.isArray(res?.runs) ? res.runs : []);
+        setEligiblePreviewCount(typeof res?.eligiblePreviewCount === 'number' ? res.eligiblePreviewCount : 0);
+        setProtectedCount(typeof res?.protectedCount === 'number' ? res.protectedCount : 0);
+        if (res?.run?.status === 'skipped') {
           notify(res.run.errorMessage || 'Cleanup skipped pending DPDP review.', 'error');
         } else {
           notify(
-            `Cleanup finished: ${res.run.deletedCount} expired record(s) removed, ${res.run.preservedCount} protected.`
+            `Cleanup finished: ${res?.run?.deletedCount ?? 0} expired record(s) removed, ${res?.run?.preservedCount ?? 0} protected.`
           );
         }
       },
@@ -701,6 +721,12 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
             {(
               [
+                { id: 'monitor', label: 'Compliance Monitor', icon: ShieldCheck },
+                { id: 'profile', label: 'Business & Officer', icon: Building2 },
+                { id: 'grievances', label: 'Grievance Desk', icon: Scale },
+                { id: 'deletions', label: 'DPDP Deletions', icon: Trash2 },
+                { id: 'cookies_consents', label: 'Cookies & Consents', icon: Cookie },
+                { id: 'integrations_scanners', label: '3P Registry & Scanners', icon: FileSearch },
                 { id: 'documents', label: 'Manage Legal Documents', icon: FileText },
                 { id: 'tracker', label: 'Consent Tracker', icon: Users },
                 { id: 'exports', label: 'Export History', icon: Download },
@@ -714,7 +740,7 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setSubTab(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
                     active
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -732,13 +758,14 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
         <div className="mt-3">
           <ServerAdminSessionUnlockCard
             title="Unlock Server Admin Session for Legal Compliance"
-            description="Legal documents, consent logs, and retention controls are protected by server-side RBAC. Unlock your server admin session once to load live data."
+            description="Legal documents, consent logs, grievances, DPDP deletion requests, and compliance scanners are protected by server-side RBAC. Unlock your server admin session once to load live data."
             onUnlocked={() => {
               setBannerError(null);
               if (subTab === 'documents') void loadDocuments();
               else if (subTab === 'tracker') void loadTracker();
               else if (subTab === 'exports') void loadExportLogs();
               else if (subTab === 'retention') void loadRetention();
+              else setGovernanceRefreshSignal((s) => s + 1);
             }}
           />
         </div>
@@ -767,6 +794,23 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
           </div>
         )}
       </div>
+
+      {/* INDIAN COMPLIANCE GOVERNANCE SUB-TABS */}
+      {(subTab === 'monitor' ||
+        subTab === 'profile' ||
+        subTab === 'grievances' ||
+        subTab === 'deletions' ||
+        subTab === 'cookies_consents' ||
+        subTab === 'integrations_scanners') && (
+        <ComplianceGovernancePanels
+          activeTab={subTab}
+          currentAdminId={currentAdminId}
+          currentAdminName={currentAdminName}
+          canConfigure={permissions.canConfigure || permissions.canEdit}
+          onNotify={notify}
+          refreshSignal={governanceRefreshSignal}
+        />
+      )}
 
       {/* ================================================================= */}
       {/* SUB-TAB 1: MANAGE LEGAL DOCUMENTS (CMS)                            */}
@@ -1049,12 +1093,12 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
           {/* 6 KPI Summary Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
-              { label: 'Registered Users', value: trackerStats.totalRegisteredUsers, accent: 'text-slate-900' },
-              { label: 'Accepted Users', value: trackerStats.totalAcceptedUsers, accent: 'text-emerald-700' },
-              { label: 'Pending Users', value: trackerStats.pendingUsers, accent: 'text-rose-700' },
-              { label: 'Acceptance Rate', value: `${trackerStats.acceptancePercentage}%`, accent: 'text-blue-700' },
-              { label: 'Total Consent Logs', value: trackerStats.totalConsentRecords, accent: 'text-indigo-700' },
-              { label: 'Accepted (24h)', value: trackerStats.recentlyAcceptedCount24h, accent: 'text-teal-700' },
+              { label: 'Registered Users', value: trackerStats?.totalRegisteredUsers ?? 0, accent: 'text-slate-900' },
+              { label: 'Accepted Users', value: trackerStats?.totalAcceptedUsers ?? 0, accent: 'text-emerald-700' },
+              { label: 'Pending Users', value: trackerStats?.pendingUsers ?? 0, accent: 'text-rose-700' },
+              { label: 'Acceptance Rate', value: `${trackerStats?.acceptancePercentage ?? 100}%`, accent: 'text-blue-700' },
+              { label: 'Total Consent Logs', value: trackerStats?.totalConsentRecords ?? 0, accent: 'text-indigo-700' },
+              { label: 'Accepted (24h)', value: trackerStats?.recentlyAcceptedCount24h ?? 0, accent: 'text-teal-700' },
             ].map((card) => (
               <div
                 key={card.label}
@@ -1220,14 +1264,14 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
                         Loading consent compliance records...
                       </td>
                     </tr>
-                  ) : trackerRows.length === 0 ? (
+                  ) : (trackerRows || []).length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-8 text-center text-slate-400">
                         No consent records match the selected filters.
                       </td>
                     </tr>
                   ) : (
-                    trackerRows.map((row) => (
+                    (trackerRows || []).map((row) => (
                       <tr key={row.rowId} className="hover:bg-slate-50/80">
                         <td className="py-2.5 px-3">
                           <div className="font-bold text-slate-900">{row.userName}</div>
@@ -1316,7 +1360,7 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
             {/* Pagination Footer */}
             <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
               <span>
-                Showing {trackerRows.length} of {trackerTotalRows} record(s)
+                Showing {(trackerRows || []).length} of {trackerTotalRows ?? 0} record(s)
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -1377,14 +1421,14 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {exportLogs.length === 0 ? (
+                {(exportLogs || []).length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-slate-400">
                       No Excel exports recorded yet.
                     </td>
                   </tr>
                 ) : (
-                  exportLogs.map((exp) => (
+                  (exportLogs || []).map((exp) => (
                     <tr key={exp.id} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3 whitespace-nowrap text-slate-600">
                         {formatUtc(exp.exportedAt)}
@@ -1629,7 +1673,7 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="p-4 border-b border-slate-200">
               <h4 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
-                Cleanup Execution History ({retentionRuns.length})
+                Cleanup Execution History ({(retentionRuns || []).length})
               </h4>
             </div>
             <div className="overflow-x-auto">
@@ -1646,14 +1690,14 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {retentionRuns.length === 0 ? (
+                  {(retentionRuns || []).length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-6 text-center text-slate-400">
                         No retention cleanup runs executed yet.
                       </td>
                     </tr>
                   ) : (
-                    retentionRuns.map((run) => (
+                    (retentionRuns || []).map((run) => (
                       <tr key={run.id} className="hover:bg-slate-50">
                         <td className="py-2 px-3 whitespace-nowrap text-slate-600">
                           {formatUtc(run.completedAt)}
@@ -1986,12 +2030,12 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto space-y-2.5 text-xs">
-              {userHistoryModal.history.length === 0 ? (
+              {(userHistoryModal.history || []).length === 0 ? (
                 <p className="text-slate-500 text-center py-6">
                   No recorded acceptances for this user yet.
                 </p>
               ) : (
-                userHistoryModal.history.map((item) => (
+                (userHistoryModal.history || []).map((item) => (
                   <div
                     key={item.id}
                     className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1"

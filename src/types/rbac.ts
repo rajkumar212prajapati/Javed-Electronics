@@ -81,6 +81,8 @@ export type RbacModuleId =
   | 'fraud_risk'
   | 'legal_compliance'
   | 'whatsapp_crm'
+  | 'business_expansion'
+  | 'influencer_affiliate'
   | 'system_settings';
 
 export interface RbacModuleDefinition {

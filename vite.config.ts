@@ -158,6 +158,23 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(process.cwd(), '.'),
       },
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+    },
+    optimizeDeps: {
+      entries: ['index.html', 'src/**/*.{ts,tsx}'],
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'leaflet',
+        'qrcode',
+        '@supabase/supabase-js',
+        'exceljs',
+      ],
+      holdUntilCrawlEnd: true,
     },
     build: {
       chunkSizeWarningLimit: 1800,

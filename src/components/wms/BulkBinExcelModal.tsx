@@ -187,30 +187,30 @@ export const BulkBinExcelModal: React.FC<BulkBinExcelModalProps> = ({
     <div className="fixed inset-0 z-[80] bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl w-full max-w-5xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col">
         {/* Header */}
-        <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between border-b border-slate-800 shrink-0">
+        <div className="bg-white text-slate-900 px-5 py-4 flex items-center justify-between border-b border-slate-200 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-[#0F7652]">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-black text-base sm:text-lg tracking-tight">
-                  Bulk Bin Excel Import & Export (.xlsx)
+                <h3 className="font-semibold text-base tracking-tight text-slate-900">
+                  Bulk Bin Excel Import &amp; Export (.xlsx)
                 </h3>
                 {currentWarehouse && (
-                  <span className="text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    {currentWarehouse.name} ({currentWarehouse.code})
+                  <span className="text-xs font-medium text-[#0F7652]">
+                    · {currentWarehouse.name} ({currentWarehouse.code})
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-500">
                 Download existing bins in Excel, generate bulk bin sheets, or upload an Excel file to create/update bins in one click
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

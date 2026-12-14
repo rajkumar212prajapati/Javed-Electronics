@@ -220,30 +220,27 @@ export const HomepageLayoutManager: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner & Feedback */}
-      <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 rounded-2xl p-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg border border-blue-800/40">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-black uppercase tracking-wider bg-blue-500 text-white px-2.5 py-0.5 rounded">
-              HOMEPAGE ARCHITECT & CMS
-            </span>
-            <span className="text-xs text-blue-200">
-              100% Admin Configurable
-            </span>
+      {/* Top Header & Feedback */}
+      <div className="bg-white rounded-xl p-4 sm:p-5 text-slate-900 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-slate-200/90">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs text-slate-500">
+            <span>Homepage Architect &amp; CMS</span>
+            <span aria-hidden="true">·</span>
+            <span>100% Admin Configurable</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black mt-1 tracking-tight text-white">
-            Customise All 9 Homepage Sections & Layout
+          <h2 className="text-lg sm:text-xl font-semibold mt-1 tracking-tight text-slate-900">
+            Customise All 9 Homepage Sections &amp; Layout
           </h2>
-          <p className="text-xs text-slate-300 mt-1 max-w-2xl">
+          <p className="text-xs text-slate-500 mt-1 max-w-2xl">
             Reorder sections, toggle visibility, customize festive campaigns, flash sales, budget slabs, companion combos, and bank offers with instant live reflection on the storefront.
           </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           {savedNotification && (
-            <span className="flex items-center gap-1 text-xs font-bold text-emerald-300 bg-emerald-950/80 border border-emerald-500/40 px-3 py-1.5 rounded-lg animate-fade-in">
-              <Check className="w-4 h-4 text-emerald-400" />
-              Saved & Live!
+            <span className="flex items-center gap-1 text-xs font-medium text-[#0F7652] bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg">
+              <Check className="w-3.5 h-3.5" />
+              Saved &amp; Live
             </span>
           )}
 
@@ -252,16 +249,16 @@ export const HomepageLayoutManager: React.FC = () => {
               resetHomepageSettings();
               triggerSaveNotification();
             }}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-200 transition-colors cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
             <span>Reset Defaults</span>
           </button>
         </div>
       </div>
 
       {/* Sub-Tabs Navigation */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 border-b border-slate-200 scrollbar-none">
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 scrollbar-none">
         {[
           { id: 'sections_order', label: '1. Master Order & Visibility', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0" /> },
           { id: 'festive', label: '2. Festive Base', icon: <Sparkles className="w-3.5 h-3.5 shrink-0" /> },
@@ -277,10 +274,10 @@ export const HomepageLayoutManager: React.FC = () => {
           <button
             key={tab.id}
             onClick={() => setActiveSubTab(tab.id as any)}
-            className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 sm:px-3 sm:py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer min-h-[36px] ${
+            className={`shrink-0 flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
               activeSubTab === tab.id
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                ? 'border-[#0F7652] text-[#0F7652]'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
             {tab.icon}

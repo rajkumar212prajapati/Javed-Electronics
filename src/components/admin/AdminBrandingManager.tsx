@@ -785,9 +785,9 @@ export const AdminBrandingManager: React.FC = () => {
               </div>
 
               {/* SAVE / PUBLISH BAR */}
-              <div className="bg-slate-900 p-4 sm:p-5 rounded-xl border border-slate-800 text-white flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+              <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/90 text-slate-900 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
                 <div className="flex-1 max-w-md">
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     Audit Note / Reason for Update
                   </label>
                   <input
@@ -795,7 +795,7 @@ export const AdminBrandingManager: React.FC = () => {
                     value={changeReason}
                     onChange={(e) => setChangeReason(e.target.value)}
                     placeholder="e.g. Changed festival headline and primary accent color"
-                    className="w-full text-xs px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-white placeholder:text-slate-500"
+                    className="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F7652]"
                     required
                   />
                 </div>
@@ -804,10 +804,10 @@ export const AdminBrandingManager: React.FC = () => {
                   <button
                     type="submit"
                     disabled={!isSuperAdmin}
-                    className="flex items-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 text-white font-bold text-xs rounded-lg shadow-md transition-all cursor-pointer min-h-[40px]"
+                    className="flex items-center gap-2 px-5 py-2.5 bg-[#0F7652] hover:bg-[#0D6546] disabled:bg-slate-300 text-white font-medium text-xs rounded-lg transition-colors cursor-pointer min-h-[40px]"
                   >
                     <Save className="w-4 h-4" />
-                    <span>Save & Publish Changes</span>
+                    <span>Save &amp; Publish Changes</span>
                   </button>
                 </div>
               </div>

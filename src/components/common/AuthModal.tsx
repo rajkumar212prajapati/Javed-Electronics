@@ -6,6 +6,7 @@ import {
   submitUserLegalConsent,
 } from '../../services/legalService';
 import type { PublishedLegalDocumentView } from '../../types/legal';
+import { recordUserGranularConsent } from '../../services/complianceService';
 import { LegalDocumentRenderer } from './LegalDocumentRenderer';
 import {
   X,
@@ -70,6 +71,8 @@ export const AuthModal: React.FC = () => {
 
   // Mandatory Legal Terms & Privacy Policy consent state (ALWAYS unchecked by default)
   const [acceptedMandatoryTerms, setAcceptedMandatoryTerms] = useState(false);
+  // Optional Marketing & Promotional Alerts consent state (ALWAYS separate & unchecked by default)
+  const [acceptedMarketingConsent, setAcceptedMarketingConsent] = useState(false);
   const [mandatoryLegalDocs, setMandatoryLegalDocs] = useState<PublishedLegalDocumentView[]>([]);
   const [previewLegalDoc, setPreviewLegalDoc] = useState<PublishedLegalDocumentView | null>(null);
 
@@ -99,6 +102,7 @@ export const AuthModal: React.FC = () => {
       setAuthMode(authInitialMode === 'customer_register' ? 'customer_register' : 'customer_login');
       setStatusMessage(null);
       setAcceptedMandatoryTerms(false);
+      setAcceptedMarketingConsent(false);
       fetchPublishedLegalDocuments({ mandatoryOnly: true, role: 'customer' })
         .then((docs) => setMandatoryLegalDocs(docs))
         .catch(() => {
@@ -276,6 +280,34 @@ export const AuthModal: React.FC = () => {
           }).catch(() => {
             // If offline/transient failure, LegalConsentGateModal will prompt cleanly
           });
+        }
+        void recordUserGranularConsent({
+          userId: res.user.id,
+          userRole: res.user.role || 'customer',
+          purpose: 'registration_terms',
+          isMandatory: true,
+          sourceForm: 'customer_registration_modal',
+          policyType: 'terms',
+          policyVersionId: mandatoryLegalDocs.find((d) => d.documentType === 'terms')?.versionId || null,
+          policyVersionLabel: String(
+            mandatoryLegalDocs.find((d) => d.documentType === 'terms')?.versionNumber || '1.0'
+          ),
+          explicitlyChecked: true,
+        }).catch(() => {});
+        if (acceptedMarketingConsent) {
+          void recordUserGranularConsent({
+            userId: res.user.id,
+            userRole: res.user.role || 'customer',
+            purpose: 'marketing_whatsapp',
+            isMandatory: false,
+            sourceForm: 'customer_registration_modal',
+            policyType: 'privacy',
+            policyVersionId: mandatoryLegalDocs.find((d) => d.documentType === 'privacy')?.versionId || null,
+            policyVersionLabel: String(
+              mandatoryLegalDocs.find((d) => d.documentType === 'privacy')?.versionNumber || '1.0'
+            ),
+            explicitlyChecked: true,
+          }).catch(() => {});
         }
       }
       setStatusMessage({
@@ -713,6 +745,23 @@ export const AuthModal: React.FC = () => {
                           Privacy Policy
                         </button>{' '}
                         of Javed Electronics.
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* Separate Optional Marketing & Promotional Updates Consent (Unchecked by Default - DPDP Sec. 6) */}
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={acceptedMarketingConsent}
+                        onChange={(e) => setAcceptedMarketingConsent(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600 cursor-pointer shrink-0"
+                      />
+                      <span className="text-[11px] text-slate-600 leading-relaxed">
+                        <strong className="text-slate-800">Optional:</strong> Send me promotional
+                        offers, festival deals, and newsletter updates via WhatsApp/Email. You can
+                        withdraw this optional consent anytime from your Privacy &amp; Data settings.
                       </span>
                     </label>
                   </div>

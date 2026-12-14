@@ -721,26 +721,26 @@ export const CustomerSupportChatbot: React.FC = () => {
       {isOpen && (
         <div className="fixed bottom-20 right-2 sm:right-6 z-50 w-[96vw] sm:w-[410px] h-[580px] max-h-[84vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-300">
           {/* Chat Header */}
-          <div className="p-3.5 sm:p-4 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white flex items-center justify-between shrink-0 shadow-md">
+          <div className="p-3.5 sm:p-4 bg-white border-b border-slate-200 text-slate-900 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="relative">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white shadow-inner">
+                <div className="w-9 h-9 rounded-lg bg-[#0F7652] flex items-center justify-center text-white">
                   <Bot className="w-5 h-5" />
                 </div>
-                <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 border-2 border-slate-900 rounded-full" />
+                <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full" />
               </div>
 
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <h3 className="font-extrabold text-xs sm:text-sm tracking-tight truncate">
+                  <h3 className="font-semibold text-xs sm:text-sm tracking-tight text-slate-900 truncate">
                     {chatbotAiSettings?.botName || 'Javed Support AI'}
                   </h3>
-                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-500/30 text-blue-300 border border-blue-400/30 uppercase">
-                    {activeOutlet?.city || settings.city || 'MMR & Lucknow'}
+                  <span className="text-[11px] font-medium text-slate-500 truncate">
+                    · {activeOutlet?.city || settings.city || 'MMR & Lucknow'}
                   </span>
                 </div>
-                <p className="text-[10px] text-slate-300 truncate">
-                  Instant answers for orders, stores & bulk rules
+                <p className="text-[11px] text-slate-500 truncate">
+                  Instant answers for orders, stores &amp; bulk rules
                 </p>
               </div>
             </div>
@@ -751,7 +751,7 @@ export const CustomerSupportChatbot: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleEscalateNow('general')}
-                  className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-[#0F7652] text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                   title="Connect to StudioOS Customer Executive"
                 >
                   <Headphones className="w-3 h-3" />
@@ -760,14 +760,14 @@ export const CustomerSupportChatbot: React.FC = () => {
               )}
               <button
                 onClick={handleClearHistory}
-                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800/80 transition-colors cursor-pointer"
+                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
                 title="Reset chat"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800/80 transition-colors cursor-pointer"
+                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
                 title="Minimize chat"
               >
                 <ChevronDown className="w-4 h-4" />

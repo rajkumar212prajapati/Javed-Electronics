@@ -111,16 +111,16 @@ export const LegalConsentGateModal: React.FC = () => {
     >
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 bg-slate-900 text-white flex items-start justify-between gap-3">
+        <div className="px-5 py-4 bg-white border-b border-slate-200 text-slate-900 flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0 mt-0.5">
-              <FileCheck2 className="w-5 h-5 text-emerald-300" />
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 mt-0.5">
+              <FileCheck2 className="w-5 h-5 text-[#0F7652]" />
             </div>
             <div>
-              <h3 id="legal-consent-gate-title" className="text-sm sm:text-base font-extrabold">
+              <h3 id="legal-consent-gate-title" className="text-sm sm:text-base font-semibold text-slate-900">
                 Updated Legal Terms Require Your Acceptance
               </h3>
-              <p className="text-[11px] text-slate-300 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Please review and accept the latest active legal documents to continue using Javed Electronics.
               </p>
             </div>

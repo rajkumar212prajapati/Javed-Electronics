@@ -618,34 +618,29 @@ export const AdminDashboardMatrix: React.FC = () => {
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Header & 15-Day Retention / Daily Cancelled Auto-Purge Control Strip */}
-      <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 border border-slate-800 shadow-sm space-y-3">
+      <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live Executive Matrix
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/30">
-                15-Day Transaction Window Active
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/30">
-                Cancelled Auto-Delete Daily
-              </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
+              <span className="font-medium text-slate-700">Executive Matrix</span>
+              <span aria-hidden="true">·</span>
+              <span>15-day window</span>
+              <span aria-hidden="true">·</span>
+              <span>Cancelled auto-delete daily</span>
             </div>
-            <h2 className="text-base sm:text-xl font-black tracking-tight mt-1.5">
+            <h2 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight mt-1">
               Admin Dashboard Matrix — Operations, WMS, RTO &amp; Profit/Loss
             </h2>
-            <p className="text-xs text-slate-300 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Real-time overview of DEQ value, adjustments, putaway, receiving, active stores &amp; sales, live visitors, store-wise/day-wise RTO %, P&amp;L, and Admin commission.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
             <select
               value={selectedMatrixStoreId}
               onChange={(e) => setSelectedMatrixStoreId(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-800 text-white border border-slate-700 text-xs font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-full sm:w-auto max-w-full px-3 py-2 rounded-lg bg-white text-slate-800 border border-slate-200 text-xs font-medium cursor-pointer focus:outline-none focus:border-slate-400"
             >
               <option value="all">All Stores ({outlets.length})</option>
               {outlets.map((o) => (
@@ -658,7 +653,7 @@ export const AdminDashboardMatrix: React.FC = () => {
             <button
               type="button"
               onClick={handleManualPurge}
-              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+              className="px-3.5 py-2 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
               title="Delete all cancelled transactions now and prune records older than 15 days"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -668,35 +663,35 @@ export const AdminDashboardMatrix: React.FC = () => {
         </div>
 
         {/* Retention Policy Status Strip */}
-        <div className="pt-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-sky-400" />
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
               <span>
-                Retained (15d): <strong className="text-white font-mono">{ordersLast15Days.length}</strong> orders
+                Retained (15d): <strong className="text-slate-900 font-mono tabular-nums">{ordersLast15Days.length}</strong> orders
               </span>
             </span>
-            <span>•</span>
+            <span aria-hidden="true">·</span>
             <span>
               Pending Cancelled Today:{' '}
-              <strong className="text-amber-300 font-mono">{cancelledCountInMemory}</strong>
+              <strong className="text-slate-900 font-mono tabular-nums">{cancelledCountInMemory}</strong>
             </span>
-            <span>•</span>
+            <span aria-hidden="true">·</span>
             <span>
               Auto-Purged Cancelled:{' '}
-              <strong className="text-rose-300 font-mono">
+              <strong className="text-slate-900 font-mono tabular-nums">
                 {transactionRetentionStats.cancelledPurgedTotal}
               </strong>
             </span>
-            <span>•</span>
+            <span aria-hidden="true">·</span>
             <span>
               Pruned (&gt;15d):{' '}
-              <strong className="text-slate-100 font-mono">
+              <strong className="text-slate-900 font-mono tabular-nums">
                 {transactionRetentionStats.expiredBeyond15DaysPurgedTotal}
               </strong>
             </span>
           </div>
-          <span className="text-[10px] text-slate-400 font-mono">
+          <span className="text-[11px] text-slate-400 font-mono tabular-nums">
             Last Daily Sweep:{' '}
             {transactionRetentionStats.lastSweepAt
               ? new Date(transactionRetentionStats.lastSweepAt).toLocaleString('en-IN', {
@@ -710,8 +705,8 @@ export const AdminDashboardMatrix: React.FC = () => {
         </div>
 
         {purgeToast && (
-          <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-xs font-semibold flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>{purgeToast}</span>
           </div>
         )}
@@ -720,42 +715,39 @@ export const AdminDashboardMatrix: React.FC = () => {
       {/* ROW 1: LIVE COMMERCIAL & ACTIVE MATRIX TILES */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {/* Live Visitor Count */}
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 shadow-2xs">
+        <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Live Visitor Count
+            <span className="text-xs font-medium text-slate-500">
+              Live Visitors
             </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-              LIVE
+            <span className="text-[11px] font-medium text-emerald-700">
+              Live
             </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-slate-900 font-mono mt-1.5 tabular-nums flex items-baseline gap-2">
+          <div className="text-2xl sm:text-3xl font-semibold text-slate-900 font-mono mt-1.5 tabular-nums flex items-baseline gap-2">
             <span>{liveVisitorStats.total}</span>
-            <span className="text-[11px] font-sans font-semibold text-emerald-600 flex items-center gap-0.5">
+            <span className="text-[11px] font-sans font-medium text-slate-500 flex items-center gap-1">
               <Eye className="w-3 h-3" /> online
             </span>
           </div>
-          <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500 font-medium">
+          <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
             <span>Browsing: {liveVisitorStats.browsing}</span>
             <span>Cart: {liveVisitorStats.activeCarts}</span>
-            <span className="text-emerald-700 font-bold">Checkout: {liveVisitorStats.inCheckout}</span>
+            <span className="text-slate-800 font-medium">Checkout: {liveVisitorStats.inCheckout}</span>
           </div>
         </div>
 
         {/* Active Store Count */}
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 shadow-2xs">
+        <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <span className="text-xs font-medium text-slate-500">
               Active Stores
             </span>
-            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Store className="w-4 h-4" />
-            </div>
+            <Store className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-blue-700 font-mono mt-1.5 tabular-nums">
+          <div className="text-2xl sm:text-3xl font-semibold text-slate-900 font-mono mt-1.5 tabular-nums">
             {activeSummary.activeStores}
-            <span className="text-sm font-bold text-slate-400"> / {activeSummary.totalStores}</span>
+            <span className="text-sm font-medium text-slate-400"> / {activeSummary.totalStores}</span>
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500 font-medium">
             <span>Active SKUs: {activeSummary.activeProducts}</span>

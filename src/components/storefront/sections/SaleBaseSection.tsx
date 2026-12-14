@@ -14,22 +14,36 @@ export const SaleBaseSection: React.FC = () => {
   const section = homepageSettings.sections.find((s) => s.id === 'sale_base');
   const config = homepageSettings.saleConfig;
 
-  // Countdown timer state
+  // Countdown timer strictly derived from configured real campaign endTime
   const [timeLeft, setTimeLeft] = useState<{
     hours: number;
     minutes: number;
     seconds: number;
-  }>({ hours: 14, minutes: 32, seconds: 18 });
+  } | null>(null);
+  const [isExpired, setIsExpired] = useState(false);
 
   useEffect(() => {
-    if (!config?.endTime) return;
+    if (!config?.endTime) {
+      setTimeLeft(null);
+      setIsExpired(true);
+      return;
+    }
+
+    const endMs = new Date(config.endTime).getTime();
+    if (!Number.isFinite(endMs)) {
+      setTimeLeft(null);
+      setIsExpired(true);
+      return;
+    }
 
     const calcTime = () => {
-      const diff = new Date(config.endTime).getTime() - Date.now();
+      const diff = endMs - Date.now();
       if (diff <= 0) {
-        setTimeLeft({ hours: 0, minutes: 0, seconds: 0 });
+        setTimeLeft(null);
+        setIsExpired(true);
         return;
       }
+      setIsExpired(false);
       const hours = Math.floor(diff / (1000 * 60 * 60));
       const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
       const seconds = Math.floor((diff % (1000 * 60)) / 1000);
@@ -41,7 +55,8 @@ export const SaleBaseSection: React.FC = () => {
     return () => clearInterval(interval);
   }, [config?.endTime]);
 
-  if (!section || !section.isEnabled) return null;
+  // Never display expired flash-sale offers as active (CCPA Dark Patterns Compliance)
+  if (!section || !section.isEnabled || isExpired || !timeLeft) return null;
 
   // Products with deal price or from config
   const saleProducts = products
@@ -112,12 +127,11 @@ export const SaleBaseSection: React.FC = () => {
 
         {/* Flash Sale Product Cards Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          {displayProducts.map((prod, idx) => {
+          {displayProducts.map((prod) => {
             const price = prod.dealPrice || prod.regularPrice;
             const savings = prod.mrp - price;
             const discountPct = prod.mrp > price ? Math.round((savings / prod.mrp) * 100) : 0;
-            // Simulated deal stock progress (80% claimed)
-            const claimedPct = 65 + (idx * 8);
+            const availableStock = Math.max(0, (prod.stock?.onHand || 0) - (prod.stock?.reserved || 0));
 
             return (
               <div
@@ -142,7 +156,7 @@ export const SaleBaseSection: React.FC = () => {
                 >
                   <img
                     src={prod.images[0]}
-                    alt={prod.name}
+                    alt={prod.imageAltTexts?.[0] || `${prod.brand} ${prod.name}`}
                     className="w-full h-full object-cover"
                     loading="lazy"
                   />
@@ -178,18 +192,15 @@ export const SaleBaseSection: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Stock Bar */}
-                  <div className="mt-2 space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-medium text-slate-500">
-                      <span>Claimed: {claimedPct}%</span>
-                      <span className="text-red-600 font-bold">Only few left!</span>
-                    </div>
-                    <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                      <div
-                        className="bg-gradient-to-r from-amber-500 to-red-600 h-1.5 rounded-full"
-                        style={{ width: `${claimedPct}%` }}
-                      />
-                    </div>
+                  {/* Honest Real-Time Stock Availability (No Fake Scarcity) */}
+                  <div className="mt-2 text-[10px] font-semibold">
+                    {availableStock > 0 ? (
+                      <span className="text-emerald-700">
+                        In Stock ({availableStock} {availableStock === 1 ? 'unit' : 'units'} available)
+                      </span>
+                    ) : (
+                      <span className="text-rose-600">Currently Out of Stock</span>
+                    )}
                   </div>
                 </div>
 

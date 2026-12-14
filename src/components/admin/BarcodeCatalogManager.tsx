@@ -94,21 +94,14 @@ export const BarcodeCatalogManager: React.FC = () => {
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Intro & Live Barcode Scanner Simulation */}
-      <div className="bg-gradient-to-r from-slate-900 to-blue-950 text-white rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-md border border-slate-800">
+      <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 bg-blue-600 rounded-lg text-white">
-                <Scan className="w-4 h-4" />
-              </span>
-              <span className="text-xs font-bold uppercase tracking-wider text-blue-400">
-                Official GS1 & Barcode Engine
-              </span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-bold mt-1 text-white">
-              Instant Barcode Verification & Warehouse Lookup
+          <div className="min-w-0">
+            <div className="text-xs text-slate-500">Official GS1 &amp; Barcode Engine</div>
+            <h2 className="text-lg sm:text-xl font-semibold mt-0.5 text-slate-900">
+              Instant Barcode Verification &amp; Warehouse Lookup
             </h2>
-            <p className="text-xs text-slate-300 mt-1 max-w-xl">
+            <p className="text-xs text-slate-500 mt-1 max-w-xl">
               Scan or enter EAN-13, EAN-8, UPC-A, or GTIN numbers to verify GS1 compliance, outlet inventory, and SKU mapping.
             </p>
           </div>
@@ -116,18 +109,18 @@ export const BarcodeCatalogManager: React.FC = () => {
           {/* Scanner Simulator Input Form */}
           <form onSubmit={handleSimulateScan} className="flex items-center gap-2 max-w-md w-full">
             <div className="relative flex-1">
-              <Barcode className="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Barcode className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={scanInput}
                 onChange={(e) => setScanInput(e.target.value)}
                 placeholder="Scan barcode or type EAN (e.g. 8901234567890)"
-                className="w-full pl-10 pr-3 py-2 text-xs bg-slate-800 border border-slate-700 rounded-lg text-white placeholder:text-slate-500 font-mono focus:ring-2 focus:ring-blue-500"
+                className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 font-mono focus:outline-none focus:border-[#0F7652]"
               />
             </div>
             <button
               type="submit"
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer shrink-0"
+              className="px-4 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white font-medium text-xs rounded-lg transition-colors cursor-pointer shrink-0"
             >
               Verify
             </button>
@@ -136,58 +129,58 @@ export const BarcodeCatalogManager: React.FC = () => {
 
         {/* Scan Result Dropdown / Banner */}
         {scannedResult !== undefined && (
-          <div className="mt-4 pt-4 border-t border-slate-800">
+          <div className="mt-4 pt-4 border-t border-slate-100">
             {scannedResult ? (
-              <div className="bg-emerald-950/80 border border-emerald-500/40 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-6 h-6" />
+                  <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-5 h-5" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-emerald-300">{scannedResult.barcodeValue}</span>
-                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] uppercase font-bold">
-                        {scannedResult.barcodeType} Verified
+                      <span className="font-mono font-semibold text-emerald-800">{scannedResult.barcodeValue}</span>
+                      <span className="text-[11px] font-medium text-emerald-700">
+                        · {scannedResult.barcodeType} Verified
                       </span>
                     </div>
-                    <h4 className="font-bold text-white text-sm">{scannedResult.productName}</h4>
-                    <span className="text-slate-300 text-[11px]">
+                    <h4 className="font-semibold text-slate-900 text-sm">{scannedResult.productName}</h4>
+                    <span className="text-slate-600 text-[11px]">
                       Brand: {scannedResult.brand} • SKU: {scannedResult.sku} • Pack: {scannedResult.packSize}
                     </span>
                   </div>
                 </div>
                 <div className="flex items-center justify-between sm:justify-end gap-3">
                   <div className="text-left sm:text-right">
-                    <span className="text-[10px] text-emerald-300 block">
+                    <span className="text-[11px] text-slate-500 block">
                       {isSuperAdmin ? 'Available Across' : 'Store Status'}
                     </span>
-                    <span className="font-bold text-white font-mono">
+                    <span className="font-semibold text-slate-900 font-mono">
                       {isSuperAdmin ? `${scannedResult.outletAvailability.length} Branches` : `${myStoreOutlet?.name || 'In Store'}`}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setScannedResult(undefined)}
-                    className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-900/90 hover:bg-rose-600 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                    className="flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-[11px] font-medium transition-colors cursor-pointer shrink-0"
                   >
-                    <XCircle className="w-3.5 h-3.5" />
+                    <XCircle className="w-3.5 h-3.5 text-slate-500" />
                     <span>Close Preview</span>
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="bg-rose-950/80 border border-rose-500/40 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs text-rose-200">
+              <div className="bg-rose-50 border border-rose-200 rounded-lg p-3.5 flex items-center justify-between gap-3 text-xs text-rose-800">
                 <div className="flex items-center gap-3">
-                  <AlertTriangle className="w-6 h-6 text-rose-400 shrink-0" />
+                  <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
                   <div>
-                    <span className="font-bold">Barcode Not Found: </span>
+                    <span className="font-semibold">Barcode Not Found: </span>
                     No registered product matching barcode &quot;{scanInput}&quot; was found. Click below to register it.
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setScannedResult(undefined)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-900/90 hover:bg-rose-600 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-medium transition-colors cursor-pointer shrink-0"
                 >
                   <XCircle className="w-3.5 h-3.5" />
                   <span>Close</span>

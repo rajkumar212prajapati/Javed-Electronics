@@ -200,26 +200,23 @@ export const LiveOrderTrackingMap: React.FC<LiveOrderTrackingMapProps> = ({
   return (
     <div className="rounded-xl border border-blue-200 bg-white overflow-hidden shadow-sm flex flex-col">
       {/* Live ETA Header bar */}
-      <div className="p-4 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+      <div className="p-4 bg-white border-b border-slate-200 text-slate-900 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="relative">
-            <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white shadow-md">
-              <Bike className="w-5 h-5" />
-            </div>
-            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-slate-900 animate-pulse"></span>
+          <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#0F7652] shrink-0">
+            <Bike className="w-5 h-5" />
           </div>
 
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold text-base text-white">Live Delivery Tracking</h3>
-              <span className="px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                {order.orderStatus.replace(/_/g, ' ').toUpperCase()}
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-semibold text-sm sm:text-base text-slate-900">Live Delivery Tracking</h3>
+              <span className="text-xs font-mono font-medium text-[#0F7652]">
+                · {order.orderStatus.replace(/_/g, ' ').toUpperCase()}
               </span>
             </div>
-            <p className="text-xs text-blue-200">
+            <p className="text-xs text-slate-500">
               {riderProgress >= 0.98
-                ? 'Rider has reached your delivery doorstep!'
-                : `Rider is on the way • Estimated Arrival in ~${remainingMins} mins`}
+                ? 'Rider has reached your delivery doorstep'
+                : `Rider is on the way · Estimated Arrival in ~${remainingMins} mins`}
             </p>
           </div>
         </div>
@@ -228,9 +225,9 @@ export const LiveOrderTrackingMap: React.FC<LiveOrderTrackingMapProps> = ({
           <button
             type="button"
             onClick={toggleSimulation}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-colors shadow-2xs cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
           >
-            <Play className="w-3.5 h-3.5 text-emerald-400" />
+            <Play className="w-3.5 h-3.5 text-[#0F7652]" />
             {isLiveAnimating ? 'Pause Simulation' : 'Live Movement Demo'}
           </button>
         </div>

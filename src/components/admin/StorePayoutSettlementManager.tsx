@@ -699,23 +699,23 @@ export const StorePayoutSettlementManager: React.FC = () => {
 
           {/* Raise Payout Sticky Action Card */}
           {selectedOrderIds.length > 0 && (
-            <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-lg space-y-3">
+            <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
+                  <span className="text-xs font-medium text-[#0F7652] block">
                     Payout Request Preview ({selectedOrderIds.length} Matured Orders)
                   </span>
-                  <div className="text-lg font-black font-mono text-white">
+                  <div className="text-lg font-semibold font-mono text-slate-900 tabular-nums">
                     Estimated Net Payout: {formatINR(selectionTotals.netPayout)}
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
-                  <span className="text-slate-300">Gross: {formatINR(selectionTotals.gross)}</span>
-                  <span className="text-rose-300">Comm: -{formatINR(selectionTotals.commission)}</span>
-                  <span className="text-amber-300">Plat: -{formatINR(selectionTotals.platform)}</span>
-                  <span className="text-amber-200">Hdl: -{formatINR(selectionTotals.handling)}</span>
+                <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-slate-600 tabular-nums">
+                  <span>Gross: {formatINR(selectionTotals.gross)}</span>
+                  <span className="text-rose-700">Comm: -{formatINR(selectionTotals.commission)}</span>
+                  <span className="text-slate-600">Plat: -{formatINR(selectionTotals.platform)}</span>
+                  <span className="text-slate-600">Hdl: -{formatINR(selectionTotals.handling)}</span>
                   {selectionTotals.rtoDeduction > 0 && (
-                    <span className="text-rose-400">RTO: -{formatINR(selectionTotals.rtoDeduction)}</span>
+                    <span className="text-rose-700">RTO: -{formatINR(selectionTotals.rtoDeduction)}</span>
                   )}
                 </div>
               </div>
@@ -726,14 +726,14 @@ export const StorePayoutSettlementManager: React.FC = () => {
                   value={requestNote}
                   onChange={(e) => setRequestNote(e.target.value)}
                   placeholder="Optional store payout note (e.g. Weekly bank settlement request)..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder:text-slate-400"
+                  className="flex-1 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F7652]"
                 />
                 <button
                   type="button"
                   onClick={handleRaiseRequest}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  className="px-4 py-2 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] text-white font-medium text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
                 >
-                  <Send className="w-4 h-4" />
+                  <Send className="w-3.5 h-3.5" />
                   <span>Raise Payout Request ({formatINR(selectionTotals.netPayout)})</span>
                 </button>
               </div>
@@ -1360,20 +1360,20 @@ export const StorePayoutSettlementManager: React.FC = () => {
             onSubmit={handleConfirmRelease}
             className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden"
           >
-            <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
+            <div className="p-4 bg-white border-b border-slate-200 text-slate-900 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-extrabold">
+                <h3 className="text-sm font-semibold text-slate-900">
                   Release Store Payout — {releasingRequest.id}
                 </h3>
-                <p className="text-[11px] text-slate-300">
-                  {releasingRequest.outletName} • {releasingRequest.orderIds.length} Order(s) • Gross:{' '}
+                <p className="text-xs text-slate-500">
+                  {releasingRequest.outletName} · {releasingRequest.orderIds.length} Order(s) · Gross:{' '}
                   {formatINR(releasingRequest.grossAmount)}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setReleasingRequest(null)}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer transition-colors"
               >
                 <XCircle className="w-5 h-5" />
               </button>

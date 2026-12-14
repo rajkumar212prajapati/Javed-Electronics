@@ -611,33 +611,32 @@ export const DeliveryPartnerManager: React.FC = () => {
       {activeSubTab === 'partners' && (
         <div className="space-y-4">
           {/* Shiprocket Quick Action Bar */}
-          <div className="bg-linear-to-r from-blue-900 via-indigo-900 to-slate-900 text-white rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-sm flex items-center gap-1.5 text-blue-200">
-                  <Sparkles className="w-4 h-4 text-amber-400" />
+          <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-slate-200/90">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-semibold text-sm text-slate-900">
                   Shiprocket API Engine &amp; Real-Time Sync
                 </span>
-                <span className="text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full">
-                  AWB Generation Ready
+                <span className="text-xs font-medium text-[#0F7652]">
+                  · AWB Generation Ready
                 </span>
               </div>
-              <p className="text-xs text-blue-100/80 max-w-xl">
+              <p className="text-xs text-slate-500 max-w-xl">
                 Automatically create shipments on Shiprocket, assign express courier partners, generate printable AWB numbers, and synchronize delivery milestones with order status.
               </p>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <button
                 type="button"
                 onClick={handleTestShiprocketConnection}
                 disabled={isTestingShiprocket}
-                className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl border border-white/20 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
               >
                 {isTestingShiprocket ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-300" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" />
                 ) : (
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0F7652]" />
                 )}
                 <span>Test API Connection</span>
               </button>
@@ -646,7 +645,7 @@ export const DeliveryPartnerManager: React.FC = () => {
                 type="button"
                 onClick={handleSyncAllShiprocketOrders}
                 disabled={isSyncingAllShipments}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                className="px-3.5 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
               >
                 {isSyncingAllShipments ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />

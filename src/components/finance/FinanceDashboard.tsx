@@ -448,24 +448,24 @@ export const FinanceDashboard: React.FC = () => {
             </div>
 
             <div className="p-5 space-y-4 text-xs">
-              {/* Highlight Amount Box */}
-              <div className="p-4 rounded-xl bg-slate-900 text-white flex items-center justify-between gap-3">
+              {/* Remittance Amount Summary Box */}
+              <div className="p-4 rounded-xl bg-slate-50/80 text-slate-900 border border-slate-200/90 flex items-center justify-between gap-3">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                  <span className="text-[11px] font-medium text-slate-500 block">
                     Exact COD Amount Paid
                   </span>
-                  <div className="font-mono text-3xl font-black text-emerald-400 mt-0.5">
+                  <div className="font-mono text-2xl sm:text-3xl font-semibold text-[#0F7652] tabular-nums mt-0.5">
                     {formatINR(activePopupRemittance.amount)}
                   </div>
-                  <span className="text-[11px] text-slate-300">
+                  <span className="text-[11px] text-slate-500">
                     {activePopupRemittance.submissionMethod === 'upi_qr'
                       ? 'Dynamic UPI QR Settlement (Exact Rupee)'
                       : 'Physical Cash Deposit (₹100 Note Multiple)'}
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] text-slate-400 block">8-Digit Code</span>
-                  <span className="font-mono text-lg font-black text-amber-300 bg-white/10 px-2.5 py-1 rounded-lg inline-block mt-0.5 tracking-widest">
+                  <span className="text-[11px] text-slate-500 block">8-Digit Code</span>
+                  <span className="font-mono text-base sm:text-lg font-semibold text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-lg inline-block mt-0.5 tracking-widest">
                     {formatEightDigitCode(activePopupRemittance.remittanceCode)}
                   </span>
                 </div>
@@ -565,32 +565,29 @@ export const FinanceDashboard: React.FC = () => {
       )}
 
       {/* Top Finance Header */}
-      <div className="bg-slate-900 text-white rounded-2xl p-5 shadow-md border border-slate-800">
+      <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center shadow-sm shrink-0">
-              <Landmark className="w-6 h-6" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <span className="text-[#0F7652] font-medium">
+                {currentRole === 'finance_admin' || currentRole === 'finance_manager'
+                  ? 'Finance Admin'
+                  : currentRole === 'finance_staff'
+                  ? 'Finance Staff'
+                  : 'Super Admin Preview'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Live Rider Dynamic QR Popups, Cash Deposit Reconciliation, Payouts &amp; GST</span>
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg sm:text-xl font-black tracking-tight">
-                  Finance &amp; COD Settlement Dashboard
-                </h1>
-                <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 uppercase">
-                  {currentRole === 'finance_admin' || currentRole === 'finance_manager'
-                    ? 'Finance Admin'
-                    : currentRole === 'finance_staff'
-                    ? 'Finance Staff'
-                    : 'Super Admin Preview'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-300 mt-0.5">
-                Signed in as <strong className="text-white">{currentUser.name}</strong> ({currentUser.email}) · Live Rider Dynamic QR Popups, Cash Deposit Reconciliation, Payouts &amp; GST
-              </p>
-            </div>
+            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
+              Finance &amp; COD Settlement Dashboard
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Signed in as <strong className="text-slate-800 font-medium">{currentUser.name}</strong> ({currentUser.email})
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {financeKpis.pendingCount > 0 && (
               <button
                 type="button"
@@ -601,9 +598,9 @@ export const FinanceDashboard: React.FC = () => {
                     ) || riderRemittances.find((r) => r.status === 'pending_approval');
                   if (nextPending) setActivePopupRemittance(nextPending);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+                className="px-3.5 py-2 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <BellRing className="w-4 h-4" />
+                <BellRing className="w-3.5 h-3.5" />
                 <span>Open Incoming Popup ({financeKpis.pendingCount})</span>
               </button>
             )}
@@ -611,56 +608,56 @@ export const FinanceDashboard: React.FC = () => {
             <button
               type="button"
               onClick={logoutUser}
-              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-3.5 h-3.5 text-slate-500" />
               <span>Sign Out</span>
             </button>
           </div>
         </div>
 
         {/* KPI Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mt-5 pt-4 border-t border-slate-800">
-          <div className="bg-slate-800/75 rounded-xl p-3 border border-slate-700/70">
-            <div className="text-[10px] font-bold uppercase text-amber-300">Pending Rider Deposits</div>
-            <div className="text-xl font-black font-mono text-white mt-0.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mt-4 pt-4 border-t border-slate-100">
+          <div className="bg-slate-50/80 rounded-lg p-3 border border-slate-200/80">
+            <div className="text-[11px] font-medium text-slate-500">Pending Rider Deposits</div>
+            <div className="text-lg font-semibold text-slate-900 tabular-nums mt-0.5">
               {formatINR(financeKpis.pendingAmount)}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">
+            <div className="text-[11px] text-slate-500 mt-0.5">
               {financeKpis.pendingCount} request(s) · {financeKpis.pendingDynamicQrCount} Dynamic QR
             </div>
           </div>
 
-          <div className="bg-slate-800/75 rounded-xl p-3 border border-slate-700/70">
-            <div className="text-[10px] font-bold uppercase text-emerald-300">Approved Dynamic QR</div>
-            <div className="text-xl font-black font-mono text-emerald-300 mt-0.5">
+          <div className="bg-slate-50/80 rounded-lg p-3 border border-slate-200/80">
+            <div className="text-[11px] font-medium text-slate-500">Approved Dynamic QR</div>
+            <div className="text-lg font-semibold text-[#0F7652] tabular-nums mt-0.5">
               {formatINR(financeKpis.approvedDynamicQrTotal)}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">Exact rupee UPI COD cleared</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Exact rupee UPI COD cleared</div>
           </div>
 
-          <div className="bg-slate-800/75 rounded-xl p-3 border border-slate-700/70">
-            <div className="text-[10px] font-bold uppercase text-sky-300">Approved Cash Drawer</div>
-            <div className="text-xl font-black font-mono text-sky-300 mt-0.5">
+          <div className="bg-slate-50/80 rounded-lg p-3 border border-slate-200/80">
+            <div className="text-[11px] font-medium text-slate-500">Approved Cash Drawer</div>
+            <div className="text-lg font-semibold text-slate-900 tabular-nums mt-0.5">
               {formatINR(financeKpis.approvedCashTotal)}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">₹100 note multiples verified</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">₹100 note multiples verified</div>
           </div>
 
-          <div className="bg-slate-800/75 rounded-xl p-3 border border-slate-700/70">
-            <div className="text-[10px] font-bold uppercase text-rose-300">Unsettled Rider COD</div>
-            <div className="text-xl font-black font-mono text-rose-300 mt-0.5">
+          <div className="bg-slate-50/80 rounded-lg p-3 border border-slate-200/80">
+            <div className="text-[11px] font-medium text-slate-500">Unsettled Rider COD</div>
+            <div className="text-lg font-semibold text-rose-700 tabular-nums mt-0.5">
               {formatINR(financeKpis.riderWalletCodTotal)}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">Still held in rider wallets</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Still held in rider wallets</div>
           </div>
 
-          <div className="bg-slate-800/75 rounded-xl p-3 border border-slate-700/70">
-            <div className="text-[10px] font-bold uppercase text-slate-400">Delivered Sales</div>
-            <div className="text-xl font-black font-mono text-white mt-0.5">
+          <div className="bg-slate-50/80 rounded-lg p-3 border border-slate-200/80">
+            <div className="text-[11px] font-medium text-slate-500">Delivered Sales</div>
+            <div className="text-lg font-semibold text-slate-900 tabular-nums mt-0.5">
               {formatINR(financeKpis.deliveredRevenue)}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">Gross settled order volume</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Gross settled order volume</div>
           </div>
         </div>
       </div>

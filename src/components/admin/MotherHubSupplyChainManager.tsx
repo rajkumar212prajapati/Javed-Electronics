@@ -1428,14 +1428,14 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
           </div>
         </div>
       ) : (
-        <header className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between border-b border-slate-800 shrink-0 rounded-xl">
+        <header className="bg-white text-slate-900 px-5 py-3.5 flex items-center justify-between border border-slate-200/90 shrink-0 rounded-xl">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold">
-              <Boxes className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#0F7652]">
+              <Boxes className="w-4 h-4" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-bold tracking-tight">
+                <h1 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900">
                   {isStoreRole
                     ? 'Raise FBA Request'
                     : isB2bDealerRole
@@ -1443,7 +1443,7 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
                     : 'HubOS & B2B Supply Chain'}
                 </h1>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-500">
                 {isStoreRole
                   ? myStoreOutlet?.name || 'Store'
                   : isB2bDealerRole
@@ -1455,35 +1455,35 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
 
           <div className="flex items-center gap-2">
             {isStoreRole ? (
-              <div className="hidden sm:flex items-center gap-4 text-xs pr-4 border-r border-slate-800">
+              <div className="hidden sm:flex items-center gap-4 text-xs pr-4 border-r border-slate-200">
                 <div>
-                  <span className="text-slate-400 block text-[10px]">My FBA Requests</span>
-                  <span className="font-bold text-white tabular-nums">{scopedFbaRequests.length}</span>
+                  <span className="text-slate-500 block text-[11px]">My FBA Requests</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{scopedFbaRequests.length}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Auto GRNs</span>
-                  <span className="font-bold text-emerald-400 tabular-nums">
+                  <span className="text-slate-500 block text-[11px]">Auto GRNs</span>
+                  <span className="font-semibold text-[#0F7652] tabular-nums">
                     {scopedFbaRequests.filter((r) => Boolean(r.autoGrn)).length}
                   </span>
                 </div>
               </div>
             ) : (
-              <div className="hidden lg:flex items-center gap-4 text-xs pr-4 border-r border-slate-800">
+              <div className="hidden lg:flex items-center gap-4 text-xs pr-4 border-r border-slate-200">
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Active POs</span>
-                  <span className="font-bold text-white tabular-nums">{metrics.totalPOs}</span>
+                  <span className="text-slate-500 block text-[11px]">Active POs</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{metrics.totalPOs}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">In Transit</span>
-                  <span className="font-bold text-blue-400 tabular-nums">{metrics.inTransit}</span>
+                  <span className="text-slate-500 block text-[11px]">In Transit</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{metrics.inTransit}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Unsettled GRNs</span>
-                  <span className="font-bold text-amber-400 tabular-nums">{metrics.readyToSettle}</span>
+                  <span className="text-slate-500 block text-[11px]">Unsettled GRNs</span>
+                  <span className="font-semibold text-amber-700 tabular-nums">{metrics.readyToSettle}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Pallets</span>
-                  <span className="font-bold text-emerald-400 tabular-nums">
+                  <span className="text-slate-500 block text-[11px]">Pallets</span>
+                  <span className="font-semibold text-[#0F7652] tabular-nums">
                     {metrics.occupiedPallets}/{metrics.totalPallets}
                   </span>
                 </div>
@@ -1499,7 +1499,7 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
                   setIsFullScreen(!isFullScreen);
                 }
               }}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-700 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 border border-slate-200 cursor-pointer transition-colors"
               title={isFullScreen ? 'Exit Full Screen' : 'Open Full Screen Portal'}
             >
               {isFullScreen ? (
@@ -1679,25 +1679,18 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
         {/* =================================================================== */}
         {activeTab === 'dashboard' && isMotherHubRole && (
           <div className="space-y-4">
-            {/* Hero Purple Banner */}
-            <div className="bg-linear-to-r from-[#4C1D95] via-[#6D28D9] to-[#4338CA] rounded-2xl p-4 sm:p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-                  <Boxes className="w-6 h-6 text-white" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-base sm:text-lg font-extrabold tracking-tight truncate">
-                    Mother Hub Overview
-                  </h2>
-                  <p className="text-xs text-indigo-100 truncate">
-                    Assigned Store Supply · FBA · Picklists · Dispatch
-                  </p>
-                </div>
+            {/* Header */}
+            <div className="bg-white rounded-xl p-4 sm:p-5 text-slate-900 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs text-slate-500">Assigned Store Supply · FBA · Picklists · Dispatch</div>
+                <h2 className="text-lg font-semibold tracking-tight text-slate-900 mt-0.5 truncate">
+                  Mother Hub Overview
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab('mother_hubs')}
-                className="px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center transition"
+                className="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center transition-colors"
               >
                 {assignedStoresList.length} Assigned Stores
               </button>
@@ -2289,16 +2282,16 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
 
             {/* STICKY BULK ACTIONS BAR */}
             {selectedPoIds.length > 0 && (
-              <div className="p-3 bg-slate-900 text-white rounded-xl flex items-center justify-between flex-wrap gap-3 shadow-md animate-in fade-in">
+              <div className="p-3 bg-white text-slate-900 rounded-xl border border-slate-200/90 flex items-center justify-between flex-wrap gap-3">
                 <div className="flex items-center gap-2 text-xs">
-                  <CheckSquare className="w-4 h-4 text-indigo-400" />
-                  <span className="font-bold">{selectedPoIds.length} purchase order(s) selected</span>
+                  <CheckSquare className="w-4 h-4 text-[#0F7652]" />
+                  <span className="font-semibold">{selectedPoIds.length} purchase order(s) selected</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handleBulkAcceptPOs}
-                    className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] text-white text-xs font-medium cursor-pointer"
                   >
                     Batch Accept
                   </button>
@@ -3577,37 +3570,37 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
 
             {/* STICKY BULK ACTIONS BAR FOR PALLETS */}
             {selectedPalletIds.length > 0 && (
-              <div className="p-3 bg-slate-900 text-white rounded-xl flex items-center justify-between flex-wrap gap-3 shadow-md">
+              <div className="p-3 bg-white text-slate-900 rounded-xl border border-slate-200/90 flex items-center justify-between flex-wrap gap-3">
                 <div className="flex items-center gap-2 text-xs">
-                  <CheckSquare className="w-4 h-4 text-indigo-400" />
-                  <span className="font-bold">{selectedPalletIds.length} pallet(s) selected</span>
+                  <CheckSquare className="w-4 h-4 text-[#0F7652]" />
+                  <span className="font-semibold">{selectedPalletIds.length} pallet(s) selected</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => handleBulkSetPalletStatus('empty')}
-                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold"
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium cursor-pointer"
                   >
                     Mark Empty
                   </button>
                   <button
                     type="button"
                     onClick={() => handleBulkSetPalletStatus('reserved')}
-                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold"
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium cursor-pointer"
                   >
                     Mark Reserved
                   </button>
                   <button
                     type="button"
                     onClick={() => handleBulkSetPalletStatus('maintenance')}
-                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold"
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium cursor-pointer"
                   >
                     Mark Maintenance
                   </button>
                   <button
                     type="button"
                     onClick={handleBulkDeletePallets}
-                    className="px-2.5 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium cursor-pointer"
                   >
                     Delete Pallets
                   </button>

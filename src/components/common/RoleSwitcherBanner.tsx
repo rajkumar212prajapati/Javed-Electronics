@@ -1,7 +1,7 @@
 import React from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Role } from '../../types';
-import { ShieldCheck, Store, Bike, User, ArrowRightLeft, Scan, Boxes, Flame, Wrench, Truck, Landmark } from 'lucide-react';
+import { ShieldCheck, Store, Bike, User, ArrowRightLeft, Scan, Boxes, Flame, Wrench, Truck, Landmark, Megaphone, UserCheck } from 'lucide-react';
 
 export const RoleSwitcherBanner: React.FC = () => {
   const { currentRole, setCurrentRole, isAuthenticated, currentUser, setActiveModal, activeOutlet } = useStore();
@@ -116,34 +116,48 @@ export const RoleSwitcherBanner: React.FC = () => {
       desc: 'Field Technician Portal: Accept Jobs, Call Customer, Quote, Service & Collect Payment',
       badgeColor: 'bg-cyan-600 text-white shadow-xs',
     },
+    {
+      role: 'influencer_manager',
+      label: 'Affiliate Mgr',
+      shortLabel: 'Aff Mgr',
+      icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'Influencer Manager Portal: Manage Influencers, Commissions, Campaigns, Fraud & Payout Approvals',
+      badgeColor: 'bg-emerald-700 text-white shadow-xs',
+    },
+    {
+      role: 'influencer',
+      label: 'Influencer',
+      shortLabel: 'Influencer',
+      icon: <Megaphone className="w-3.5 h-3.5 shrink-0" />,
+      desc: 'Influencer Partner Dashboard: Referral Links, Clicks, Conversions, Wallet & Withdrawals',
+      badgeColor: 'bg-teal-700 text-white shadow-xs',
+    },
   ];
 
   return (
-    <aside aria-label="Role preview switcher" className="bg-slate-900 text-white text-xs border-b border-slate-800 no-print w-full max-w-full overflow-hidden box-border">
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 w-full min-w-0 box-border">
-        <div className="flex items-center gap-1.5 shrink-0 text-slate-300">
-          <ArrowRightLeft className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-          <span className="font-semibold text-[11px] sm:text-xs">
-            Active Role:
-          </span>
-          <span className="text-slate-400 text-[10px] sm:text-[11px]">
-            (Tap to switch portal)
+    <aside aria-label="Role preview switcher" className="bg-[#0A110E] text-[#B8C5BF] text-xs border-b border-white/[0.08] no-print w-full max-w-full overflow-hidden box-border">
+      <div className="w-full px-3 sm:px-5 py-1.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 min-w-0 box-border">
+        <div className="flex items-center gap-1.5 shrink-0 text-[#7D928A]">
+          <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+          <span className="font-medium text-[11px] whitespace-nowrap">
+            Portal preview
           </span>
         </div>
 
-        {/* Responsive buttons: cleanly scrollable on small mobile, wraps naturally on larger screens */}
-        <div className="w-full sm:w-auto flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 sm:pb-0 min-w-0 max-w-full">
+        {/* Clean restrained role tabs without rainbow highlights */}
+        <div className="w-full sm:w-auto flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5 sm:pb-0 min-w-0 max-w-full">
           {roles.map((r) => {
             const isActive = currentRole === r.role;
             return (
               <button
                 key={r.role}
+                type="button"
                 onClick={() => setCurrentRole(r.role)}
                 title={r.desc}
-                className={`shrink-0 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer min-h-[32px] ${
+                className={`shrink-0 flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? `${r.badgeColor} ring-1 ring-white/30 shadow-xs`
-                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                    ? 'bg-[#16362B] text-white'
+                    : 'text-[#8FA39B] hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
                 {r.icon}
@@ -153,22 +167,25 @@ export const RoleSwitcherBanner: React.FC = () => {
             );
           })}
 
-          {/* Quick POS Terminal Launch */}
+          {/* Quick POS & FullfilmentOS triggers in matching subtle style */}
           {(currentRole === 'super_admin' || currentRole === 'store_manager') && (
             <>
+              <span className="h-3.5 w-px bg-white/[0.1] mx-1 shrink-0" />
               <button
+                type="button"
                 onClick={() => setActiveModal('pos_terminal')}
-                className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all cursor-pointer min-h-[32px] ml-1 shadow-xs"
+                className="shrink-0 flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium text-[#B8C5BF] hover:bg-white/[0.06] hover:text-white border border-white/[0.1] transition-colors cursor-pointer whitespace-nowrap"
                 title="Open Store POS Counter Terminal"
               >
                 <Scan className="w-3.5 h-3.5" />
-                <span>POS Terminal</span>
+                <span>POS</span>
               </button>
 
               {(currentRole === 'super_admin' || activeOutlet?.ownershipModel === 'COCO') && (
                 <button
+                  type="button"
                   onClick={() => setActiveModal('wms_station')}
-                  className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-bold bg-teal-600 hover:bg-teal-500 text-white transition-all cursor-pointer min-h-[32px] ml-1 shadow-xs"
+                  className="shrink-0 flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium text-[#B8C5BF] hover:bg-white/[0.06] hover:text-white border border-white/[0.1] transition-colors cursor-pointer whitespace-nowrap"
                   title="Open FullfilmentOS"
                 >
                   <Boxes className="w-3.5 h-3.5" />

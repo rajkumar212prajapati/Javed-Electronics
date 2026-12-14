@@ -1271,16 +1271,16 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
       className="fixed inset-0 z-50 bg-white flex flex-col w-screen h-screen overflow-hidden animate-in fade-in duration-150"
     >
       {/* FULL-SCREEN TOP NAVIGATION HEADER */}
-      <header className="h-16 px-4 sm:px-6 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
+      <header className="h-16 px-4 sm:px-6 bg-white text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shrink-0 shadow-sm">
-            <Box className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-lg bg-[#0F7652] flex items-center justify-center text-white shrink-0">
+            <Box className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-bold text-white truncate">
+            <h1 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
               {productToEdit ? `Catalogue Manager — Edit Product: ${productToEdit.name}` : 'Catalogue Manager & Product Studio'}
             </h1>
-            <p className="text-[11px] text-slate-400 hidden sm:block">
+            <p className="text-xs text-slate-500 hidden sm:block">
               {canAdjustInventory
                 ? 'Store Product Submission — Any new or edited product will be routed to the Catalogue Manager for approval.'
                 : 'Catalogue Manager Mode — Create & edit master products (Store inventory adjustment is restricted).'}
@@ -1288,12 +1288,12 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
           </div>
         </div>
 
-        {/* Header Right: Listing Health Badge & Close */}
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700">
-            <span className="text-[11px] text-slate-300 font-medium">Listing Health:</span>
-            <span className="text-xs font-mono font-black text-white">{listingHealth.score}/100</span>
-            <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${listingHealth.badgeColor}`}>
+        {/* Header Right: Listing Health & Close */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
+            <span className="text-xs text-slate-500 font-medium">Listing Health:</span>
+            <span className="text-xs font-mono font-semibold text-slate-900 tabular-nums">{listingHealth.score}/100</span>
+            <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded border ${listingHealth.badgeColor}`}>
               {listingHealth.rankGrade}
             </span>
           </div>
@@ -1301,7 +1301,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+            className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
             title="Close Full Screen Modal"
           >
             <X className="w-5 h-5" />

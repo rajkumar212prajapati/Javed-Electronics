@@ -110,22 +110,19 @@ export const ExpressShipmentAwbModal: React.FC<ExpressShipmentAwbModalProps> = (
     <div className="fixed inset-0 z-[80] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
       <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden flex flex-col my-auto animate-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-4 sm:p-5 flex items-center justify-between border-b border-slate-800">
+        <div className="bg-white text-slate-900 p-4 sm:p-5 flex items-center justify-between border-b border-slate-200">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-300 shrink-0">
-              <Truck className="w-5 h-5 text-blue-400" />
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#0F7652] shrink-0">
+              <Truck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-mono font-bold text-blue-300 bg-blue-950/80 px-2 py-0.5 rounded-full border border-blue-800">
-                  {order.id}
-                </span>
-                <span className="text-xs font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-300 border border-emerald-400/30">
-                  Packed ✓ • Create Express Shipment
-                </span>
+              <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+                <span className="font-mono font-medium text-slate-700">{order.id}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-medium text-[#0F7652]">Packed · Create Express Shipment</span>
               </div>
-              <h2 className="text-base sm:text-lg font-black tracking-tight text-white mt-0.5 truncate">
-                Generate AWB & Courier Dispatch
+              <h2 className="text-base font-semibold tracking-tight text-slate-900 mt-0.5 truncate">
+                Generate AWB &amp; Courier Dispatch
               </h2>
             </div>
           </div>
@@ -133,7 +130,7 @@ export const ExpressShipmentAwbModal: React.FC<ExpressShipmentAwbModalProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

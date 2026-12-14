@@ -31,6 +31,7 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { Coupon, ProductCategory, ReferralRecord } from '../../types';
 import { formatINR } from '../../utils/currency';
+import { InfluencerAffiliateHub } from '../affiliate/InfluencerAffiliateHub';
 
 export const ReferralAndCouponManager: React.FC = () => {
   const {
@@ -51,7 +52,7 @@ export const ReferralAndCouponManager: React.FC = () => {
     accounts,
   } = useStore();
 
-  const [activeSubTab, setActiveSubTab] = useState<'coupons' | 'referral_config' | 'referral_ledger' | 'wallets'>('coupons');
+  const [activeSubTab, setActiveSubTab] = useState<'influencer_affiliate' | 'coupons' | 'referral_config' | 'referral_ledger' | 'wallets'>('influencer_affiliate');
 
   // Feedback notifications
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -399,6 +400,19 @@ export const ReferralAndCouponManager: React.FC = () => {
       <div className="flex items-center gap-2 border-b border-slate-200/80 overflow-x-auto pb-px">
         <button
           type="button"
+          onClick={() => setActiveSubTab('influencer_affiliate')}
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+            activeSubTab === 'influencer_affiliate'
+              ? 'border-[#0F7652] text-[#0F7652] bg-emerald-50/50 rounded-t-lg'
+              : 'border-transparent text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>Influencer &amp; Affiliate System</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveSubTab('coupons')}
           className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
             activeSubTab === 'coupons'
@@ -449,6 +463,13 @@ export const ReferralAndCouponManager: React.FC = () => {
           <span>Customer JE Cash &amp; Adjustments</span>
         </button>
       </div>
+
+      {/* ======================================================== */}
+      {/* SUB-TAB 0: INFLUENCER & AFFILIATE MANAGEMENT SYSTEM      */}
+      {/* ======================================================== */}
+      {activeSubTab === 'influencer_affiliate' && (
+        <InfluencerAffiliateHub embeddedInReferrals={true} />
+      )}
 
       {/* ======================================================== */}
       {/* SUB-TAB 1: PROMO COUPONS MANAGEMENT */}

@@ -301,20 +301,20 @@ export const RiderOrderRouteMap: React.FC<RiderOrderRouteMapProps> = ({
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
       {/* Header with Navigation and Order Summary */}
-      <div className="p-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+      <div className="p-3.5 bg-white text-slate-900 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="p-2 bg-blue-600 rounded-lg text-white shadow-xs">
+          <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[#0F7652]">
             <Bike className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="font-bold text-sm text-white">Rider Suggested Route (MapmyIndia)</h4>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                Order #{order.id}
+              <h4 className="font-semibold text-sm text-slate-900">Rider Suggested Route (MapmyIndia)</h4>
+              <span className="text-xs font-mono font-medium text-[#0F7652]">
+                · Order #{order.id}
               </span>
             </div>
-            <p className="text-xs text-slate-300">
-              Deliver to: <span className="text-white font-semibold">{order.customer.name}</span> ({order.customer.area} - {order.customer.pincode})
+            <p className="text-xs text-slate-500">
+              Deliver to: <span className="text-slate-900 font-medium">{order.customer.name}</span> ({order.customer.area} - {order.customer.pincode})
             </p>
           </div>
         </div>
@@ -324,7 +324,7 @@ export const RiderOrderRouteMap: React.FC<RiderOrderRouteMapProps> = ({
           <button
             type="button"
             onClick={handleUseRiderGps}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F7652] hover:bg-[#0D6546] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
           >
             <Crosshair className="w-3.5 h-3.5" />
             <span>Use Rider GPS</span>
@@ -334,11 +334,11 @@ export const RiderOrderRouteMap: React.FC<RiderOrderRouteMapProps> = ({
             href={mapplsNavUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition-colors"
           >
-            <Navigation className="w-3.5 h-3.5" />
+            <Navigation className="w-3.5 h-3.5 text-[#0F7652]" />
             <span>Open MapmyIndia Nav</span>
-            <ExternalLink className="w-3 h-3 text-blue-200" />
+            <ExternalLink className="w-3 h-3 text-slate-400" />
           </a>
         </div>
       </div>
@@ -374,9 +374,9 @@ export const RiderOrderRouteMap: React.FC<RiderOrderRouteMapProps> = ({
         {/* Live Rider Progress Overlay Card */}
         <div className="absolute top-3 left-3 z-[400] bg-white/95 backdrop-blur-md px-3 py-2 rounded-xl border border-slate-200/90 shadow-md text-xs space-y-1">
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-            <span className="font-bold text-slate-900">
-              {riderProgress >= 0.98 ? 'Arrived at Customer Doorstep!' : `Suggested Route • ETA ~${etaMinutes} mins`}
+            <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+            <span className="font-semibold text-slate-900">
+              {riderProgress >= 0.98 ? 'Arrived at Customer Doorstep!' : `Suggested Route · ETA ~${etaMinutes} mins`}
             </span>
           </div>
           <div className="text-[11px] text-slate-600 font-mono">

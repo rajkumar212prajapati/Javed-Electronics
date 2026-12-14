@@ -479,57 +479,47 @@ export const ServiceCategoryManager: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Header Banner */}
-      <div className="rounded-2xl bg-linear-to-r from-slate-900 via-indigo-950 to-blue-950 text-white p-5 sm:p-6 border border-indigo-800/40 shadow-sm">
+      {/* Header */}
+      <div className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 text-[11px] font-bold">
-                <Wrench className="w-3.5 h-3.5" />
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <span>
                 {isCatalogueManager
                   ? 'Catalogue Manager · Service Taxonomy Master'
                   : 'Super Admin · Service Category Commission Engine'}
               </span>
-              {isCatalogueManager ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Exclusive Add / Edit / Delete / Bulk Upload Rights
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-200 text-[11px] font-bold">
-                  <Percent className="w-3.5 h-3.5" />
-                  Category-Based Admin Commission Control
-                </span>
-              )}
+              <span aria-hidden="true">·</span>
+              <span className="text-[#0F7652] font-medium">
+                {isCatalogueManager
+                  ? 'Exclusive Add / Edit / Delete / Bulk Upload Rights'
+                  : 'Category-Based Admin Commission Control'}
+              </span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
               {isCatalogueManager
                 ? 'Service Categories & Subcategories Master'
                 : 'Service Category Admin Commission Setup'}
             </h2>
-            <p className="text-xs sm:text-sm text-indigo-200/90 max-w-3xl">
+            <p className="text-xs text-slate-500 max-w-3xl">
               {isCatalogueManager
                 ? 'Only Catalogue Manager can add, edit, delete, or bulk-upload (Excel/CSV) Service Categories and Subcategories used across the Service Store & Customer Service Request forms.'
                 : 'Set Admin Platform Commission (%) and optional fixed fee per Service Category (with optional Subcategory % override). Category & Subcategory creation/editing/deletion is strictly governed by Catalogue Manager.'}
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 shrink-0">
-            <div className="bg-white/10 border border-white/10 rounded-xl px-3.5 py-2.5">
-              <span className="text-[10px] uppercase text-sky-300 font-bold block">Categories</span>
-              <span className="text-lg font-extrabold">{stats.totalCategories}</span>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 shrink-0">
+            <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
+              <span className="text-[11px] text-slate-500 font-medium block">Categories</span>
+              <span className="text-lg font-semibold text-slate-900 tabular-nums">{stats.totalCategories}</span>
             </div>
-            <div className="bg-white/10 border border-white/10 rounded-xl px-3.5 py-2.5">
-              <span className="text-[10px] uppercase text-indigo-300 font-bold block">
-                Subcategories
-              </span>
-              <span className="text-lg font-extrabold">{stats.totalSubCategories}</span>
+            <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
+              <span className="text-[11px] text-slate-500 font-medium block">Subcategories</span>
+              <span className="text-lg font-semibold text-slate-900 tabular-nums">{stats.totalSubCategories}</span>
             </div>
-            <div className="bg-white/10 border border-white/10 rounded-xl px-3.5 py-2.5 col-span-2 sm:col-span-1">
-              <span className="text-[10px] uppercase text-emerald-300 font-bold block">
-                Avg Admin Comm.
-              </span>
-              <span className="text-lg font-extrabold">{stats.avgCommission}%</span>
+            <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2 col-span-2 sm:col-span-1">
+              <span className="text-[11px] text-slate-500 font-medium block">Avg Admin Comm.</span>
+              <span className="text-lg font-semibold text-slate-900 tabular-nums">{stats.avgCommission}%</span>
             </div>
           </div>
         </div>
@@ -538,38 +528,38 @@ export const ServiceCategoryManager: React.FC = () => {
       {/* Super Admin Financial Commission Summary */}
       {isSuperAdmin && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
+          <div className="bg-white rounded-xl border border-slate-200/90 p-4 flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-bold uppercase text-slate-400">
+              <p className="text-xs font-medium text-slate-500">
                 Billed Service Volume ({stats.billedCount})
               </p>
-              <p className="text-xl font-black text-slate-900 font-mono mt-0.5">
+              <p className="text-xl font-semibold text-slate-900 tabular-nums mt-0.5">
                 {formatINR(stats.grossServiceValue)}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
-              <IndianRupee className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-600 flex items-center justify-center">
+              <IndianRupee className="w-4 h-4" />
             </div>
           </div>
-          <div className="bg-emerald-50/70 rounded-2xl border border-emerald-200 p-4 flex items-center justify-between">
+          <div className="bg-white rounded-xl border border-slate-200/90 p-4 flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-bold uppercase text-emerald-700">
+              <p className="text-xs font-medium text-slate-500">
                 Admin Commission Earned
               </p>
-              <p className="text-xl font-black text-emerald-900 font-mono mt-0.5">
+              <p className="text-xl font-semibold text-[#0F7652] tabular-nums mt-0.5">
                 {formatINR(stats.totalAdminCommission)}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
-              <Percent className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 text-[#0F7652] flex items-center justify-center">
+              <Percent className="w-4 h-4" />
             </div>
           </div>
-          <div className="bg-indigo-50/70 rounded-2xl border border-indigo-200 p-4 flex items-center justify-between">
+          <div className="bg-white rounded-xl border border-slate-200/90 p-4 flex items-center justify-between">
             <div>
-              <p className="text-[11px] font-bold uppercase text-indigo-700">
+              <p className="text-xs font-medium text-slate-500">
                 Service Provider Net Payout
               </p>
-              <p className="text-xl font-black text-indigo-950 font-mono mt-0.5">
+              <p className="text-xl font-semibold text-slate-900 tabular-nums mt-0.5">
                 {formatINR(stats.totalProviderPayout)}
               </p>
             </div>

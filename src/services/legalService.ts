@@ -22,10 +22,42 @@ export interface RegisteredUserBrief {
   role: string;
 }
 
+const DEFAULT_CONSENT_TRACKER_STATS: ConsentTrackerStats = {
+  totalRegisteredUsers: 0,
+  totalAcceptedUsers: 0,
+  pendingUsers: 0,
+  acceptancePercentage: 100,
+  totalConsentRecords: 0,
+  recentlyAcceptedCount24h: 0,
+};
+
+const DEFAULT_RETENTION_SETTINGS: LegalRetentionSettings = {
+  retentionDays: 30,
+  autoCleanupEnabled: false,
+  preserveActiveVersionConsents: true,
+  preserveLegalHold: true,
+  dpdpReviewAcknowledged: false,
+  dpdpReviewNotes: '',
+  lastCleanupAt: null,
+  lastDeletedCount: 0,
+  updatedAt: '',
+  updatedBy: '',
+};
+
 async function parseJsonResponse<T>(res: Response): Promise<T & { ok?: boolean; error?: string }> {
-  const data = await res.json().catch(() => ({}));
+  let data: any = null;
+  let parsedOk = false;
+  try {
+    data = await res.json();
+    parsedOk = data !== null && typeof data === 'object';
+  } catch {
+    parsedOk = false;
+  }
   if (!res.ok) {
     throw new Error(data?.error || `Request failed (${res.status})`);
+  }
+  if (!parsedOk) {
+    throw new Error('Server returned an unexpected non-JSON response. Please refresh and try again.');
   }
   return data as T & { ok?: boolean; error?: string };
 }
@@ -245,13 +277,20 @@ export async function queryAdminConsentTracker(params: {
     headers: adminHeaders(),
     body: JSON.stringify(params),
   });
-  return parseJsonResponse<{
-    stats: ConsentTrackerStats;
-    rows: ConsentTrackerRow[];
-    totalRows: number;
-    page: number;
-    pageSize: number;
+  const data = await parseJsonResponse<{
+    stats?: ConsentTrackerStats;
+    rows?: ConsentTrackerRow[];
+    totalRows?: number;
+    page?: number;
+    pageSize?: number;
   }>(res);
+  return {
+    stats: data.stats ? { ...DEFAULT_CONSENT_TRACKER_STATS, ...data.stats } : { ...DEFAULT_CONSENT_TRACKER_STATS },
+    rows: Array.isArray(data.rows) ? data.rows : [],
+    totalRows: typeof data.totalRows === 'number' ? data.totalRows : 0,
+    page: typeof data.page === 'number' ? data.page : params.page || 1,
+    pageSize: typeof data.pageSize === 'number' ? data.pageSize : params.pageSize || 20,
+  };
 }
 
 export async function fetchAdminUserConsentHistory(
@@ -268,12 +307,18 @@ export async function fetchAdminUserConsentHistory(
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
-  return parseJsonResponse<{
-    userId: string;
-    compliant: boolean;
-    missingDocuments: PublishedLegalDocumentView[];
-    history: TermsAcceptanceLog[];
+  const data = await parseJsonResponse<{
+    userId?: string;
+    compliant?: boolean;
+    missingDocuments?: PublishedLegalDocumentView[];
+    history?: TermsAcceptanceLog[];
   }>(res);
+  return {
+    userId: data.userId || userId,
+    compliant: Boolean(data.compliant),
+    missingDocuments: Array.isArray(data.missingDocuments) ? data.missingDocuments : [],
+    history: Array.isArray(data.history) ? data.history : [],
+  };
 }
 
 export async function toggleAdminConsentLegalHold(
@@ -332,12 +377,22 @@ export interface RetentionStateResponse {
   protectedCount: number;
 }
 
+function normalizeRetentionResponse(data: Partial<RetentionStateResponse>): RetentionStateResponse {
+  return {
+    settings: data.settings ? { ...DEFAULT_RETENTION_SETTINGS, ...data.settings } : { ...DEFAULT_RETENTION_SETTINGS },
+    runs: Array.isArray(data.runs) ? data.runs : [],
+    eligiblePreviewCount: typeof data.eligiblePreviewCount === 'number' ? data.eligiblePreviewCount : 0,
+    protectedCount: typeof data.protectedCount === 'number' ? data.protectedCount : 0,
+  };
+}
+
 export async function fetchAdminLegalRetention(): Promise<RetentionStateResponse> {
   const res = await fetch('/api/admin/legal/retention', {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
-  return parseJsonResponse<RetentionStateResponse>(res);
+  const data = await parseJsonResponse<Partial<RetentionStateResponse>>(res);
+  return normalizeRetentionResponse(data);
 }
 
 export async function updateAdminLegalRetention(
@@ -358,7 +413,8 @@ export async function updateAdminLegalRetention(
     headers: adminHeaders(),
     body: JSON.stringify(payload),
   });
-  return parseJsonResponse<RetentionStateResponse>(res);
+  const data = await parseJsonResponse<Partial<RetentionStateResponse>>(res);
+  return normalizeRetentionResponse(data);
 }
 
 export async function runAdminLegalRetentionCleanup(): Promise<
@@ -368,7 +424,11 @@ export async function runAdminLegalRetentionCleanup(): Promise<
     method: 'POST',
     headers: adminHeaders(),
   });
-  return parseJsonResponse<RetentionStateResponse & { run: LegalRetentionRunLog }>(res);
+  const data = await parseJsonResponse<Partial<RetentionStateResponse> & { run: LegalRetentionRunLog }>(res);
+  return {
+    ...normalizeRetentionResponse(data),
+    run: data.run,
+  };
 }
 
 // ============================================================================

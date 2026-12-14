@@ -389,22 +389,19 @@ export const PaymentGatewaysManager: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="bg-slate-900 rounded-2xl p-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg border border-slate-800">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] font-black uppercase tracking-wider bg-blue-500 text-slate-950 px-2 py-0.5 rounded">
-              FINANCIAL INFRASTRUCTURE
-            </span>
-            <span className="text-xs text-slate-400 font-mono">
-              Live Gateway Switcher & Routing Engine
-            </span>
+      {/* Top Header */}
+      <div className="bg-white rounded-xl p-4 sm:p-5 text-slate-900 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-slate-200/90">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+            <span>Financial Infrastructure</span>
+            <span aria-hidden="true">·</span>
+            <span>Live Gateway Switcher &amp; Routing Engine</span>
           </div>
 
-          <h2 className="text-xl sm:text-2xl font-black mt-1 text-white tracking-tight">
+          <h2 className="text-lg sm:text-xl font-semibold mt-1 text-slate-900 tracking-tight">
             Multi-Gateway Payment Orchestration
           </h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+          <p className="text-xs text-slate-500 mt-1 max-w-2xl">
             Activate or deactivate Indian and global payment gateways in real-time. Changes take effect on the customer checkout screen instantly with zero downtime or build deployments.
           </p>
         </div>
@@ -412,18 +409,18 @@ export const PaymentGatewaysManager: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={() => setShowLivePreview(!showLivePreview)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-200 transition-colors cursor-pointer"
           >
-            <Eye className="w-4 h-4 text-blue-400" />
+            <Eye className="w-4 h-4 text-[#0F7652]" />
             <span>{showLivePreview ? 'Hide Customer View' : 'Preview Customer Checkout'}</span>
           </button>
 
           <button
             onClick={resetPaymentGateways}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-xl border border-slate-700 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-200 transition-colors cursor-pointer"
             title="Reset all payment gateways to initial defaults"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
             <span>Reset Defaults</span>
           </button>
         </div>
@@ -738,31 +735,31 @@ export const PaymentGatewaysManager: React.FC = () => {
       {/* Customer Risk & COD Fraud Control Directory (Internal Operations) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Header */}
-        <div className="p-4 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="p-4 bg-white border-b border-slate-200 text-slate-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-rose-500/20 rounded-lg border border-rose-500/30">
-              <ShieldAlert className="w-5 h-5 text-rose-400" />
+            <div className="p-2 bg-slate-50 rounded-lg border border-slate-200/80">
+              <ShieldAlert className="w-4 h-4 text-rose-600" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm text-white">
-                  Customer Risk & COD Block Directory
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-semibold text-sm text-slate-900">
+                  Customer Risk &amp; COD Block Directory
                 </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/30 text-rose-200 border border-rose-400/40">
-                  INTERNAL OPERATIONS ONLY
+                <span className="text-xs text-slate-500">
+                  · Internal Operations Only
                 </span>
               </div>
-              <p className="text-[11px] text-slate-300 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Customers never see their risk score. Tier D customers are restricted from 100% COD to prevent fake/refused deliveries.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-semibold">
-            <span className="px-2.5 py-1 bg-slate-800 rounded-lg border border-slate-700 text-rose-300">
+          <div className="flex items-center gap-2 text-xs font-medium shrink-0">
+            <span className="px-2.5 py-1 bg-slate-50 rounded-lg border border-slate-200 text-rose-700 tabular-nums">
               Blocked COD: <strong>{segmentedCustomersList.filter((c) => c.segment === 'D').length}</strong>
             </span>
-            <span className="px-2.5 py-1 bg-slate-800 rounded-lg border border-slate-700 text-emerald-300">
+            <span className="px-2.5 py-1 bg-slate-50 rounded-lg border border-slate-200 text-[#0F7652] tabular-nums">
               Trusted VIP: <strong>{segmentedCustomersList.filter((c) => c.segment === 'A').length}</strong>
             </span>
           </div>
@@ -1065,32 +1062,32 @@ export const PaymentGatewaysManager: React.FC = () => {
 
       {/* Customer Checkout Real-Time Preview (Toggleable) */}
       {showLivePreview && (
-        <div className="bg-slate-900 rounded-2xl p-5 text-white shadow-xl border border-blue-500/40 animate-in slide-in-from-top-2">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-            <div className="flex items-center gap-2">
-              <Eye className="w-4 h-4 text-emerald-400" />
-              <h3 className="text-sm font-bold text-white">
+        <div className="bg-white rounded-xl p-4 sm:p-5 text-slate-900 border border-slate-200/90">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Eye className="w-4 h-4 text-[#0F7652]" />
+              <h3 className="text-sm font-semibold text-slate-900">
                 Live Storefront Customer Checkout Preview
               </h3>
-              <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-mono">
-                Updates dynamically as you toggle switches below
+              <span className="text-xs text-slate-500">
+                · Updates dynamically as you toggle switches below
               </span>
             </div>
-            <button onClick={() => setShowLivePreview(false)} className="text-slate-400 hover:text-white cursor-pointer">
+            <button onClick={() => setShowLivePreview(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
               ✕
             </button>
           </div>
 
-          <div className="mt-4 p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2.5">
-            <span className="text-[11px] uppercase font-bold text-slate-400 block">
+          <div className="mt-4 p-4 bg-slate-50/80 rounded-lg border border-slate-200/80 space-y-2.5">
+            <span className="text-xs font-medium text-slate-500 block">
               What the customer currently sees at Checkout (Payment Step):
             </span>
 
             {paymentGateways.filter((g) => g.isActive).length === 0 ? (
-              <div className="p-4 bg-rose-950/40 border border-rose-800 text-rose-300 rounded-xl text-xs flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+              <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
                 <span>
-                  <strong>Warning:</strong> All payment gateways are currently deactivated. Customers will not be able to place orders! Activate at least one gateway below.
+                  <strong>Warning:</strong> All payment gateways are currently deactivated. Customers will not be able to place orders. Activate at least one gateway below.
                 </span>
               </div>
             ) : (
@@ -1100,23 +1097,23 @@ export const PaymentGatewaysManager: React.FC = () => {
                   .map((gw) => (
                     <div
                       key={gw.id}
-                      className="p-3 rounded-xl bg-slate-900 border border-slate-700/80 flex items-start gap-3 text-xs"
+                      className="p-3 rounded-lg bg-white border border-slate-200 flex items-start gap-3 text-xs"
                     >
-                      <div className="p-2 rounded-lg bg-slate-800 shrink-0 mt-0.5">{getGatewayIcon(gw.provider)}</div>
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80 shrink-0 mt-0.5">{getGatewayIcon(gw.provider)}</div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-white truncate">{gw.name}</span>
+                          <span className="font-semibold text-slate-900 truncate">{gw.name}</span>
                           {gw.badgeText && (
-                            <span className="text-[9px] font-black uppercase px-1.5 py-0.2 rounded bg-amber-400 text-slate-950">
-                              {gw.badgeText}
+                            <span className="text-[11px] font-medium text-[#0F7652]">
+                              · {gw.badgeText}
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">{gw.description}</p>
-                        <div className="mt-1 flex items-center gap-2 text-[10px] text-slate-500">
+                        <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{gw.description}</p>
+                        <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
                           <span>Max: {gw.maxOrderValue ? formatINR(gw.maxOrderValue) : 'Unlimited'}</span>
-                          <span>•</span>
-                          <span className="text-emerald-400 font-semibold">{gw.settlementCycle}</span>
+                          <span>·</span>
+                          <span className="text-[#0F7652] font-medium">{gw.settlementCycle}</span>
                         </div>
                       </div>
                     </div>

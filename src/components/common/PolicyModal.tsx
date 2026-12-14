@@ -1,13 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
-import {
-  ConsumerGrievanceTicket,
-  STATUTORY_DISCLOSURE,
-  loadGrievanceTickets,
-  submitGrievanceTicket,
-} from '../../utils/legalCompliance';
+import { STATUTORY_DISCLOSURE } from '../../utils/legalCompliance';
 import { fetchPublishedLegalDocuments } from '../../services/legalService';
+import {
+  fetchMyGrievancesApi,
+  fetchPublicComplianceProfile,
+  submitGrievanceComplaintApi,
+  trackGrievanceTicketApi,
+} from '../../services/complianceService';
 import type { PublishedLegalDocumentView } from '../../types/legal';
+import type {
+  BusinessComplianceProfile,
+  GrievanceCategory,
+  GrievanceComplaintRecord,
+} from '../../types/compliance';
 import { LegalDocumentRenderer } from './LegalDocumentRenderer';
 import {
   X,
@@ -25,11 +31,15 @@ import {
   Clock,
   ExternalLink,
   Building2,
+  Cookie,
+  Download,
+  Search,
 } from 'lucide-react';
 
 const POLICY_TABS = [
   { id: 'privacy', label: 'Privacy Policy (DPDP)' },
   { id: 'terms', label: 'Terms & Conditions' },
+  { id: 'cookie', label: 'Cookie Policy' },
   { id: 'returns', label: 'Returns, Refunds & Cancellation' },
   { id: 'grievance', label: 'Grievance Officer & Ticket' },
   { id: 'shipping', label: 'Shipping & Delivery' },
@@ -37,17 +47,68 @@ const POLICY_TABS = [
   { id: 'about', label: 'About & Entity Info' },
 ] as const;
 
-export const PolicyModal: React.FC = () => {
-  const { activeModal, setActiveModal, selectedPolicyType, openPolicyModal, settings, brandingSettings, currentUser } = useStore();
+function downloadRecordedComplaintCopy(complaint: GrievanceComplaintRecord, brandName: string) {
+  const lines = [
+    `${brandName.toUpperCase()} — RECORDED CONSUMER GRIEVANCE COPY`,
+    `============================================================`,
+    `Ticket Number       : ${complaint.ticketNumber}`,
+    `Filed At (IST)      : ${new Date(complaint.createdAt).toLocaleString('en-IN')}`,
+    `Current Status      : ${complaint.status.toUpperCase()}`,
+    `Category            : ${complaint.category}`,
+    `Complainant Name    : ${complaint.complainantName}`,
+    `Contact Phone       : ${complaint.complainantPhone}`,
+    `Contact Email       : ${complaint.complainantEmail || 'Not provided'}`,
+    `Order / Service Ref : ${complaint.orderOrServiceRef || 'Not provided'}`,
+    `Acknowledge SLA By  : ${new Date(complaint.acknowledgeDueAt).toLocaleString('en-IN')} (48 hours)`,
+    `Resolution SLA By   : ${new Date(complaint.resolveDueAt).toLocaleString('en-IN')} (30 days)`,
+    `Recorded Copy Hash  : ${complaint.recordedCopyHash}`,
+    `------------------------------------------------------------`,
+    `COMPLAINT DESCRIPTION:`,
+    complaint.description,
+    `------------------------------------------------------------`,
+    `National Consumer Helpline (NCH): 1915 | https://consumerhelpline.gov.in`,
+  ];
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `grievance-copy-${complaint.ticketNumber}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
-  const [tickets, setTickets] = useState<ConsumerGrievanceTicket[]>(() => loadGrievanceTickets());
-  const [gName, setGName] = useState(currentUser?.name && currentUser.name !== 'Guest User' ? currentUser.name : '');
+export const PolicyModal: React.FC = () => {
+  const {
+    activeModal,
+    setActiveModal,
+    selectedPolicyType,
+    openPolicyModal,
+    settings,
+    brandingSettings,
+    currentUser,
+    isAuthenticated,
+  } = useStore();
+
+  const [complianceProfile, setComplianceProfile] = useState<BusinessComplianceProfile | null>(null);
+  const [serverTickets, setServerTickets] = useState<GrievanceComplaintRecord[]>([]);
+  const [latestSubmittedTicket, setLatestSubmittedTicket] = useState<GrievanceComplaintRecord | null>(null);
+  const [trackInput, setTrackInput] = useState('');
+  const [trackedTicket, setTrackedTicket] = useState<GrievanceComplaintRecord | null>(null);
+  const [trackError, setTrackError] = useState<string | null>(null);
+  const [isTracking, setIsTracking] = useState(false);
+
+  const [gName, setGName] = useState(
+    currentUser?.name && currentUser.name !== 'Guest User' ? currentUser.name : ''
+  );
   const [gPhone, setGPhone] = useState(currentUser?.phone || '');
   const [gEmail, setGEmail] = useState(currentUser?.email || '');
   const [gOrderRef, setGOrderRef] = useState('');
-  const [gCategory, setGCategory] = useState<ConsumerGrievanceTicket['category']>('defective_or_spurious_product');
+  const [gCategory, setGCategory] = useState<GrievanceCategory>('defective_or_spurious_product');
   const [gDescription, setGDescription] = useState('');
+  const [gConsentAccepted, setGConsentAccepted] = useState(false);
+  const [gSubmitting, setGSubmitting] = useState(false);
   const [gFeedback, setGFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   const [publishedDocs, setPublishedDocs] = useState<PublishedLegalDocumentView[]>([]);
   const [docsLoading, setDocsLoading] = useState(false);
   const [docsError, setDocsError] = useState<string | null>(null);
@@ -57,50 +118,109 @@ export const PolicyModal: React.FC = () => {
     let active = true;
     setDocsLoading(true);
     setDocsError(null);
-    fetchPublishedLegalDocuments()
+
+    void fetchPublishedLegalDocuments()
       .then((docs) => {
         if (active) setPublishedDocs(docs);
       })
       .catch((err) => {
         if (active) {
-          setDocsError(err instanceof Error ? err.message : 'Unable to load published legal documents.');
+          setDocsError(
+            err instanceof Error ? err.message : 'Unable to load published legal documents.'
+          );
         }
       })
       .finally(() => {
         if (active) setDocsLoading(false);
       });
+
+    void fetchPublicComplianceProfile()
+      .then((profile) => {
+        if (active) setComplianceProfile(profile);
+      })
+      .catch(() => {});
+
+    if (isAuthenticated && currentUser?.id) {
+      void fetchMyGrievancesApi(currentUser.id)
+        .then((list) => {
+          if (active) setServerTickets(list);
+        })
+        .catch(() => {});
+    }
+
     return () => {
       active = false;
     };
-  }, [activeModal, selectedPolicyType]);
+  }, [activeModal, selectedPolicyType, isAuthenticated, currentUser?.id]);
 
   if (activeModal !== 'policy' || !selectedPolicyType) return null;
 
-  const brandName = brandingSettings.brandName || 'Javed Electronics';
-  const gstin = brandingSettings.gstin || settings.gstin;
+  const brandName = complianceProfile?.brandName || brandingSettings.brandName || 'Javed Electronics';
+  const gstin = complianceProfile?.gstin?.trim() || brandingSettings.gstin || settings.gstin;
   const businessAddress =
+    complianceProfile?.registeredAddress?.trim() ||
     brandingSettings.businessAddress ||
-    `${STATUTORY_DISCLOSURE.registeredAddress}, ${STATUTORY_DISCLOSURE.cityStatePincode}`;
-  const supportPhone = brandingSettings.supportPhone || settings.phone;
-  const supportEmail = brandingSettings.supportEmail || settings.email;
+    `${settings.address}, ${settings.city}, ${settings.state} - ${settings.pincode}`;
+  const supportPhone =
+    complianceProfile?.supportPhone?.trim() || brandingSettings.supportPhone || settings.phone;
+  const supportEmail =
+    complianceProfile?.supportEmail?.trim() || brandingSettings.supportEmail || settings.email;
+  const privacyEmail = complianceProfile?.privacyContactEmail?.trim() || supportEmail;
 
-  const handleSubmitGrievance = (e: React.FormEvent) => {
+  const handleSubmitGrievance = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = submitGrievanceTicket({
-      customerName: gName,
-      customerPhone: gPhone,
-      customerEmail: gEmail,
-      orderOrServiceRef: gOrderRef,
-      category: gCategory,
-      description: gDescription,
-    });
-    if (res.success && res.ticket) {
-      setTickets(loadGrievanceTickets());
+    setGFeedback(null);
+    if (!gConsentAccepted) {
+      setGFeedback({
+        type: 'error',
+        text: 'Please tick the privacy acknowledgment box before filing your grievance.',
+      });
+      return;
+    }
+    setGSubmitting(true);
+    try {
+      const complaint = await submitGrievanceComplaintApi({
+        userId: isAuthenticated && currentUser?.id ? currentUser.id : null,
+        complainantName: gName.trim(),
+        complainantPhone: gPhone.trim(),
+        complainantEmail: gEmail.trim() || undefined,
+        orderOrServiceRef: gOrderRef.trim() || undefined,
+        category: gCategory,
+        description: gDescription.trim(),
+        consentAccepted: true,
+      });
+      setLatestSubmittedTicket(complaint);
+      setServerTickets((prev) => [complaint, ...prev.filter((t) => t.id !== complaint.id)]);
       setGOrderRef('');
       setGDescription('');
-      setGFeedback({ type: 'success', text: res.message });
-    } else {
-      setGFeedback({ type: 'error', text: res.message });
+      setGConsentAccepted(false);
+      setGFeedback({
+        type: 'success',
+        text: `Grievance ticket ${complaint.ticketNumber} registered. Acknowledgment SLA: 48 hours; Resolution SLA: 30 days.`,
+      });
+    } catch (err) {
+      setGFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to register grievance ticket.',
+      });
+    } finally {
+      setGSubmitting(false);
+    }
+  };
+
+  const handleTrackTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTrackError(null);
+    setTrackedTicket(null);
+    if (!trackInput.trim()) return;
+    setIsTracking(true);
+    try {
+      const found = await trackGrievanceTicketApi(trackInput.trim());
+      setTrackedTicket(found);
+    } catch (err) {
+      setTrackError(err instanceof Error ? err.message : 'Ticket not found.');
+    } finally {
+      setIsTracking(false);
     }
   };
 
@@ -114,17 +234,50 @@ export const PolicyModal: React.FC = () => {
               About {brandName} — Statutory Entity Disclosure
             </h3>
             <p>
-              In accordance with <strong>Rule 4(2) of the Consumer Protection (E-Commerce) Rules, 2020</strong>, below are the verified legal entity details operating this platform:
+              In accordance with{' '}
+              <strong>Rule 4(2) of the Consumer Protection (E-Commerce) Rules, 2020</strong>, below
+              are the business entity and contact disclosures for this platform:
             </p>
+            {!complianceProfile?.isBusinessIdentityVerified && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Pending Owner Verification:</strong> Full legal entity identity fields
+                  must be confirmed by the store owner in Admin → Legal &amp; Compliance → Business
+                  Profile before public launch.
+                </span>
+              </div>
+            )}
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-slate-800">
-              <p><strong>Legal Entity Name:</strong> {STATUTORY_DISCLOSURE.legalEntityName}</p>
-              <p><strong>Registered Principal Address:</strong> {businessAddress}</p>
-              <p><strong>GSTIN:</strong> <span className="font-mono font-bold">{gstin}</span></p>
-              <p><strong>Customer Care Helpline:</strong> {supportPhone} | <strong>Email:</strong> {supportEmail}</p>
-              <p><strong>Serviceable Operations:</strong> Nalasopara East &amp; West, Vasai, Virar &amp; Palghar (Mumbai MMR, Maharashtra)</p>
+              <p>
+                <strong>Legal Entity Name:</strong>{' '}
+                {complianceProfile?.legalBusinessName?.trim() || 'Pending Owner Verification'}
+              </p>
+              <p>
+                <strong>Brand / Trade Name:</strong> {brandName}
+              </p>
+              <p>
+                <strong>Registered Principal Address:</strong> {businessAddress}
+              </p>
+              <p>
+                <strong>GSTIN:</strong>{' '}
+                <span className="font-mono font-bold">{gstin || 'Pending Verification'}</span>
+              </p>
+              <p>
+                <strong>Customer Care Helpline:</strong> {supportPhone} | <strong>Email:</strong>{' '}
+                {supportEmail}
+              </p>
+              <p>
+                <strong>Privacy &amp; DPDP Contact Email:</strong> {privacyEmail}
+              </p>
+              <p>
+                <strong>Serviceable Operations:</strong> Nalasopara East &amp; West, Vasai, Virar
+                &amp; Palghar (Mumbai MMR, Maharashtra)
+              </p>
             </div>
             <p>
-              Every product sold directly by our flagship or verified franchise/brand stores carries a compliant GST Tax Invoice, transparent Country of Origin &amp; Manufacturer/Importer details, and genuine manufacturer warranty.
+              Every order fulfilled carries a GST Tax Invoice, applicable manufacturer warranty
+              terms, and transparent pre-checkout disclosures.
             </p>
           </div>
         );
@@ -132,7 +285,8 @@ export const PolicyModal: React.FC = () => {
       case 'shipping':
       case 'returns':
       case 'privacy':
-      case 'terms': {
+      case 'terms':
+      case 'cookie': {
         const targetTypes =
           selectedPolicyType === 'returns'
             ? ['refund', 'cancellation']
@@ -164,7 +318,8 @@ export const PolicyModal: React.FC = () => {
                 No Active Published Document Available
               </div>
               <p>
-                This policy is currently being updated by {brandName}. Draft and archived versions are never shown publicly.
+                This policy is currently being updated by {brandName}. Draft and archived versions
+                are never shown publicly.
               </p>
             </div>
           );
@@ -172,12 +327,33 @@ export const PolicyModal: React.FC = () => {
 
         return (
           <div className="space-y-6">
+            {selectedPolicyType === 'cookie' && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs text-amber-950 font-semibold">
+                  <Cookie className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>Manage your active cookie &amp; browser storage categories anytime.</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveModal(null);
+                    window.dispatchEvent(new CustomEvent('open-cookie-preferences'));
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  Open Cookie Preferences
+                </button>
+              </div>
+            )}
+
             {matchedDocs.map((doc) => (
               <article key={doc.versionId} className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
                   <div className="flex items-center gap-2">
                     {doc.documentType === 'privacy' ? (
                       <Lock className="w-4 h-4 text-indigo-600 shrink-0" />
+                    ) : doc.documentType === 'cookie' ? (
+                      <Cookie className="w-4 h-4 text-amber-600 shrink-0" />
                     ) : doc.documentType === 'shipping' ? (
                       <Truck className="w-4 h-4 text-blue-600 shrink-0" />
                     ) : doc.documentType === 'refund' || doc.documentType === 'cancellation' ? (
@@ -228,16 +404,31 @@ export const PolicyModal: React.FC = () => {
               Manufacturer Warranty &amp; Doorstep Service Warranty Policy
             </h3>
             <p>
-              All brand-new electronics sold on {brandName} carry official manufacturer warranty backed by a valid GST invoice:
+              Eligible brand-new electronics sold on {brandName} carry applicable manufacturer
+              warranty backed by a GST Tax Invoice:
             </p>
             <ul className="list-disc pl-5 space-y-1">
-              <li><strong>Smartphones &amp; Tablets:</strong> 1 Year Brand Warranty + 6 Months Accessories Warranty (as per OEM card).</li>
-              <li><strong>Audio &amp; Wearables:</strong> 1 Year Brand Warranty via authorized service centers.</li>
-              <li><strong>Smart TVs &amp; Large Appliances:</strong> Comprehensive + Panel/Compressor warranty as stated on the product page &amp; GST invoice.</li>
-              <li><strong>Service Store Doorstep Repairs:</strong> Carry the exact post-service warranty duration (in days) specified on your accepted quotation and service invoice. Customers can reopen a closed ticket free of charge within the active warranty period (up to the fair-use reopen cap) if the same repaired issue recurs.</li>
+              <li>
+                <strong>Smartphones &amp; Tablets:</strong> Brand warranty as per official OEM
+                warranty card and GST invoice.
+              </li>
+              <li>
+                <strong>Audio &amp; Wearables:</strong> Brand warranty via authorized service
+                centers as listed on the product specification.
+              </li>
+              <li>
+                <strong>Smart TVs &amp; Large Appliances:</strong> Comprehensive + Panel/Compressor
+                warranty as stated on the product page &amp; GST invoice.
+              </li>
+              <li>
+                <strong>Service Store Doorstep Repairs:</strong> Carry the exact post-service
+                warranty duration (in days) specified on your accepted quotation and service
+                invoice.
+              </li>
             </ul>
             <p>
-              Our local support desk at <strong>{businessAddress}</strong> assists Nalasopara, Vasai, Virar &amp; Palghar (Mumbai MMR) customers with authorized brand service center claims. Warranty Helpline: <strong>{settings.warrantySupportPhone || supportPhone}</strong>.
+              Our local support desk at <strong>{businessAddress}</strong> assists customers with
+              warranty guidance. Helpline: <strong>{settings.warrantySupportPhone || supportPhone}</strong>.
             </p>
           </div>
         );
@@ -252,20 +443,35 @@ export const PolicyModal: React.FC = () => {
             </h3>
 
             <div className="p-3.5 bg-rose-50/70 border border-rose-200 rounded-xl space-y-2 text-rose-950">
-              <div className="font-extrabold text-xs flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-rose-700" />
-                Designated Grievance Redressal Officer (E-Commerce Rules, 2020 — Rule 4(4))
+              <div className="font-extrabold text-xs flex items-center justify-between gap-2 flex-wrap">
+                <span className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-rose-700" />
+                  Designated Grievance Redressal Officer (E-Commerce Rules, 2020 — Rule 4(4))
+                </span>
+                {!complianceProfile?.isGrievanceOfficerVerified && (
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
+                    Pending Owner Verification
+                  </span>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                <p><strong>Officer:</strong> {STATUTORY_DISCLOSURE.grievanceOfficerName}</p>
-                <p><strong>Designation:</strong> Grievance &amp; Compliance Officer</p>
+                <p>
+                  <strong>Officer:</strong>{' '}
+                  {complianceProfile?.grievanceOfficerName?.trim() ||
+                    'Pending Designation Confirmation in Admin Settings'}
+                </p>
+                <p>
+                  <strong>Designation:</strong>{' '}
+                  {complianceProfile?.grievanceOfficerDesignation?.trim() ||
+                    'Grievance & Compliance Officer'}
+                </p>
                 <p className="flex items-center gap-1">
                   <Mail className="w-3.5 h-3.5 text-rose-700 shrink-0" />
-                  <span>{STATUTORY_DISCLOSURE.grievanceOfficerEmail}</span>
+                  <span>{complianceProfile?.grievanceOfficerEmail?.trim() || supportEmail}</span>
                 </p>
                 <p className="flex items-center gap-1">
                   <Phone className="w-3.5 h-3.5 text-rose-700 shrink-0" />
-                  <span>{STATUTORY_DISCLOSURE.grievanceOfficerPhone}</span>
+                  <span>{complianceProfile?.grievanceOfficerPhone?.trim() || supportPhone}</span>
                 </p>
                 <p className="sm:col-span-2 flex items-start gap-1">
                   <MapPin className="w-3.5 h-3.5 text-rose-700 shrink-0 mt-0.5" />
@@ -273,12 +479,17 @@ export const PolicyModal: React.FC = () => {
                 </p>
                 <p className="sm:col-span-2 flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5 text-rose-700 shrink-0" />
-                  <span>{STATUTORY_DISCLOSURE.grievanceWorkingHours}</span>
+                  <span>
+                    {complianceProfile?.grievanceWorkingHours?.trim() ||
+                      'Mon - Sat, 10:00 AM - 7:00 PM IST'}
+                  </span>
                 </p>
               </div>
               <div className="pt-2 border-t border-rose-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span>
-                  <strong>Mandatory SLA:</strong> Ticket Acknowledged within <strong>{STATUTORY_DISCLOSURE.acknowledgmentSlaHours} hours</strong> · Resolved within <strong>{STATUTORY_DISCLOSURE.resolutionSlaDays} days</strong>.
+                  <strong>Mandatory SLA:</strong> Acknowledged within{' '}
+                  <strong>{complianceProfile?.acknowledgmentSlaHours || 48} hours</strong> · Resolved
+                  within <strong>{complianceProfile?.resolutionSlaDays || 30} days</strong>.
                 </span>
                 <a
                   href={STATUTORY_DISCLOSURE.nchPortalUrl}
@@ -286,15 +497,72 @@ export const PolicyModal: React.FC = () => {
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 font-extrabold text-rose-800 hover:underline"
                 >
-                  <span>National Consumer Helpline: {STATUTORY_DISCLOSURE.nchHelplineNumber}</span>
+                  <span>
+                    National Consumer Helpline: {complianceProfile?.nchHelpline || '1915'}
+                  </span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
             </div>
 
-            {/* Live Grievance Submission Form */}
-            <form onSubmit={handleSubmitGrievance} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-              <h4 className="font-extrabold text-slate-900">File a Formal Consumer Grievance (Instant Ticket Number)</h4>
+            {/* Track Existing Ticket */}
+            <form
+              onSubmit={handleTrackTicket}
+              className="p-3.5 bg-white border border-slate-200 rounded-xl space-y-2.5"
+            >
+              <label className="block text-xs font-extrabold text-slate-900">
+                Track Existing Grievance Ticket
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={trackInput}
+                  onChange={(e) => setTrackInput(e.target.value)}
+                  placeholder="Enter Ticket ID (e.g. GRV-2026-1001)"
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
+                />
+                <button
+                  type="submit"
+                  disabled={isTracking}
+                  className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>{isTracking ? 'Checking...' : 'Track'}</span>
+                </button>
+              </div>
+              {trackError && <p className="text-[11px] text-rose-700 font-semibold">{trackError}</p>}
+              {trackedTicket && (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-mono font-extrabold text-slate-900">
+                      {trackedTicket.ticketNumber}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 font-bold uppercase text-[10px]">
+                      {trackedTicket.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <p className="text-slate-600">{trackedTicket.description}</p>
+                  {trackedTicket.resolutionNotes && (
+                    <p className="text-emerald-800 font-semibold">
+                      Resolution Notes: {trackedTicket.resolutionNotes}
+                    </p>
+                  )}
+                  <p className="text-[10px] text-slate-500">
+                    Ack SLA: {new Date(trackedTicket.acknowledgeDueAt).toLocaleString('en-IN')} ·
+                    Resolve SLA: {new Date(trackedTicket.resolveDueAt).toLocaleDateString('en-IN')}
+                  </p>
+                </div>
+              )}
+            </form>
+
+            {/* Live Server-Persisted Grievance Submission Form */}
+            <form
+              onSubmit={handleSubmitGrievance}
+              className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3"
+            >
+              <h4 className="font-extrabold text-slate-900">
+                File a Formal Consumer Grievance (Instant Tracked Ticket + Recorded Copy)
+              </h4>
 
               {gFeedback && (
                 <div
@@ -309,7 +577,26 @@ export const PolicyModal: React.FC = () => {
                   ) : (
                     <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   )}
-                  <span>{gFeedback.text}</span>
+                  <div className="flex-1 space-y-1.5">
+                    <span>{gFeedback.text}</span>
+                    {gFeedback.type === 'success' && latestSubmittedTicket && (
+                      <div className="pt-1 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadRecordedComplaintCopy(latestSubmittedTicket, brandName)
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Download Recorded Complaint Copy (.txt)</span>
+                        </button>
+                        <span className="font-mono text-[10px] text-emerald-800">
+                          Hash: {latestSubmittedTicket.recordedCopyHash.slice(0, 16)}...
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -348,15 +635,28 @@ export const PolicyModal: React.FC = () => {
 
               <select
                 value={gCategory}
-                onChange={(e) => setGCategory(e.target.value as ConsumerGrievanceTicket['category'])}
+                onChange={(e) => setGCategory(e.target.value as GrievanceCategory)}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
               >
-                <option value="defective_or_spurious_product">Defective, Damaged, DOA or Spurious Product</option>
-                <option value="refund_or_cancellation_delay">Refund Delay / Cancellation Issue</option>
-                <option value="delivery_or_open_box_dispute">Delivery / Open-Box Inspection Dispute</option>
-                <option value="service_warranty_dispute">Service Store Quotation / Warranty Dispute</option>
-                <option value="privacy_or_dpdp_data_request">Privacy / DPDP Personal Data Request</option>
-                <option value="seller_or_pricing_complaint">Seller Misrepresentation / MRP Violation</option>
+                <option value="defective_or_spurious_product">
+                  Defective, Damaged, DOA or Spurious Product
+                </option>
+                <option value="refund_or_cancellation_delay">
+                  Refund Delay / Cancellation Issue
+                </option>
+                <option value="delivery_or_open_box_dispute">
+                  Delivery / Open-Box Inspection Dispute
+                </option>
+                <option value="service_warranty_dispute">
+                  Service Store Quotation / Warranty Dispute
+                </option>
+                <option value="privacy_or_dpdp_data_request">
+                  Privacy / DPDP Personal Data Request
+                </option>
+                <option value="seller_or_pricing_complaint">
+                  Seller Misrepresentation / MRP Violation
+                </option>
+                <option value="other">Other Consumer Complaint</option>
               </select>
 
               <textarea
@@ -368,26 +668,60 @@ export const PolicyModal: React.FC = () => {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
               />
 
+              <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={gConsentAccepted}
+                  onChange={(e) => setGConsentAccepted(e.target.checked)}
+                  required
+                  className="mt-0.5 w-4 h-4 accent-rose-600 cursor-pointer shrink-0"
+                />
+                <span className="text-[11px] text-slate-700 leading-relaxed">
+                  I consent to {brandName} recording and processing my complaint details under the{' '}
+                  <strong>Privacy Policy</strong> strictly for statutory grievance redressal and
+                  compliance audit tracking.
+                </span>
+              </label>
+
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                disabled={gSubmitting || !gConsentAccepted}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-extrabold cursor-pointer"
               >
-                Register Grievance &amp; Generate Ticket ID
+                {gSubmitting ? 'Registering Ticket...' : 'Register Grievance & Generate Ticket ID'}
               </button>
             </form>
 
             {/* Submitted Tickets Tracker */}
-            {tickets.length > 0 && (
+            {serverTickets.length > 0 && (
               <div className="space-y-2">
-                <h4 className="font-extrabold text-slate-900">Your Registered Grievance Tickets ({tickets.length})</h4>
-                <div className="space-y-2 max-h-44 overflow-y-auto">
-                  {tickets.map((t) => (
-                    <div key={t.id} className="p-3 rounded-xl border border-slate-200 bg-white space-y-1">
+                <h4 className="font-extrabold text-slate-900">
+                  Your Registered Grievance Tickets ({serverTickets.length})
+                </h4>
+                <div className="space-y-2 max-h-52 overflow-y-auto">
+                  {serverTickets.map((t) => (
+                    <div
+                      key={t.id}
+                      className="p-3 rounded-xl border border-slate-200 bg-white space-y-1.5"
+                    >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="font-mono font-extrabold text-slate-900">{t.id}</span>
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold uppercase">
-                          {t.status} · Resolve by {new Date(t.resolveBy).toLocaleDateString('en-IN')}
+                        <span className="font-mono font-extrabold text-slate-900">
+                          {t.ticketNumber}
                         </span>
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold uppercase">
+                            {t.status.replace(/_/g, ' ')} · Resolve by{' '}
+                            {new Date(t.resolveDueAt).toLocaleDateString('en-IN')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => downloadRecordedComplaintCopy(t, brandName)}
+                            className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Copy</span>
+                          </button>
+                        </div>
                       </div>
                       <p className="text-[11px] text-slate-600">{t.description}</p>
                     </div>

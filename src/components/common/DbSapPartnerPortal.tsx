@@ -24,6 +24,8 @@ import { useStore } from '../../context/StoreContext';
 import { PackerOnboardingManager } from '../wms/PackerOnboardingManager';
 import { OutletOwnershipModelType, StoreType } from '../../types/multiOutlet';
 import { INDIAN_STATES_AND_UTS } from '../../utils/indiaStates';
+import { recordUserGranularConsent } from '../../services/complianceService';
+import { maskAadhaarNumber } from '../../utils/complianceGuards';
 import {
   HandwrittenCaptcha,
   generateCaptchaCode,
@@ -71,6 +73,7 @@ export const DbSapPartnerPortal: React.FC = () => {
   const [showPackerOnboarding, setShowPackerOnboarding] = useState(false);
   const [activeRegModal, setActiveRegModal] = useState<ActiveRegistrationModal>(null);
   const [regError, setRegError] = useState<string | null>(null);
+  const [partnerConsentAccepted, setPartnerConsentAccepted] = useState(false);
   const [regSuccess, setRegSuccess] = useState<{
     title: string;
     subtitle: string;
@@ -213,10 +216,11 @@ export const DbSapPartnerPortal: React.FC = () => {
     setVendorPassword('');
     setVendorState('Maharashtra');
     setVendorDistrict('');
-    // Reset Handwritten CAPTCHA
+    // Reset Handwritten CAPTCHA & Consent
     setRegCaptchaCode(generateCaptchaCode(6));
     setRegCaptchaInput('');
     setRegCaptchaError(null);
+    setPartnerConsentAccepted(false);
   }, []);
 
   // 15.00-minute live countdown strictly for Operational Registration modals
@@ -252,6 +256,7 @@ export const DbSapPartnerPortal: React.FC = () => {
     setRegCaptchaCode(generateCaptchaCode(6));
     setRegCaptchaInput('');
     setRegCaptchaError(null);
+    setPartnerConsentAccepted(false);
     setActiveRegModal(modal);
   };
 
@@ -262,6 +267,7 @@ export const DbSapPartnerPortal: React.FC = () => {
     setRegTimeoutNotice(null);
     setRegCaptchaError(null);
     setRegCaptchaInput('');
+    setPartnerConsentAccepted(false);
   };
 
   const handleManualRegCaptchaRefresh = () => {
@@ -299,6 +305,10 @@ export const DbSapPartnerPortal: React.FC = () => {
   const handleRiderSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!partnerConsentAccepted) {
+      setRegError('You must tick the KYC & Privacy consent checkbox before submitting rider registration.');
+      return;
+    }
     if (!validateRegCaptchaOrRefresh()) return;
     const cleanState = riderState.trim();
     const cleanDistrict = riderDistrict.trim();
@@ -311,6 +321,8 @@ export const DbSapPartnerPortal: React.FC = () => {
       outlets.find((o) => o.state?.toLowerCase() === cleanState.toLowerCase()) ||
       outlets[0];
 
+    const maskedAadhar = maskAadhaarNumber(riderAadhar.trim());
+
     const res = onboardNewRider({
       name: riderName.trim(),
       phone: riderPhone.trim(),
@@ -321,7 +333,7 @@ export const DbSapPartnerPortal: React.FC = () => {
       outletName: matchedOutlet?.name || `${cleanDistrict}, ${cleanState}`,
       state: cleanState,
       district: cleanDistrict,
-      aadharNumber: riderAadhar.trim(),
+      aadharNumber: maskedAadhar,
       panNumber: riderPan.trim().toUpperCase(),
       bankAccountNo: riderBankAcc.trim(),
       ifscCode: riderIfsc.trim().toUpperCase(),
@@ -332,9 +344,19 @@ export const DbSapPartnerPortal: React.FC = () => {
       setRegCaptchaInput('');
       return;
     }
+    void recordUserGranularConsent({
+      userId: riderEmail.trim().toLowerCase() || riderPhone.trim(),
+      userRole: 'delivery_staff',
+      purpose: 'rider_kyc',
+      isMandatory: true,
+      sourceForm: 'partner_portal_rider_kyc',
+      policyType: 'privacy',
+      policyVersionLabel: '1.0',
+      explicitlyChecked: true,
+    }).catch(() => {});
     setRegSuccess({
       title: 'Delivery Rider Registered',
-      subtitle: `${riderName.trim()} (${cleanDistrict}, ${cleanState}) has been onboarded to the delivery fleet.`,
+      subtitle: `${riderName.trim()} (${cleanDistrict}, ${cleanState}) has been onboarded to the delivery fleet (Aadhaar stored masked as ${maskedAadhar}).`,
       loginEmail: riderEmail.trim(),
       roleLabel: 'Delivery Rider',
     });
@@ -348,6 +370,7 @@ export const DbSapPartnerPortal: React.FC = () => {
     setRiderPan('');
     setRiderBankAcc('');
     setRiderIfsc('');
+    setPartnerConsentAccepted(false);
     setRegCaptchaCode(generateCaptchaCode(6));
     setRegCaptchaInput('');
   };
@@ -355,6 +378,10 @@ export const DbSapPartnerPortal: React.FC = () => {
   const handleStoreSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!partnerConsentAccepted) {
+      setRegError('You must tick the Partner Onboarding & Privacy consent checkbox before submitting.');
+      return;
+    }
     if (!validateRegCaptchaOrRefresh()) return;
     const cleanDistrict = storeDistrict.trim();
     const cleanCity = storeCity.trim() || cleanDistrict;
@@ -414,6 +441,16 @@ export const DbSapPartnerPortal: React.FC = () => {
       return;
     }
 
+    void recordUserGranularConsent({
+      userId: storeEmail.trim().toLowerCase(),
+      userRole: 'store_manager',
+      purpose: 'vendor_onboarding',
+      isMandatory: true,
+      sourceForm: 'partner_portal_store_register',
+      policyType: 'privacy',
+      policyVersionLabel: '1.0',
+      explicitlyChecked: true,
+    }).catch(() => {});
     setRegSuccess({
       title: 'Store Partner Registered',
       subtitle: `${storeName.trim()} (${cleanDistrict}, ${storeState.trim()}) has been submitted for approval and your Store Manager login is active.`,
@@ -431,6 +468,7 @@ export const DbSapPartnerPortal: React.FC = () => {
     setStoreAddress('');
     setStoreGstin('');
     setStorePan('');
+    setPartnerConsentAccepted(false);
     setRegCaptchaCode(generateCaptchaCode(6));
     setRegCaptchaInput('');
   };
@@ -438,6 +476,10 @@ export const DbSapPartnerPortal: React.FC = () => {
   const handleMotherHubSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!partnerConsentAccepted) {
+      setRegError('You must tick the Partner Onboarding & Privacy consent checkbox before submitting.');
+      return;
+    }
     if (!validateRegCaptchaOrRefresh()) return;
     const cleanDistrict = hubDistrict.trim();
     const cleanCity = hubCity.trim() || cleanDistrict;
@@ -495,6 +537,16 @@ export const DbSapPartnerPortal: React.FC = () => {
       return;
     }
 
+    void recordUserGranularConsent({
+      userId: hubEmail.trim().toLowerCase(),
+      userRole: 'mother_hub_admin',
+      purpose: 'vendor_onboarding',
+      isMandatory: true,
+      sourceForm: 'partner_portal_mother_hub',
+      policyType: 'privacy',
+      policyVersionLabel: '1.0',
+      explicitlyChecked: true,
+    }).catch(() => {});
     setRegSuccess({
       title: 'HubOS Facility Registered',
       subtitle: `${hubShortName.trim() || hubName.trim()} (${cleanDistrict}, ${hubState.trim()}) and its HubOS Admin account are ready.`,
@@ -513,6 +565,7 @@ export const DbSapPartnerPortal: React.FC = () => {
     setHubPincode('');
     setHubAddress('');
     setHubGstin('');
+    setPartnerConsentAccepted(false);
     setRegCaptchaCode(generateCaptchaCode(6));
     setRegCaptchaInput('');
   };
@@ -520,6 +573,10 @@ export const DbSapPartnerPortal: React.FC = () => {
   const handleB2bDealerSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!partnerConsentAccepted) {
+      setRegError('You must tick the Partner Onboarding & Privacy consent checkbox before submitting.');
+      return;
+    }
     if (!validateRegCaptchaOrRefresh()) return;
     const cleanDistrict = dealerDistrict.trim();
     const cleanCity = dealerCity.trim() || cleanDistrict;
@@ -576,6 +633,16 @@ export const DbSapPartnerPortal: React.FC = () => {
       return;
     }
 
+    void recordUserGranularConsent({
+      userId: dealerEmail.trim().toLowerCase(),
+      userRole: 'b2b_dealer_admin',
+      purpose: 'vendor_onboarding',
+      isMandatory: true,
+      sourceForm: 'partner_portal_b2b_dealer',
+      policyType: 'privacy',
+      policyVersionLabel: '1.0',
+      explicitlyChecked: true,
+    }).catch(() => {});
     setRegSuccess({
       title: 'B2B Dealer Registered',
       subtitle: `${dealerShortName.trim() || dealerName.trim()} (${cleanDistrict}, ${dealerState.trim()}) and your B2B Dealer Admin login are ready.`,
@@ -593,6 +660,7 @@ export const DbSapPartnerPortal: React.FC = () => {
     setDealerDistrict('');
     setDealerAddress('');
     setDealerGstin('');
+    setPartnerConsentAccepted(false);
     setRegCaptchaCode(generateCaptchaCode(6));
     setRegCaptchaInput('');
   };
@@ -600,6 +668,10 @@ export const DbSapPartnerPortal: React.FC = () => {
   const handleVendorSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (!partnerConsentAccepted) {
+      setRegError('You must tick the Partner Onboarding & Privacy consent checkbox before submitting.');
+      return;
+    }
     if (!validateRegCaptchaOrRefresh()) return;
     const cleanName = vendorName.trim();
     const cleanEmail = vendorEmail.trim().toLowerCase();
@@ -660,6 +732,16 @@ export const DbSapPartnerPortal: React.FC = () => {
       setRegCaptchaInput('');
       return;
     }
+    void recordUserGranularConsent({
+      userId: cleanEmail,
+      userRole: 'vendor',
+      purpose: 'vendor_onboarding',
+      isMandatory: true,
+      sourceForm: 'partner_portal_vendor',
+      policyType: 'privacy',
+      policyVersionLabel: '1.0',
+      explicitlyChecked: true,
+    }).catch(() => {});
     setRegSuccess({
       title: 'Seller / Vendor Account Registered',
       subtitle: `Partner login credentials created for ${cleanName} (${cleanDistrict}, ${cleanState}). Select a HubOS facility anytime when raising an FBA request.`,
@@ -671,6 +753,7 @@ export const DbSapPartnerPortal: React.FC = () => {
     setVendorEmail('');
     setVendorPassword('');
     setVendorDistrict('');
+    setPartnerConsentAccepted(false);
     setRegCaptchaCode(generateCaptchaCode(6));
     setRegCaptchaInput('');
   };
@@ -1430,6 +1513,25 @@ export const DbSapPartnerPortal: React.FC = () => {
                         error={regCaptchaError}
                       />
 
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl bg-teal-50/70 border border-teal-200 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={partnerConsentAccepted}
+                          onChange={(e) => {
+                            setPartnerConsentAccepted(e.target.checked);
+                            if (e.target.checked) setRegError(null);
+                          }}
+                          required
+                          className="mt-0.5 w-4 h-4 accent-teal-600 cursor-pointer shrink-0"
+                        />
+                        <span className="text-[11px] text-slate-700 leading-relaxed">
+                          I explicitly consent to Javed Electronics processing my KYC details (Aadhaar
+                          is stored in masked last-4 format only, plus PAN and bank payout details)
+                          for rider identity verification, statutory compliance, and delivery payout
+                          settlements in accordance with the Privacy Policy and Terms &amp; Conditions.
+                        </span>
+                      </label>
+
                       <div className="pt-2 flex justify-end gap-2">
                         <button
                           type="button"
@@ -1440,7 +1542,8 @@ export const DbSapPartnerPortal: React.FC = () => {
                         </button>
                         <button
                           type="submit"
-                          className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer"
+                          disabled={!partnerConsentAccepted}
+                          className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer"
                         >
                           Submit Rider Registration
                         </button>
@@ -1646,6 +1749,24 @@ export const DbSapPartnerPortal: React.FC = () => {
                         error={regCaptchaError}
                       />
 
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl bg-blue-50/70 border border-blue-200 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={partnerConsentAccepted}
+                          onChange={(e) => {
+                            setPartnerConsentAccepted(e.target.checked);
+                            if (e.target.checked) setRegError(null);
+                          }}
+                          required
+                          className="mt-0.5 w-4 h-4 accent-blue-600 cursor-pointer shrink-0"
+                        />
+                        <span className="text-[11px] text-slate-700 leading-relaxed">
+                          I confirm the submitted store business/GSTIN/PAN details are accurate and
+                          consent to processing for store onboarding, statutory GST compliance, and
+                          payout settlements under Javed Electronics&apos; Terms &amp; Privacy Policy.
+                        </span>
+                      </label>
+
                       <div className="pt-2 flex justify-end gap-2">
                         <button
                           type="button"
@@ -1656,7 +1777,8 @@ export const DbSapPartnerPortal: React.FC = () => {
                         </button>
                         <button
                           type="submit"
-                          className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer"
+                          disabled={!partnerConsentAccepted}
+                          className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer"
                         >
                           Submit Store Registration
                         </button>
@@ -1840,6 +1962,24 @@ export const DbSapPartnerPortal: React.FC = () => {
                         error={regCaptchaError}
                       />
 
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={partnerConsentAccepted}
+                          onChange={(e) => {
+                            setPartnerConsentAccepted(e.target.checked);
+                            if (e.target.checked) setRegError(null);
+                          }}
+                          required
+                          className="mt-0.5 w-4 h-4 accent-amber-600 cursor-pointer shrink-0"
+                        />
+                        <span className="text-[11px] text-slate-700 leading-relaxed">
+                          I confirm the facility details and consent to Javed Electronics processing
+                          business and contact records for HubOS onboarding and logistics operations
+                          under the Terms &amp; Privacy Policy.
+                        </span>
+                      </label>
+
                       <div className="pt-2 flex justify-end gap-2">
                         <button
                           type="button"
@@ -1850,7 +1990,8 @@ export const DbSapPartnerPortal: React.FC = () => {
                         </button>
                         <button
                           type="submit"
-                          className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold cursor-pointer"
+                          disabled={!partnerConsentAccepted}
+                          className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer"
                         >
                           Register HubOS Facility
                         </button>
@@ -2023,6 +2164,24 @@ export const DbSapPartnerPortal: React.FC = () => {
                         error={regCaptchaError}
                       />
 
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl bg-violet-50/70 border border-violet-200 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={partnerConsentAccepted}
+                          onChange={(e) => {
+                            setPartnerConsentAccepted(e.target.checked);
+                            if (e.target.checked) setRegError(null);
+                          }}
+                          required
+                          className="mt-0.5 w-4 h-4 accent-violet-600 cursor-pointer shrink-0"
+                        />
+                        <span className="text-[11px] text-slate-700 leading-relaxed">
+                          I consent to Javed Electronics processing our B2B company, GSTIN, and
+                          authorized contact details for dealer onboarding, procurement billing, and
+                          compliance verification under the Terms &amp; Privacy Policy.
+                        </span>
+                      </label>
+
                       <div className="pt-2 flex justify-end gap-2">
                         <button
                           type="button"
@@ -2033,7 +2192,8 @@ export const DbSapPartnerPortal: React.FC = () => {
                         </button>
                         <button
                           type="submit"
-                          className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold cursor-pointer"
+                          disabled={!partnerConsentAccepted}
+                          className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer"
                         >
                           Register B2B Dealer
                         </button>
@@ -2132,6 +2292,24 @@ export const DbSapPartnerPortal: React.FC = () => {
                         error={regCaptchaError}
                       />
 
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-100 border border-slate-200 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={partnerConsentAccepted}
+                          onChange={(e) => {
+                            setPartnerConsentAccepted(e.target.checked);
+                            if (e.target.checked) setRegError(null);
+                          }}
+                          required
+                          className="mt-0.5 w-4 h-4 accent-slate-900 cursor-pointer shrink-0"
+                        />
+                        <span className="text-[11px] text-slate-700 leading-relaxed">
+                          I consent to Javed Electronics processing my seller business and contact
+                          details for marketplace onboarding, statutory consumer disclosures, and
+                          payout settlements under the Terms &amp; Privacy Policy.
+                        </span>
+                      </label>
+
                       <div className="pt-2 flex justify-end gap-2">
                         <button
                           type="button"
@@ -2142,7 +2320,8 @@ export const DbSapPartnerPortal: React.FC = () => {
                         </button>
                         <button
                           type="submit"
-                          className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                          disabled={!partnerConsentAccepted}
+                          className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer"
                         >
                           Register Vendor
                         </button>

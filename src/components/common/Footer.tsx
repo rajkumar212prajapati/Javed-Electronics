@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
+import { fetchPublicComplianceProfile } from '../../services/complianceService';
+import type { BusinessComplianceProfile } from '../../types/compliance';
 import {
   MapPin,
   Phone,
@@ -12,10 +14,27 @@ import {
   CreditCard,
   MessageCircle,
   Sparkles,
+  Cookie,
+  Scale,
 } from 'lucide-react';
 
 export const Footer: React.FC = () => {
   const { settings, openPolicyModal, brandingSettings, isAuthenticated, currentRole, isOperationalView, setIsPartnerPortalOpen } = useStore();
+  const [complianceProfile, setComplianceProfile] = useState<BusinessComplianceProfile | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicComplianceProfile()
+      .then((profile) => {
+        if (active) setComplianceProfile(profile);
+      })
+      .catch(() => {
+        // Fallback cleanly to configured store settings
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (isOperationalView && isAuthenticated && currentRole !== 'customer') {
     return null;
@@ -35,6 +54,21 @@ export const Footer: React.FC = () => {
       .join('')
       .toUpperCase() || 'JE';
 
+  const displayLegalEntity =
+    complianceProfile?.legalBusinessName?.trim() || 'Pending Owner Verification (Configure in Admin Settings)';
+  const displayAddress =
+    complianceProfile?.registeredAddress?.trim() ||
+    brandingSettings.businessAddress ||
+    `${settings.address}, ${settings.city}, ${settings.state} - ${settings.pincode}`;
+  const displaySupportEmail =
+    complianceProfile?.supportEmail?.trim() || brandingSettings.supportEmail || settings.email;
+  const displaySupportPhone =
+    complianceProfile?.supportPhone?.trim() || brandingSettings.supportPhone || settings.phone;
+  const displayGstin =
+    complianceProfile?.gstin?.trim() || brandingSettings.gstin || settings.gstin;
+  const displayPrivacyEmail =
+    complianceProfile?.privacyContactEmail?.trim() || displaySupportEmail;
+
   return (
     <footer
       className="text-white text-sm mt-10 sm:mt-14 border-t border-pink-300/40 no-print w-full max-w-full overflow-hidden"
@@ -50,9 +84,9 @@ export const Footer: React.FC = () => {
               <Truck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h4 className="text-white font-bold text-xs sm:text-sm">4-Hour Local Delivery</h4>
+              <h4 className="text-white font-bold text-xs sm:text-sm">Local Same-Day Dispatch</h4>
               <p className="text-[11px] sm:text-xs text-pink-100 mt-0.5">
-                Express dispatch across Nalasopara, Vasai & Virar
+                Hyperlocal delivery across serviceable Nalasopara, Vasai &amp; Virar PIN codes
               </p>
             </div>
           </div>
@@ -62,9 +96,9 @@ export const Footer: React.FC = () => {
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h4 className="text-white font-bold text-xs sm:text-sm">100% Genuine Brand Stock</h4>
+              <h4 className="text-white font-bold text-xs sm:text-sm">Official GST Tax Invoice</h4>
               <p className="text-[11px] sm:text-xs text-pink-100 mt-0.5">
-                Authorized retail dealer with manufacturer warranty
+                Applicable manufacturer warranty &amp; GST-compliant billing on every order
               </p>
             </div>
           </div>
@@ -74,9 +108,9 @@ export const Footer: React.FC = () => {
               <RotateCcw className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h4 className="text-white font-bold text-xs sm:text-sm">7-Day Local Replacement</h4>
+              <h4 className="text-white font-bold text-xs sm:text-sm">Transparent Returns &amp; Refunds</h4>
               <p className="text-[11px] sm:text-xs text-pink-100 mt-0.5">
-                Easy returns and in-store replacements
+                Category-wise return &amp; replacement terms disclosed before checkout
               </p>
             </div>
           </div>
@@ -117,45 +151,48 @@ export const Footer: React.FC = () => {
           </div>
           <p className="text-xs text-pink-50/95 leading-relaxed">
             {brandingSettings.footerAbout ||
-              'Serving Nalasopara, Vasai, Virar & Palghar (Mumbai MMR) with genuine smartphones, audio, smart TVs, home appliances, and authorized doorstep repair services.'}
+              'Serving Nalasopara, Vasai, Virar & Palghar (Mumbai MMR) with smartphones, audio, smart TVs, home appliances, and local repair services.'}
           </p>
-          <div className="pt-1 text-xs text-pink-100">
-            <span className="font-bold text-white">GSTIN:</span>{' '}
-            <span className="font-mono bg-black/15 px-2 py-0.5 rounded border border-white/20 text-white">
-              {brandingSettings.gstin || settings.gstin}
-            </span>
+          <div className="pt-1 text-xs text-pink-100 space-y-1">
+            <div>
+              <span className="font-bold text-white">Legal Entity:</span>{' '}
+              <span className="text-pink-50">{displayLegalEntity}</span>
+            </div>
+            <div>
+              <span className="font-bold text-white">GSTIN:</span>{' '}
+              <span className="font-mono bg-black/15 px-2 py-0.5 rounded border border-white/20 text-white">
+                {displayGstin || 'Pending Verification'}
+              </span>
+            </div>
           </div>
         </div>
 
         {/* Visit & Contact Details */}
         <div className="space-y-2.5 sm:space-y-3">
           <h4 className="text-white font-extrabold text-xs sm:text-sm tracking-wide">
-            Store Address & Hours
+            Store Address &amp; Hours
           </h4>
           <ul className="space-y-2.5 text-xs text-pink-50">
             <li className="flex items-start gap-2.5">
               <MapPin className="w-4 h-4 text-[#fde047] shrink-0 mt-0.5" />
-              <span className="leading-snug">
-                {brandingSettings.businessAddress ||
-                  `${settings.address}, ${settings.city}, ${settings.state} - ${settings.pincode}`}
-              </span>
+              <span className="leading-snug">{displayAddress}</span>
             </li>
             <li className="flex items-center gap-2.5">
               <Phone className="w-4 h-4 text-[#fde047] shrink-0" />
               <a
-                href={`tel:${brandingSettings.supportPhone || settings.phone}`}
+                href={`tel:${displaySupportPhone}`}
                 className="hover:text-[#fde047] transition-colors font-medium"
               >
-                {brandingSettings.supportPhone || settings.phone}
+                {displaySupportPhone}
               </a>
             </li>
             <li className="flex items-center gap-2.5">
               <Mail className="w-4 h-4 text-[#fde047] shrink-0" />
               <a
-                href={`mailto:${brandingSettings.supportEmail || settings.email}`}
+                href={`mailto:${displaySupportEmail}`}
                 className="hover:text-[#fde047] transition-colors truncate font-medium"
               >
-                {brandingSettings.supportEmail || settings.email}
+                {displaySupportEmail}
               </a>
             </li>
             <li className="flex items-center gap-2.5 text-white font-medium">
@@ -168,36 +205,40 @@ export const Footer: React.FC = () => {
         {/* Quick Policy Links */}
         <div className="space-y-2.5 sm:space-y-3">
           <h4 className="text-white font-extrabold text-xs sm:text-sm tracking-wide">
-            Customer Care & Policies
+            Legal, Privacy &amp; Policies
           </h4>
           <ul className="space-y-2 text-xs text-pink-50">
             <li>
               <button
+                type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('open-customer-support-chat'))}
                 className="text-[#fde047] hover:text-amber-200 font-extrabold transition-colors cursor-pointer text-left flex items-center gap-1.5"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Chat with 24/7 AI Support</span>
+                <span>Chat with Customer Support</span>
               </button>
             </li>
             <li>
               <button
+                type="button"
                 onClick={() => openPolicyModal('about')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
-                About Javed Electronics
+                About &amp; Business Disclosures
               </button>
             </li>
             <li>
               <button
+                type="button"
                 onClick={() => openPolicyModal('shipping')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
-                Shipping & Local Delivery Policy
+                Shipping &amp; Local Delivery Policy
               </button>
             </li>
             <li>
               <button
+                type="button"
                 onClick={() => openPolicyModal('returns')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
@@ -206,6 +247,7 @@ export const Footer: React.FC = () => {
             </li>
             <li>
               <button
+                type="button"
                 onClick={() => openPolicyModal('warranty')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
@@ -214,6 +256,7 @@ export const Footer: React.FC = () => {
             </li>
             <li>
               <button
+                type="button"
                 onClick={() => openPolicyModal('privacy')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
@@ -222,6 +265,26 @@ export const Footer: React.FC = () => {
             </li>
             <li>
               <button
+                type="button"
+                onClick={() => openPolicyModal('cookie')}
+                className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
+              >
+                Cookie Policy
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('open-cookie-preferences'))}
+                className="hover:text-[#fde047] hover:underline transition-colors cursor-pointer text-left inline-flex items-center gap-1.5 font-semibold"
+              >
+                <Cookie className="w-3.5 h-3.5" />
+                <span>Manage Cookie Preferences</span>
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
                 onClick={() => openPolicyModal('terms')}
                 className="hover:text-white hover:underline transition-colors cursor-pointer text-left"
               >
@@ -230,6 +293,7 @@ export const Footer: React.FC = () => {
             </li>
             <li>
               <button
+                type="button"
                 onClick={() => openPolicyModal('grievance')}
                 className="text-[#fde047] hover:text-white hover:underline font-bold transition-colors cursor-pointer text-left"
               >
@@ -239,26 +303,52 @@ export const Footer: React.FC = () => {
           </ul>
         </div>
 
-        {/* Serviceable PIN codes info */}
-        <div className="space-y-2.5 sm:space-y-3">
-          <h4 className="text-white font-extrabold text-xs sm:text-sm tracking-wide">
-            Delivery Coverage (Nalasopara & Mumbai MMR)
-          </h4>
-          <p className="text-xs text-pink-50">Same-day courier delivery across 45 locations:</p>
-          <div className="flex flex-wrap gap-1.5 text-[11px]">
-            {settings.serviceablePincodes.slice(0, 8).map((pin) => (
-              <span
-                key={pin}
-                className="px-2.5 py-1 bg-white/15 border border-white/30 text-white font-bold rounded-lg font-mono shadow-2xs"
-              >
-                {pin}
-              </span>
-            ))}
-            <span className="text-pink-100 text-xs self-center font-semibold">+ more</span>
+        {/* Serviceable PIN codes & Grievance Officer Summary */}
+        <div className="space-y-3">
+          <div className="space-y-2">
+            <h4 className="text-white font-extrabold text-xs sm:text-sm tracking-wide">
+              Delivery Coverage (Nalasopara &amp; Mumbai MMR)
+            </h4>
+            <p className="text-xs text-pink-50">Serviceable PIN codes:</p>
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {settings.serviceablePincodes.slice(0, 8).map((pin) => (
+                <span
+                  key={pin}
+                  className="px-2.5 py-1 bg-white/15 border border-white/30 text-white font-bold rounded-lg font-mono shadow-2xs"
+                >
+                  {pin}
+                </span>
+              ))}
+              <span className="text-pink-100 text-xs self-center font-semibold">+ more</span>
+            </div>
           </div>
-          <p className="text-[11px] text-pink-100 mt-2">
-            Orders placed before 5:00 PM are dispatched same-day.
-          </p>
+
+          <div className="p-3 rounded-xl bg-black/20 border border-white/20 space-y-1 text-[11px]">
+            <div className="flex items-center gap-1.5 font-extrabold text-[#fde047]">
+              <Scale className="w-3.5 h-3.5 shrink-0" />
+              <span>Grievance &amp; Privacy Officer</span>
+            </div>
+            {complianceProfile?.isGrievanceOfficerVerified && complianceProfile.grievanceOfficerName ? (
+              <>
+                <p className="text-white font-semibold">
+                  {complianceProfile.grievanceOfficerName} ({complianceProfile.grievanceOfficerDesignation || 'Grievance Officer'})
+                </p>
+                <p className="text-pink-100">
+                  {complianceProfile.grievanceOfficerEmail} · {complianceProfile.grievanceOfficerPhone}
+                </p>
+              </>
+            ) : (
+              <p className="text-pink-100 leading-snug">
+                Named Grievance Officer details pending owner confirmation. Contact{' '}
+                <span className="font-semibold text-white">{displayPrivacyEmail}</span> or file a
+                tracked ticket via the Grievance Portal.
+              </p>
+            )}
+            <p className="text-[10px] text-pink-200">
+              Ack SLA: {complianceProfile?.acknowledgmentSlaHours || 48}h · Resolution SLA:{' '}
+              {complianceProfile?.resolutionSlaDays || 30} days
+            </p>
+          </div>
         </div>
       </div>
 
@@ -289,7 +379,7 @@ export const Footer: React.FC = () => {
       <div className="border-t border-white/20 bg-black/15 py-5 sm:py-6 px-4">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-pink-50 text-center sm:text-left">
           <div className="font-medium">
-            © 2008-{new Date().getFullYear()} Javed Electronics. All rights reserved.
+            © 2008-{new Date().getFullYear()} {brandingSettings.brandName}. All rights reserved.
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-[11px] sm:text-xs">
             <span>Prices inclusive of GST</span>
@@ -299,7 +389,7 @@ export const Footer: React.FC = () => {
               onClick={() => openPolicyModal('grievance')}
               className="underline hover:text-[#fde047] cursor-pointer"
             >
-              National Consumer Helpline: 1915
+              National Consumer Helpline: {complianceProfile?.nchHelpline || '1915'}
             </button>
             <span>·</span>
             <a

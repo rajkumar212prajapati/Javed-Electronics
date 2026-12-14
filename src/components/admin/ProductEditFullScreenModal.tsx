@@ -17,6 +17,11 @@ import {
   formatWarrantyClaimTypeLabel,
 } from '../../utils/warrantyPolicy';
 import {
+  auditImageCopyrightUrl,
+  detectUnsupportedAdvertisingClaims,
+} from '../../utils/complianceGuards';
+import { suggestProductAltTextApi } from '../../services/complianceService';
+import {
   X,
   Save,
   Package,
@@ -106,6 +111,14 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
   const [autoSyncWarrantyDesc, setAutoSyncWarrantyDesc] = useState<boolean>(true);
   const [images, setImages] = useState<string[]>(product.images && product.images.length > 0 ? product.images : ['']);
   const [newImageUrl, setNewImageUrl] = useState('');
+  const [countryOfOrigin, setCountryOfOrigin] = useState(product.countryOfOrigin || '');
+  const [importerName, setImporterName] = useState(product.importerName || product.manufacturerName || '');
+  const [netQuantity, setNetQuantity] = useState(product.netQuantity || '');
+  const [imageLicenseSource, setImageLicenseSource] = useState<NonNullable<Product['imageLicenseSource']>>(
+    product.imageLicenseSource || 'unverified'
+  );
+  const [primaryAltText, setPrimaryAltText] = useState(product.imageAltTexts?.[0] || '');
+  const [altTextLoading, setAltTextLoading] = useState(false);
   const [mainVideoUrl, setMainVideoUrl] = useState<string>(product.mainVideoUrl || '');
   const [useVideoAsBanner, setUseVideoAsBanner] = useState<boolean>(Boolean(product.useVideoAsBanner));
   const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
@@ -262,6 +275,12 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
       isFestiveDeal,
       description: mergedDescription,
       shortDescription,
+      countryOfOrigin: countryOfOrigin.trim() || undefined,
+      importerName: importerName.trim() || undefined,
+      manufacturerName: importerName.trim() || product.manufacturerName,
+      netQuantity: netQuantity.trim() || undefined,
+      imageLicenseSource,
+      imageAltTexts: primaryAltText.trim() ? [primaryAltText.trim()] : product.imageAltTexts,
       images: images.filter((img) => img.trim().length > 0),
       mainVideoUrl: isJeAssured && mainVideoUrl.trim() ? mainVideoUrl.trim() : undefined,
       useVideoAsBanner: isJeAssured && Boolean(mainVideoUrl.trim()) ? useVideoAsBanner : false,
@@ -283,36 +302,36 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
   return (
     <div className="fixed inset-0 z-50 bg-white w-screen h-screen flex flex-col overflow-hidden animate-in fade-in duration-150">
       {/* Top Header Bar */}
-      <header className="bg-slate-900 text-white px-4 sm:px-6 py-3.5 border-b border-slate-800 flex items-center justify-between shrink-0 shadow-md">
+      <header className="bg-white text-slate-900 px-4 sm:px-6 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="p-2 rounded-xl bg-slate-800 text-blue-400 shrink-0 border border-slate-700">
+          <div className="p-2 rounded-lg bg-slate-50 text-[#0F7652] shrink-0 border border-slate-200">
             <Package className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-base sm:text-lg font-black tracking-tight text-white truncate max-w-[280px] sm:max-w-md">
+              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 truncate max-w-[280px] sm:max-w-md">
                 {name || 'Edit Product Information'}
               </h1>
               {isJeAssured && (
-                <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40">
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
                   <span>JE Assured</span>
                 </span>
               )}
               <span
-                className={`text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-md uppercase ${
+                className={`text-[11px] font-medium px-2 py-0.5 rounded border capitalize ${
                   status === 'published'
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    : 'bg-slate-700 text-slate-300'
+                    ? 'bg-emerald-50 text-[#0F7652] border-emerald-200'
+                    : 'bg-slate-50 text-slate-600 border-slate-200'
                 }`}
               >
                 {status}
               </span>
             </div>
-            <div className="text-[11px] text-slate-400 flex items-center gap-2 truncate">
+            <div className="text-xs text-slate-500 flex items-center gap-2 truncate">
               <span>SKU: {sku}</span>
-              <span>• Brand: {brand}</span>
-              <span>• Stock: {availableStock} units</span>
+              <span>· Brand: {brand}</span>
+              <span>· Stock: {availableStock} units</span>
             </div>
           </div>
         </div>
@@ -325,17 +344,17 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                 onClose();
                 onRequestJeAssured(product);
               }}
-              className="px-3 py-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+              className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-lg text-xs border border-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <ShieldCheck className="w-4 h-4 text-slate-950" />
+              <ShieldCheck className="w-4 h-4 text-[#0F7652]" />
               <span className="hidden sm:inline">JE Assured Badge</span>
             </button>
           )}
 
           {isCatalogueOrAdmin && (
             confirmDeleteProduct ? (
-              <div className="flex items-center gap-1.5 bg-rose-950/80 border border-rose-500/50 rounded-xl px-2.5 py-1">
-                <span className="text-[11px] font-bold text-rose-200 hidden sm:inline">Delete permanently?</span>
+              <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
+                <span className="text-[11px] font-medium text-rose-800 hidden sm:inline">Delete permanently?</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -344,14 +363,14 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                       onClose();
                     }
                   }}
-                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-semibold cursor-pointer"
                 >
                   Confirm
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteProduct(false)}
-                  className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg text-[11px] font-semibold cursor-pointer"
+                  className="px-2 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded text-[11px] font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -360,7 +379,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
               <button
                 type="button"
                 onClick={() => setConfirmDeleteProduct(true)}
-                className="px-3 py-1.5 bg-rose-600/90 hover:bg-rose-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Delete this product permanently"
               >
                 <Trash2 className="w-4 h-4" />
@@ -372,7 +391,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
           <button
             type="button"
             onClick={() => handleSave()}
-            className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+            className="px-4 py-1.5 bg-[#0F7652] hover:bg-[#0D6546] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Save className="w-4 h-4" />
             <span>Save Changes</span>
@@ -381,7 +400,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white transition-colors cursor-pointer"
+            className="p-2 rounded-lg bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-900 border border-slate-200 transition-colors cursor-pointer"
             title="Close Full Screen"
           >
             <X className="w-5 h-5" />
@@ -657,6 +676,73 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 leading-relaxed"
                     placeholder="Detailed specs, features, warranty terms..."
                   />
+                  {(() => {
+                    const warnings = detectUnsupportedAdvertisingClaims(
+                      `${name} ${shortDescription} ${description}`
+                    );
+                    if (warnings.length === 0) return null;
+                    return (
+                      <div className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-1 text-[11px] text-amber-950">
+                        <div className="font-extrabold flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>
+                            Compliance Warning — Potentially Unsupported Advertising Claim Detected
+                          </span>
+                        </div>
+                        {warnings.map((w, i) => (
+                          <p key={i}>
+                            Matched <strong>&ldquo;{w.phrase}&rdquo;</strong>: {w.suggestion} ({w.rule})
+                          </p>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {/* Legal Metrology (Packaged Commodities) Rules, 2011 Mandatory E-Commerce Fields */}
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                    <span>Legal Metrology &amp; E-Commerce Statutory Disclosures</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                        Country of Origin (Verify from Retail Box)
+                      </label>
+                      <input
+                        type="text"
+                        value={countryOfOrigin}
+                        onChange={(e) => setCountryOfOrigin(e.target.value)}
+                        placeholder="e.g. India / Vietnam / China"
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                        Manufacturer / Importer / Packer
+                      </label>
+                      <input
+                        type="text"
+                        value={importerName}
+                        onChange={(e) => setImporterName(e.target.value)}
+                        placeholder="As printed on retail package"
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                        Net Quantity / Pack Contents
+                      </label>
+                      <input
+                        type="text"
+                        value={netQuantity}
+                        onChange={(e) => setNetQuantity(e.target.value)}
+                        placeholder="e.g. 1 Unit + Charger + Manual"
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1292,6 +1378,84 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                   <Plus className="w-4 h-4" />
                   <span>Add Image</span>
                 </button>
+              </div>
+
+              {/* Image Copyright Licensing & Accessibility Alt-Text Compliance */}
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">
+                      Image Copyright / License Source
+                    </label>
+                    <select
+                      value={imageLicenseSource}
+                      onChange={(e) =>
+                        setImageLicenseSource(
+                          e.target.value as NonNullable<Product['imageLicenseSource']>
+                        )
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
+                    >
+                      <option value="unverified">Unverified — Review Required Before Launch</option>
+                      <option value="owned">Original Owned Store Photography</option>
+                      <option value="brand_authorized">Official Brand Press Kit / Authorized Asset</option>
+                      <option value="licensed_stock">Commercially Licensed Stock Media</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">
+                      Accessible Cover Image Alt Text (WCAG 2.1 AA)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={primaryAltText}
+                        onChange={(e) => setPrimaryAltText(e.target.value)}
+                        placeholder="Descriptive alt text for screen readers..."
+                        className="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={altTextLoading}
+                        onClick={async () => {
+                          setAltTextLoading(true);
+                          try {
+                            const res = await suggestProductAltTextApi({
+                              productName: name,
+                              brand,
+                              category: categoryId,
+                              keySpec: shortDescription,
+                            });
+                            setPrimaryAltText(res.altText);
+                          } catch {
+                            setPrimaryAltText(
+                              `${brand ? `${brand} ` : ''}${name} product image`
+                            );
+                          } finally {
+                            setAltTextLoading(false);
+                          }
+                        }}
+                        className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{altTextLoading ? '...' : 'Suggest'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {images.some(
+                  (u) => u.trim() && auditImageCopyrightUrl(u, imageLicenseSource).riskLevel !== 'safe'
+                ) && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Copyright Review Needed:</strong> One or more product image URLs are
+                      hosted on external stock or unverified domains. Confirm licensing above or
+                      upload original / brand-authorized product media.
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
             </div>

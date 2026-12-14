@@ -285,7 +285,7 @@ async function main() {
     assert.equal(report.apiPolicyCoveragePct, 100);
     assert.ok(report.healthScore >= 0 && report.healthScore <= 100);
     assert.ok(report.conflicts.some((c) => c.classification === 'REMOVE'));
-    assert.equal(RBAC_MODULES.length, 22);
+    assert.equal(RBAC_MODULES.length, 23);
   });
 
   console.log('\n=== 4. LIVE EXPRESS BACKEND API AUTHORIZATION & IMMUTABILITY TESTS ===');

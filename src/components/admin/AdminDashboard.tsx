@@ -80,6 +80,8 @@ import {
 } from '../../utils/settlementCalculator';
 import { Eye, Boxes } from 'lucide-react';
 import { ORDER_STATUS_PROGRESSION_RANK, ExpressCarrierName, PickupCounter, PickupCounterType } from '../../types';
+import { AdminSidebarNav } from './AdminSidebarNav';
+import { ErrorBoundary } from '../common/ErrorBoundary';
 
 // Lazy-loaded heavy Admin sub-modules & modals for optimal bundle splitting
 const PwaTwaPublisherManager = lazy(() => import('./PwaTwaPublisherManager').then((m) => ({ default: m.PwaTwaPublisherManager })));
@@ -123,6 +125,8 @@ const HomepageLayoutManager = lazy(() => import('./HomepageLayoutManager').then(
 const FestivalCampaignManager = lazy(() => import('./campaigns/FestivalCampaignManager').then((m) => ({ default: m.FestivalCampaignManager })));
 const PaymentGatewaysManager = lazy(() => import('./PaymentGatewaysManager').then((m) => ({ default: m.PaymentGatewaysManager })));
 const POSTerminal = lazy(() => import('./pos/POSTerminal').then((m) => ({ default: m.POSTerminal })));
+const DarkStoreExpansionHub = lazy(() => import('./expansion/DarkStoreExpansionHub').then((m) => ({ default: m.DarkStoreExpansionHub })));
+const InfluencerAffiliateHub = lazy(() => import('../affiliate/InfluencerAffiliateHub').then((m) => ({ default: m.InfluencerAffiliateHub })));
 const SopSlaMatrixSection = lazy(() => import('./SopSlaMatrixSection').then((m) => ({ default: m.SopSlaMatrixSection })));
 const OrderDispatchModal = lazy(() => import('./OrderDispatchModal').then((m) => ({ default: m.OrderDispatchModal })));
 const CodCollectionModal = lazy(() => import('./CodCollectionModal').then((m) => ({ default: m.CodCollectionModal })));
@@ -233,6 +237,9 @@ export const AdminDashboard: React.FC = () => {
     checkPermission,
     securityHealthReport,
     logRbacAudit,
+    brandingSettings,
+    setIsOperationalView,
+    logoutUser,
   } = useStore();
 
   const [storeMovInput, setStoreMovInput] = useState<string>('');
@@ -472,6 +479,8 @@ export const AdminDashboard: React.FC = () => {
     | 'marketing_staff'
     | 'cost_manage_engine'
     | 'whatsapp_crm'
+    | 'business_expansion'
+    | 'influencer_affiliate'
   >('overview');
 
   // Unified Admin & Store Search Bar + Tab Menu Group Filter
@@ -538,6 +547,9 @@ export const AdminDashboard: React.FC = () => {
       if (checkPermission('whatsapp_crm', 'view').allowed) {
         allowedMarketingTabs.push('whatsapp_crm');
       }
+      if (checkPermission('influencer_affiliate', 'view').allowed) {
+        allowedMarketingTabs.push('influencer_affiliate');
+      }
       if (isMarketingManager || currentUser.role === 'super_admin') {
         allowedMarketingTabs.push('marketing_staff');
       }
@@ -573,6 +585,8 @@ export const AdminDashboard: React.FC = () => {
         'authenticator_qr',
         'fraud_shield',
         'whatsapp_crm',
+        'business_expansion',
+        'influencer_affiliate',
         'settings',
       ];
       if (!storeAllowedTabs.includes(activeTab)) {
@@ -1240,6 +1254,8 @@ export const AdminDashboard: React.FC = () => {
         { id: 'payment_gateways', label: 'Payment Gateways', group: 'finance', icon: <CreditCard className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'franchise', label: `Franchise Contracts (${franchiseAgreements.length})`, group: 'finance', icon: <FileText className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'ownership_models', label: 'Ownership Models', group: 'finance', icon: <Briefcase className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'business_expansion', label: 'Business Expansion (Dark Store Planning)', group: 'finance', icon: <Building2 className="w-3.5 h-3.5 shrink-0 text-teal-600" /> },
+        { id: 'influencer_affiliate', label: 'Influencer & Affiliate System', group: 'settings', icon: <Users className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'campaigns', label: 'Festive Campaigns', group: 'settings', icon: <Sparkles className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'whatsapp_crm', label: 'WhatsApp CRM', group: 'settings', icon: <MessageSquare className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'studio_live_chat', label: 'StudioOS Executive Live Chat', group: 'settings', icon: <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
@@ -1284,6 +1300,12 @@ export const AdminDashboard: React.FC = () => {
         ...(checkPermission('whatsapp_crm', 'view').allowed
           ? [{ id: 'whatsapp_crm', label: 'WhatsApp CRM', group: 'settings', icon: <MessageSquare className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> }]
           : []),
+        ...(checkPermission('business_expansion', 'view').allowed
+          ? [{ id: 'business_expansion', label: 'Business Expansion (Dark Store Planning)', group: 'finance', icon: <Building2 className="w-3.5 h-3.5 shrink-0 text-teal-600" /> }]
+          : []),
+        ...(checkPermission('influencer_affiliate', 'view').allowed
+          ? [{ id: 'influencer_affiliate', label: 'Influencer & Affiliate System', group: 'settings', icon: <Users className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> }]
+          : []),
         ...(checkPermission('legal_compliance', 'view').allowed
           ? [{ id: 'settings', label: 'Legal Compliance Settings', group: 'settings', icon: <FileText className="w-3.5 h-3.5 shrink-0 text-slate-700" /> }]
           : []),
@@ -1299,174 +1321,46 @@ export const AdminDashboard: React.FC = () => {
     return checkPermission(mappedModule, 'view').allowed;
   });
 
-  const visibleMenuTabs = authorizedMenuTabs.filter((tab) => {
-    if (menuGroupFilter !== 'all' && tab.group !== menuGroupFilter) return false;
-    if (searchNormalized) {
-      return tab.label.toLowerCase().includes(searchNormalized) || tab.id.toLowerCase().includes(searchNormalized);
-    }
-    return true;
-  });
-
-  // If user typed a product or order query that doesn't match a tab name, still show only authorized tabs in current group
-  const displayedMenuTabs = visibleMenuTabs.length > 0 ? visibleMenuTabs : authorizedMenuTabs.filter((tab) => menuGroupFilter === 'all' || tab.group === menuGroupFilter);
-
   const activeTabModule = ADMIN_TAB_TO_MODULE[activeTab];
   const activeTabAccessDecision =
     !isSuperAdmin && activeTabModule ? checkPermission(activeTabModule, 'view') : null;
 
   const quickSearchMatchingProducts = searchNormalized
-    ? products
+    ? (Array.isArray(products) ? products : [])
         .filter(
           (p) =>
-            p.name.toLowerCase().includes(searchNormalized) ||
-            p.sku.toLowerCase().includes(searchNormalized) ||
-            p.brand.toLowerCase().includes(searchNormalized) ||
-            (p.modelNumber && p.modelNumber.toLowerCase().includes(searchNormalized))
+            (p?.name || '').toLowerCase().includes(searchNormalized) ||
+            (p?.sku || '').toLowerCase().includes(searchNormalized) ||
+            (p?.brand || '').toLowerCase().includes(searchNormalized) ||
+            (p?.modelNumber && p.modelNumber.toLowerCase().includes(searchNormalized))
         )
         .slice(0, 4)
     : [];
 
   const quickSearchMatchingOrders = searchNormalized
-    ? scopedOrders
+    ? (Array.isArray(scopedOrders) ? scopedOrders : [])
         .filter(
           (o) =>
-            o.id.toLowerCase().includes(searchNormalized) ||
-            o.customer.name.toLowerCase().includes(searchNormalized) ||
-            o.customer.phone.includes(searchNormalized)
+            (o?.id || '').toLowerCase().includes(searchNormalized) ||
+            (o?.customer?.name || '').toLowerCase().includes(searchNormalized) ||
+            (o?.customer?.phone || '').includes(searchNormalized)
         )
         .slice(0, 4)
     : [];
 
-  const categorySummaries = useMemo(
-    () =>
-      isCatalogueManager
-        ? [
-            {
-              id: 'catalog' as const,
-              label: 'Catalogue Manager & Studio',
-              summary: 'Master Catalogue · Product Uploader · Store Approvals · Category Formats',
-              icon: <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />,
-              activeBg: 'bg-indigo-50/70 border-2 border-indigo-600 ring-2 ring-indigo-500/20 text-slate-900',
-              badgeColor: 'text-indigo-800 bg-indigo-100/80 px-2 py-0.5 rounded-full',
-            },
-          ]
-        : isMotherHubRole
-        ? [
-            {
-              id: 'logistics' as const,
-              label: 'HubOS Supply',
-              summary: 'Assigned Stores · FBA Requests & Auto GRN · Pallets · Supply POs',
-              icon: <Boxes className="w-4 h-4 text-amber-600 shrink-0" />,
-              activeBg: 'bg-amber-50/70 border-2 border-amber-600 ring-2 ring-amber-500/20 text-slate-900',
-              badgeColor: 'text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-full',
-            },
-          ]
-        : isB2bDealerRole
-        ? [
-            {
-              id: 'logistics' as const,
-              label: 'B2B Dealer Supply',
-              summary: 'Purchase Orders · Packing & Dispatch · Settlements',
-              icon: <Boxes className="w-4 h-4 text-violet-600 shrink-0" />,
-              activeBg: 'bg-violet-50/70 border-2 border-violet-600 ring-2 ring-violet-500/20 text-slate-900',
-              badgeColor: 'text-violet-800 bg-violet-100/80 px-2 py-0.5 rounded-full',
-            },
-          ]
-        : isMarketingPortal
-        ? [
-            {
-              id: 'growth' as const,
-              label: 'StudioOS Sales & Campaigns',
-              summary: 'MahaSale Slots · Festive Campaigns · Promotion Sale & JE Assured',
-              icon: <Flame className="w-4 h-4 text-rose-600 shrink-0" />,
-              activeBg: 'bg-rose-50/70 border-2 border-rose-600 ring-2 ring-rose-500/20 text-slate-900',
-              badgeColor: 'text-rose-800 bg-rose-100/80 px-2 py-0.5 rounded-full',
-            },
-            {
-              id: 'storefront_studio' as const,
-              label: 'Homepage, SEO & Branding',
-              summary: 'Homepage Builder · SEO & Marketing · Branding & Theme',
-              icon: <Palette className="w-4 h-4 text-indigo-600 shrink-0" />,
-              activeBg: 'bg-indigo-50/70 border-2 border-indigo-600 ring-2 ring-indigo-500/20 text-slate-900',
-              badgeColor: 'text-indigo-800 bg-indigo-100/80 px-2 py-0.5 rounded-full',
-            },
-            {
-              id: 'cashback_team' as const,
-              label: 'Coupons, AI Chat & Executives',
-              summary: 'Coupons · Bulk Discounts · AI Chatbot · Live Executive Chat · Staff',
-              icon: <Headphones className="w-4 h-4 text-emerald-600 shrink-0" />,
-              activeBg: 'bg-emerald-50/70 border-2 border-emerald-600 ring-2 ring-emerald-500/20 text-slate-900',
-              badgeColor: 'text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-full',
-            },
-          ]
-        : isServiceProviderStore
-        ? [
-            {
-              id: 'operations' as const,
-              label: 'Service Store Access Only',
-              summary:
-                'Services · Basic Charge & T&C · Warranty · Service-Man · Tickets · Quotations · Invoices · Payments',
-              icon: <Wrench className="w-4 h-4 text-blue-600 shrink-0" />,
-              activeBg: 'bg-blue-50/70 border-2 border-blue-600 ring-2 ring-blue-500/20 text-slate-900',
-              badgeColor: 'text-blue-800 bg-blue-100/80 px-2 py-0.5 rounded-full',
-            },
-          ]
-        : [
-            {
-              id: 'operations' as const,
-              label: 'Operations & POS',
-              summary: isSuperAdmin
-                ? 'Overview · POS · Orders · Counters · SLA'
-                : 'Overview · POS · Orders · Counters · Returns',
-              icon: <Scan className="w-4 h-4 text-emerald-600 shrink-0" />,
-              activeBg: 'bg-emerald-50/70 border-2 border-emerald-600 ring-2 ring-emerald-500/20 text-slate-900',
-              badgeColor: 'text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-full',
-            },
-            {
-              id: 'catalog' as const,
-              label: 'Catalogue & Product Studio',
-              summary: isSuperAdmin
-                ? 'Catalogue · Maha Sale · Catalogue Manager · Approvals · Volumetric'
-                : 'Catalogue · Maha Sale · Promotions · Product Studio · Volumetric',
-              icon: <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />,
-              activeBg: 'bg-indigo-50/70 border-2 border-indigo-600 ring-2 ring-indigo-500/20 text-slate-900',
-              badgeColor: 'text-indigo-800 bg-indigo-100/80 px-2 py-0.5 rounded-full',
-            },
-            {
-              id: 'logistics' as const,
-              label: 'Stock & Logistics',
-              summary: isSuperAdmin
-                ? 'Inventory · Transfers · Barcodes · Shiprocket'
-                : 'Inventory · Transfers · FBA Request · Pincodes',
-              icon: <Truck className="w-4 h-4 text-sky-600 shrink-0" />,
-              activeBg: 'bg-sky-50/70 border-2 border-sky-600 ring-2 ring-sky-500/20 text-slate-900',
-              badgeColor: 'text-sky-800 bg-sky-100/80 px-2 py-0.5 rounded-full',
-            },
-            ...(isSuperAdmin
-              ? [
-                  {
-                    id: 'finance' as const,
-                    label: 'Finance & Tax',
-                    summary: 'Payouts · GST · Discounts · Gateways',
-                    icon: <Receipt className="w-4 h-4 text-emerald-600 shrink-0" />,
-                    activeBg: 'bg-emerald-50/70 border-2 border-emerald-600 ring-2 ring-emerald-500/20 text-slate-900',
-                    badgeColor: 'text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-full',
-                  },
-                ]
-              : []),
-            {
-              id: 'settings' as const,
-              label: isSuperAdmin ? 'Storefront & Security' : 'Store & Security',
-              summary: isSuperAdmin
-                ? 'Campaigns · CMS · Logins · 2FA QR · Settings'
-                : 'My Store Details · 2FA Authenticator QR · SEO',
-              icon: <Settings className="w-4 h-4 text-slate-700 shrink-0" />,
-              activeBg: 'bg-slate-100/90 border-2 border-slate-800 ring-2 ring-slate-700/20 text-slate-900',
-              badgeColor: 'text-slate-800 bg-slate-200/80 px-2 py-0.5 rounded-full',
-            },
-          ],
-    [isSuperAdmin, isCatalogueManager, isMotherHubRole, isB2bDealerRole, isMarketingPortal, isServiceProviderStore]
-  );
+  const adminPortalSubtitle = isCatalogueManager
+    ? 'Catalogue panel'
+    : isMotherHubRole
+    ? 'HubOS panel'
+    : isB2bDealerRole
+    ? 'B2B dealer'
+    : isMarketingPortal
+    ? 'StudioOS'
+    : isServiceProviderStore
+    ? 'Service store'
+    : isSuperAdmin
+    ? 'Admin panel'
+    : 'Store panel';
 
   // Enforce Service-Only workspace whenever a Service Store outlet is selected
   useEffect(() => {
@@ -1485,485 +1379,208 @@ export const AdminDashboard: React.FC = () => {
   }, [activeTab]);
 
   return (
-    <Suspense
-      fallback={
-        <div className="max-w-7xl mx-auto px-4 py-12 flex items-center justify-center">
-          <div className="flex items-center gap-3 text-slate-600 text-sm font-semibold">
-            <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-            <span>Loading management workspace...</span>
-          </div>
-        </div>
+    <AdminSidebarNav
+      brandName={brandingSettings?.brandName || 'Javed Electronics'}
+      portalSubtitle={adminPortalSubtitle}
+      userName={currentUser?.name || 'Admin'}
+      userRoleLabel={(currentRole || 'admin').replace(/_/g, ' ')}
+      authorizedMenuTabs={authorizedMenuTabs}
+      activeTab={activeTab}
+      onSelectTab={(tabId) => setActiveTab(tabId as any)}
+      searchQuery={dashboardSearch}
+      onSearchChange={(val) => {
+        setDashboardSearch(val);
+        if (activeTab === 'orders') {
+          setOrderSearch(val);
+        }
+      }}
+      quickSearchProducts={quickSearchMatchingProducts}
+      quickSearchOrders={quickSearchMatchingOrders}
+      onSelectProductResult={() => {
+        setMenuGroupFilter('catalog');
+        setActiveTab('products');
+      }}
+      onSelectOrderResult={(o) => {
+        setOrderSearch(o.id);
+        setMenuGroupFilter('operations');
+        setActiveTab('orders');
+      }}
+      canSwitchStore={canAdminSwitchStore}
+      outlets={Array.isArray(outlets) ? outlets : []}
+      activeOutletId={activeOutlet?.id || activeOutletId || ''}
+      activeOutletName={
+        isMotherHubRole
+          ? myMotherHub?.shortName || myMotherHub?.name || 'Mother Hub'
+          : myStoreOutlet?.name || activeOutlet?.name || 'All locations'
       }
+      onSwitchOutlet={(outletId) => setActiveOutletId(outletId)}
+      onOpenStorefront={() => setIsOperationalView(false)}
+      onOpenWmsStation={
+        currentRole === 'super_admin' || activeOutlet?.ownershipModel === 'COCO'
+          ? () => setActiveModal('wms_station')
+          : undefined
+      }
+      onSwitchAccount={() => setActiveModal('operational_login')}
+      onLogout={() => logoutUser()}
+      onQuickCreateProduct={() => setShowAddProductModal(true)}
     >
-    <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-3 sm:py-5 no-print w-full max-w-full min-w-0 box-border">
-      {/* Lightweight Premium Category-Wise Tab Navigation & Search Panel (Hidden for dedicated HubOS Dashboard role) */}
-      {!isMotherHubRole && (
-      <div className="bg-linear-to-br from-slate-50/90 via-white to-indigo-50/35 backdrop-blur-md rounded-2xl border border-slate-200/80 shadow-xs p-3.5 sm:p-5 mb-4 sm:mb-6 space-y-3.5 w-full max-w-full min-w-0 box-border">
-        {/* Row 1: Search Bar + Active Branch + Category Overview Toggle */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={dashboardSearch}
-              onChange={(e) => {
-                setDashboardSearch(e.target.value);
-                if (activeTab === 'orders') {
-                  setOrderSearch(e.target.value);
-                }
-              }}
-              placeholder={
-                isSuperAdmin
-                  ? 'Search any menu tab, product, SKU, order ID, customer, or barcode...'
-                  : isMarketingPortal
-                  ? 'Search MahaSale slots, festive campaigns, homepage CMS, SEO, branding, cashback, or staff...'
-                  : `Search ${myStoreOutlet?.name || 'store'} menus, products, SKUs, or orders...`
-              }
-              className="w-full pl-9 pr-9 py-2 bg-white/95 border border-slate-200/90 rounded-xl text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all"
-            />
-            {dashboardSearch && (
+      <ErrorBoundary key={activeTab} sectionName="Workspace module">
+      <Suspense
+        fallback={
+          <div className="py-16 flex items-center justify-center">
+            <div className="flex items-center gap-2.5 text-slate-500 text-xs font-medium">
+              <div className="w-4 h-4 border-2 border-[#0F7652] border-t-transparent rounded-full animate-spin" />
+              <span>Loading workspace...</span>
+            </div>
+          </div>
+        }
+      >
+      {/* Selected Store Lifecycle Bar (Clean, Neutral Styling) */}
+      {!isMotherHubRole && isAdminPortalOnly && myStoreOutlet && (
+        <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-white border border-slate-200/90 flex flex-col gap-2 no-print">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              <span className="font-semibold text-slate-900">{myStoreOutlet.name}</span>
+              <span className="text-slate-300">·</span>
+              <span className="font-mono text-[11px] text-slate-500">{myStoreOutlet.code}</span>
+              <span className="text-slate-300">·</span>
+              <span className="text-[11px] font-medium capitalize text-slate-700">{myStoreOutlet.status}</span>
+              {!isServiceProviderStore && (
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span className="text-[11px] text-slate-500">
+                    Open orders <strong className="font-mono tabular-nums text-slate-900">{selectedStoreOpenOrdersCount}</strong>
+                  </span>
+                  <span className="text-slate-300">·</span>
+                  <span className="text-[11px] text-slate-500">
+                    Pending payments <strong className="font-mono tabular-nums text-slate-900">{selectedStorePendingPaymentsCount}</strong>
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(selectedStoreOpenOrdersCount > 0 || selectedStorePendingPaymentsCount > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = closeAllStoreOrdersAndPayments(myStoreOutlet.id);
+                    setStoreGovernanceFeedback({
+                      type: res.success ? 'success' : 'error',
+                      message: res.message,
+                    });
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium transition cursor-pointer"
+                >
+                  Close open orders &amp; payments
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
-                  setDashboardSearch('');
-                  if (activeTab === 'orders') setOrderSearch('');
+                  const res = toggleOutletStatus(myStoreOutlet.id, 'active');
+                  setStoreGovernanceFeedback({
+                    type: res.success ? 'success' : 'error',
+                    message: res.message,
+                  });
                 }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                disabled={myStoreOutlet.status === 'active'}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition ${
+                  myStoreOutlet.status === 'active'
+                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-default'
+                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 cursor-pointer'
+                }`}
               >
-                <X className="w-4 h-4" />
+                Active
               </button>
-            )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const res = toggleOutletStatus(myStoreOutlet.id, 'inactive');
+                  setStoreGovernanceFeedback({
+                    type: res.success ? 'success' : 'error',
+                    message: res.message,
+                  });
+                }}
+                disabled={myStoreOutlet.status === 'inactive'}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition ${
+                  myStoreOutlet.status === 'inactive'
+                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-default'
+                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 cursor-pointer'
+                }`}
+              >
+                Inactive
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const res = toggleOutletStatus(myStoreOutlet.id, 'suspended');
+                  setStoreGovernanceFeedback({
+                    type: res.success ? 'success' : 'error',
+                    message: res.message,
+                  });
+                }}
+                disabled={myStoreOutlet.status === 'suspended'}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition ${
+                  myStoreOutlet.status === 'suspended'
+                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-default'
+                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 cursor-pointer'
+                }`}
+              >
+                Suspend
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const res = deleteOutlet(myStoreOutlet.id);
+                  setStoreGovernanceFeedback({
+                    type: res.success ? 'success' : 'error',
+                    message: res.message,
+                  });
+                }}
+                className="px-2.5 py-1 rounded-md bg-white hover:bg-rose-50 text-rose-700 border border-slate-200 hover:border-rose-200 text-[11px] font-medium transition cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {canAdminSwitchStore ? (
-              <div className="relative flex-1 sm:flex-initial flex items-center bg-white/95 hover:bg-white text-slate-800 text-xs font-semibold rounded-xl border border-slate-200/90 shadow-2xs transition-all">
-                <Building2 className="w-3.5 h-3.5 text-blue-600 ml-3 shrink-0 pointer-events-none" />
-                <select
-                  aria-label="Select Active Store"
-                  value={activeOutlet?.id || activeOutletId}
-                  onChange={(e) => setActiveOutletId(e.target.value)}
-                  className="appearance-none bg-transparent pl-2 pr-14 py-2 text-xs font-bold text-slate-800 focus:outline-none cursor-pointer w-full sm:max-w-[240px] truncate"
-                >
-                  {outlets.map((o) => (
-                    <option key={o.id} value={o.id} className="bg-white text-slate-900">
-                      {o.name} ({o.code})
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
-                  <span className="text-slate-300">·</span>
-                  <span className="font-mono text-[11px] font-bold text-slate-500">
-                    {outlets.length}
-                  </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                </div>
-              </div>
-            ) : isMotherHubRole ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuGroupFilter('logistics');
-                  setActiveTab('supply_chain');
-                }}
-                className="px-3 py-2 rounded-xl bg-white/90 hover:bg-white text-slate-700 text-xs font-semibold flex items-center gap-1.5 border border-slate-200/90 shadow-2xs transition-all cursor-pointer"
-              >
-                <Boxes className="w-3.5 h-3.5 text-amber-600" />
-                <span>{myMotherHub?.shortName || myMotherHub?.name || 'Mother Hub'}</span>
-                <span className="text-slate-400">·</span>
-                <span className="font-mono text-[11px] text-slate-500">{myMotherHub?.serviceableOutlets?.length || 0} Stores</span>
-              </button>
-            ) : isMarketingPortal ? (
-              <div className="px-3 py-2 rounded-xl bg-linear-to-r from-rose-50 to-indigo-50 text-slate-800 text-xs font-bold flex items-center gap-1.5 border border-rose-200/80 shadow-2xs">
-                <Flame className="w-3.5 h-3.5 text-rose-600" />
-                <span>MahaSale &amp; Growth Portal</span>
-                <span className="text-slate-300">·</span>
-                <span className="text-[11px] text-indigo-700 font-extrabold">
-                  {isMarketingManager || currentUser.role === 'super_admin' ? 'Portal Head' : 'Marketing Staff'}
-                </span>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuGroupFilter('settings');
-                  setActiveTab('my_store');
-                }}
-                className="px-3 py-2 rounded-xl bg-white/90 hover:bg-white text-slate-700 text-xs font-semibold flex items-center gap-1.5 border border-slate-200/90 shadow-2xs transition-all cursor-pointer"
-              >
-                <Store className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{myStoreOutlet?.name}</span>
-                <span className="text-slate-400">·</span>
-                <span className="font-mono text-[11px] text-slate-500">{myStoreOutlet?.code}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() =>
-                setMenuGroupFilter(menuGroupFilter === 'all' ? (isMarketingPortal ? 'growth' : 'operations') : 'all')
-              }
-              className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer shadow-2xs ${
-                menuGroupFilter === 'all'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white/90 hover:bg-white text-slate-700 border-slate-200/90'
+          {storeGovernanceFeedback && (
+            <div
+              className={`px-3 py-1.5 rounded-md text-xs flex items-center justify-between gap-2 border ${
+                storeGovernanceFeedback.type === 'success'
+                  ? 'bg-emerald-50/70 text-emerald-800 border-emerald-200/80'
+                  : 'bg-rose-50/70 text-rose-800 border-rose-200/80'
               }`}
             >
-              {menuGroupFilter === 'all' ? 'Compact View' : `All Categories (${allMenuTabs.length})`}
-            </button>
-          </div>
-        </div>
-
-        {/* Selected Store Lifecycle & Isolation Bar (ONLY for Admin User in Admin Portal) */}
-        {isAdminPortalOnly && myStoreOutlet && (
-          <div className="p-2.5 sm:px-3.5 sm:py-2.5 rounded-xl bg-white/95 border border-slate-200/90 shadow-2xs flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-bold text-slate-900">
-                  Isolated View: {myStoreOutlet.name}
-                </span>
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
-                  {myStoreOutlet.code}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
-                    myStoreOutlet.status === 'active'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : myStoreOutlet.status === 'suspended'
-                      ? 'bg-rose-50 text-rose-700 border-rose-200'
-                      : 'bg-amber-50 text-amber-700 border-amber-200'
-                  }`}
-                >
-                  {myStoreOutlet.status}
-                </span>
-                {isServiceProviderStore ? (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-blue-50 text-blue-700 border border-blue-200">
-                    Service Store Only Access
-                  </span>
-                ) : (
-                  <>
-                    <span className="text-[11px] font-semibold text-slate-600">
-                      Open Orders: <strong className="font-mono text-slate-900">{selectedStoreOpenOrdersCount}</strong>
-                    </span>
-                    <span className="text-slate-300">•</span>
-                    <span className="text-[11px] font-semibold text-slate-600">
-                      Pending Payments: <strong className="font-mono text-slate-900">{selectedStorePendingPaymentsCount}</strong>
-                    </span>
-                  </>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(selectedStoreOpenOrdersCount > 0 || selectedStorePendingPaymentsCount > 0) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = closeAllStoreOrdersAndPayments(myStoreOutlet.id);
-                      setStoreGovernanceFeedback({
-                        type: res.success ? 'success' : 'error',
-                        message: res.message,
-                      });
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold transition cursor-pointer"
-                  >
-                    Close All Orders &amp; Payments
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const res = toggleOutletStatus(myStoreOutlet.id, 'active');
-                    setStoreGovernanceFeedback({
-                      type: res.success ? 'success' : 'error',
-                      message: res.message,
-                    });
-                  }}
-                  disabled={myStoreOutlet.status === 'active'}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                    myStoreOutlet.status === 'active'
-                      ? 'bg-emerald-600 text-white border-emerald-600 opacity-60 cursor-default'
-                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                  }`}
-                >
-                  Active
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const res = toggleOutletStatus(myStoreOutlet.id, 'inactive');
-                    setStoreGovernanceFeedback({
-                      type: res.success ? 'success' : 'error',
-                      message: res.message,
-                    });
-                  }}
-                  disabled={myStoreOutlet.status === 'inactive'}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                    myStoreOutlet.status === 'inactive'
-                      ? 'bg-amber-600 text-white border-amber-600 opacity-60 cursor-default'
-                      : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-                  }`}
-                >
-                  Inactive
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const res = toggleOutletStatus(myStoreOutlet.id, 'suspended');
-                    setStoreGovernanceFeedback({
-                      type: res.success ? 'success' : 'error',
-                      message: res.message,
-                    });
-                  }}
-                  disabled={myStoreOutlet.status === 'suspended'}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                    myStoreOutlet.status === 'suspended'
-                      ? 'bg-rose-600 text-white border-rose-600 opacity-60 cursor-default'
-                      : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'
-                  }`}
-                >
-                  Suspend
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const res = deleteOutlet(myStoreOutlet.id);
-                    setStoreGovernanceFeedback({
-                      type: res.success ? 'success' : 'error',
-                      message: res.message,
-                    });
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-rose-700 text-white text-[11px] font-bold transition cursor-pointer"
-                >
-                  Delete Store
-                </button>
-              </div>
-            </div>
-
-            {storeGovernanceFeedback && (
-              <div
-                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 border ${
-                  storeGovernanceFeedback.type === 'success'
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : 'bg-rose-50 text-rose-800 border-rose-200'
-                }`}
-              >
-                <span>{storeGovernanceFeedback.message}</span>
-                <button
-                  type="button"
-                  onClick={() => setStoreGovernanceFeedback(null)}
-                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Instant Search Results Strip (when typing in Search Bar) */}
-        {searchNormalized && (quickSearchMatchingProducts.length > 0 || quickSearchMatchingOrders.length > 0) && (
-          <div className="p-2.5 bg-white/90 rounded-xl border border-slate-200/80 space-y-2 text-xs shadow-2xs">
-            {quickSearchMatchingProducts.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-slate-500 text-[11px] mr-1">
-                  Matching Products:
-                </span>
-                {quickSearchMatchingProducts.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setMenuGroupFilter('catalog');
-                      setActiveTab('products');
-                    }}
-                    className="px-2.5 py-1 bg-slate-50/90 hover:bg-blue-50/80 text-slate-800 border border-slate-200/80 rounded-lg font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <span className="truncate max-w-[180px]">{p.name}</span>
-                    <span className="text-slate-300">·</span>
-                    <span className="font-mono text-blue-600 font-semibold">{formatINR(p.dealPrice || p.regularPrice)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {quickSearchMatchingOrders.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-slate-500 text-[11px] mr-1">
-                  Matching Orders:
-                </span>
-                {quickSearchMatchingOrders.map((o) => (
-                  <button
-                    key={o.id}
-                    type="button"
-                    onClick={() => {
-                      setOrderSearch(o.id);
-                      setMenuGroupFilter('operations');
-                      setActiveTab('orders');
-                    }}
-                    className="px-2.5 py-1 bg-slate-50/90 hover:bg-emerald-50/80 text-slate-800 border border-slate-200/80 rounded-lg font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <span className="font-mono font-semibold text-slate-900">{o.id}</span>
-                    <span className="text-slate-300">·</span>
-                    <span className="text-slate-500">{formatINR(o.finalTotal)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Row 2: Category-Wise Summary Buttons (Lightweight Premium Cards) */}
-        <div
-          className={`grid grid-cols-2 sm:grid-cols-3 ${
-            isMarketingPortal ? 'lg:grid-cols-3' : isSuperAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
-          } gap-2`}
-        >
-          {categorySummaries.map((cat) => {
-            const catTabs = allMenuTabs.filter((t) => t.group === cat.id);
-            const isCatSelected = menuGroupFilter === cat.id;
-            const hasActiveTabInside = catTabs.some((t) => t.id === activeTab);
-
-            return (
+              <span>{storeGovernanceFeedback.message}</span>
               <button
-                key={cat.id}
                 type="button"
-                onClick={() => {
-                  setMenuGroupFilter(cat.id);
-                  if (!catTabs.some((t) => t.id === activeTab) && catTabs[0]) {
-                    setActiveTab(catTabs[0].id as any);
-                  }
-                }}
-                className={`group text-left p-2.5 sm:p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
-                  isCatSelected
-                    ? `${cat.activeBg} shadow-sm`
-                    : hasActiveTabInside
-                    ? 'bg-white border-slate-300 shadow-2xs hover:bg-slate-50'
-                    : 'bg-white hover:bg-slate-50 border-slate-200/90 shadow-2xs'
-                }`}
+                onClick={() => setStoreGovernanceFeedback(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-1.5 w-full">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 shadow-2xs flex items-center justify-center shrink-0">
-                      {cat.icon}
-                    </span>
-                    <span className="text-xs font-bold text-slate-900 truncate">
-                      {cat.label}
-                    </span>
-                  </div>
-                  <span className={`text-[10px] font-mono font-semibold shrink-0 ${cat.badgeColor}`}>
-                    {catTabs.length}
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-500 truncate w-full pl-0.5">
-                  {cat.summary}
-                </p>
+                <X className="w-3.5 h-3.5" />
               </button>
-            );
-          })}
+            </div>
+          )}
         </div>
-
-        {/* Row 3: Category-Scoped Sub-Tabs (or Grouped Category Cards when 'all' or searching) */}
-        {menuGroupFilter === 'all' || searchNormalized ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
-            {categorySummaries.map((cat) => {
-              const catTabs = allMenuTabs.filter(
-                (t) =>
-                  t.group === cat.id &&
-                  (!searchNormalized ||
-                    t.label.toLowerCase().includes(searchNormalized) ||
-                    t.id.toLowerCase().includes(searchNormalized))
-              );
-              if (catTabs.length === 0) return null;
-
-              return (
-                <div
-                  key={cat.id}
-                  className="p-3 rounded-xl bg-white/85 border border-slate-200/80 shadow-2xs space-y-2"
-                >
-                  <div className="flex items-center justify-between text-xs border-b border-slate-100 pb-1.5">
-                    <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                      {cat.icon}
-                      <span>{cat.label}</span>
-                    </span>
-                    <span className="text-[11px] text-slate-400 font-mono">
-                      {catTabs.length} tabs
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {catTabs.map((tab) => {
-                      const isTabActive = activeTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveTab(tab.id as any);
-                            setMenuGroupFilter(cat.id);
-                          }}
-                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
-                            isTabActive
-                              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                              : 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200/90 shadow-2xs font-medium'
-                          }`}
-                        >
-                          {tab.icon}
-                          <span>{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="bg-slate-100/80 p-1.5 rounded-xl border border-slate-200/90 flex flex-wrap items-center gap-1.5">
-            {displayedMenuTabs.map((tab) => {
-              const isTabActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id as any)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer min-h-[34px] border ${
-                    isTabActive
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-sm font-bold ring-1 ring-slate-900/10'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200/90 shadow-2xs font-medium'
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
       )}
 
-      {/* PENDING RIDER RTO ALERT BANNER FOR ADMIN & STORE MANAGERS */}
+      {/* PENDING RIDER RTO ALERT BANNER (Clean Semantic Hairline Style) */}
       {!isMotherHubRole && pendingRtoOrders.length > 0 && (
-        <div className="mb-4 bg-gradient-to-r from-rose-600 via-rose-700 to-red-800 text-white rounded-2xl p-4 shadow-lg border border-rose-400/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 animate-in fade-in">
-          <div className="flex items-start md:items-center gap-3">
-            <div className="p-2.5 bg-white/20 rounded-xl shrink-0 mt-0.5 md:mt-0">
-              <RotateCcw className="w-5 h-5 text-white animate-spin" />
-            </div>
+        <div className="mb-4 bg-white border border-rose-200/90 rounded-lg px-4 py-3 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 no-print">
+          <div className="flex items-start gap-2.5">
+            <RotateCcw className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h4 className="font-bold text-sm sm:text-base tracking-tight">
-                  {pendingRtoOrders.length} Rider RTO Return Request{pendingRtoOrders.length > 1 ? 's' : ''} Received
-                </h4>
-                <span className="text-[10px] bg-rose-200 text-rose-950 font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                  Store Action Required
-                </span>
-              </div>
-              <p className="text-rose-100 text-xs mt-0.5 max-w-2xl">
-                Rider reported delivery failure for order{pendingRtoOrders.length > 1 ? 's' : ''}{' '}
-                <strong className="text-white font-mono">{pendingRtoOrders.map((o) => o.id).join(', ')}</strong>.
-                Verify reason, accept returned package to store shelf, or reject to instruct re-delivery.
+              <h4 className="font-semibold text-xs sm:text-sm text-slate-900">
+                {pendingRtoOrders.length} Rider RTO return request{pendingRtoOrders.length > 1 ? 's' : ''} pending review
+              </h4>
+              <p className="text-slate-600 text-xs mt-0.5 max-w-2xl">
+                Orders <strong className="text-slate-900 font-mono">{pendingRtoOrders.map((o) => o.id).join(', ')}</strong>. Verify return reason, restock package, or instruct re-delivery.
               </p>
             </div>
           </div>
@@ -1974,9 +1591,9 @@ export const AdminDashboard: React.FC = () => {
                 setActiveTab('orders');
                 setOrderStatusFilter('rto_pending');
               }}
-              className="px-3.5 py-2 bg-white text-rose-700 hover:bg-rose-50 font-bold text-xs rounded-xl shadow-xs cursor-pointer transition-colors"
+              className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-medium text-xs rounded-md cursor-pointer transition-colors"
             >
-              Filter in Orders ({pendingRtoOrders.length})
+              Filter orders ({pendingRtoOrders.length})
             </button>
             <button
               type="button"
@@ -1985,10 +1602,9 @@ export const AdminDashboard: React.FC = () => {
                 setRtoReviewDecision('approved');
                 setRtoReviewNotes('RTO approved. Package received back into store shelf inventory.');
               }}
-              className="px-3.5 py-2 bg-rose-950/70 hover:bg-rose-950 text-white font-bold text-xs rounded-xl border border-rose-400/60 cursor-pointer transition-colors flex items-center gap-1.5"
+              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs rounded-md cursor-pointer transition-colors"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-rose-300" />
-              <span>Review Now</span>
+              Review now
             </button>
           </div>
         </div>
@@ -2333,24 +1949,17 @@ export const AdminDashboard: React.FC = () => {
             const pendingOtpApprovals = orders.filter((o) => o.otpBypassRequest?.status === 'pending_approval');
             if (pendingOtpApprovals.length === 0) return null;
             return (
-              <div className="bg-linear-to-r from-amber-50 to-orange-50 border-2 border-amber-400 rounded-2xl p-4 shadow-sm space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-200 pb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center font-black text-sm">
-                      ⚠️
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-extrabold text-slate-900">
-                        Pending Delivery Approvals ({pendingOtpApprovals.length}) — Customer Denied OTP
-                      </h3>
-                      <p className="text-[11px] text-amber-900">
-                        Rider captured compulsory Proof of Delivery (POD). Store Manager must inspect POD and approve to mark Delivered.
-                      </p>
-                    </div>
+              <div className="bg-white border border-amber-300 rounded-xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <div>
+                    <div className="text-xs font-medium text-amber-700">Action Required</div>
+                    <h3 className="text-sm font-semibold text-slate-900 mt-0.5">
+                      Pending Delivery Approvals ({pendingOtpApprovals.length}) — Customer Denied OTP
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Rider captured compulsory Proof of Delivery (POD). Store Manager must inspect POD and approve to mark Delivered.
+                    </p>
                   </div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 bg-amber-200/80 px-2.5 py-1 rounded-full border border-amber-300 self-start sm:self-auto">
-                    Action Required
-                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -3569,10 +3178,10 @@ export const AdminDashboard: React.FC = () => {
                   setProductForAiEdit(null);
                   setShowAiProductModal(true);
                 }}
-                className="px-3.5 py-1.5 bg-linear-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
+                className="px-3.5 py-1.5 bg-[#0F7652] hover:bg-[#0D6546] text-white rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5 transition-colors"
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                <span>✨ Catalogue Manager Upload</span>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Catalogue Manager Upload</span>
               </button>
             </div>
           </div>
@@ -4218,6 +3827,46 @@ export const AdminDashboard: React.FC = () => {
             reason={checkPermission('whatsapp_crm', 'view').reason}
             requiredPermission="whatsapp_crm.view"
             targetResource="WhatsApp Business CRM"
+            userName={currentUser.name}
+            userRole={currentRole}
+            onGoBack={() => setActiveTab('overview')}
+          />
+        )
+      )}
+
+      {/* TAB: BUSINESS EXPANSION — DARK STORE PLANNING, INVESTMENT & FRANCHISE */}
+      {activeTab === 'business_expansion' && (
+        checkPermission('business_expansion', 'view').allowed ? (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-slate-500">Loading Dark Store Expansion & Investment Planner...</div>}>
+            <DarkStoreExpansionHub />
+          </Suspense>
+        ) : (
+          <AccessDeniedView
+            compact
+            title="Business Expansion Module Restricted"
+            reason={checkPermission('business_expansion', 'view').reason}
+            requiredPermission="business_expansion.view"
+            targetResource="Dark Store Expansion & Franchise Planning"
+            userName={currentUser.name}
+            userRole={currentRole}
+            onGoBack={() => setActiveTab('overview')}
+          />
+        )
+      )}
+
+      {/* TAB: INFLUENCER & AFFILIATE MANAGEMENT SYSTEM */}
+      {activeTab === 'influencer_affiliate' && (
+        checkPermission('influencer_affiliate', 'view').allowed ? (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-slate-500">Loading Influencer &amp; Affiliate Management System...</div>}>
+            <InfluencerAffiliateHub />
+          </Suspense>
+        ) : (
+          <AccessDeniedView
+            compact
+            title="Influencer & Affiliate Module Restricted"
+            reason={checkPermission('influencer_affiliate', 'view').reason}
+            requiredPermission="influencer_affiliate.view"
+            targetResource="Influencer & Affiliate Management System"
             userName={currentUser.name}
             userRole={currentRole}
             onGoBack={() => setActiveTab('overview')}
@@ -5511,9 +5160,9 @@ export const AdminDashboard: React.FC = () => {
                   setProductForAiEdit(null);
                   setShowAiProductModal(true);
                 }}
-                className="px-4 py-2 bg-linear-to-r from-purple-600 via-indigo-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Sparkles className="w-4 h-4 text-amber-300" />
+                <Sparkles className="w-3.5 h-3.5" />
                 <span>Launch Catalogue Manager Studio</span>
               </button>
               <button
@@ -6527,13 +6176,13 @@ export const AdminDashboard: React.FC = () => {
         return (
           <div className="fixed inset-0 z-50 bg-white w-screen h-screen flex flex-col items-center justify-center p-4 sm:p-8 overflow-y-auto">
             <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
-              <div className="p-4 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between">
+              <div className="p-4 border-b border-slate-200 bg-white text-slate-900 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <QrCode className="w-5 h-5 text-emerald-400" />
+                  <QrCode className="w-5 h-5 text-[#0F7652]" />
                   <div>
-                    <h3 className="text-sm font-black">Manual Bank Verification — Direct UPI Payment</h3>
-                    <p className="text-[11px] text-slate-300 font-mono">
-                      {reviewingPaymentOrder.id} • Expected Locked Credit: {formatINR(expectedAmt)}
+                    <h3 className="text-sm font-semibold text-slate-900">Manual Bank Verification — Direct UPI Payment</h3>
+                    <p className="text-xs text-slate-500 font-mono">
+                      {reviewingPaymentOrder.id} · Expected Locked Credit: {formatINR(expectedAmt)}
                     </p>
                   </div>
                 </div>
@@ -6544,7 +6193,7 @@ export const AdminDashboard: React.FC = () => {
                     setBankVerifiedAmountInput('');
                     setPaymentReviewError(null);
                   }}
-                  className="p-1.5 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -6886,8 +6535,9 @@ export const AdminDashboard: React.FC = () => {
           setTimeout(() => setRtoActionFeedback(null), 4000);
         }}
       />
-    </div>
-    </Suspense>
+      </Suspense>
+      </ErrorBoundary>
+    </AdminSidebarNav>
   );
 };
 

@@ -173,21 +173,19 @@ export const VolumetricWeightCalculatorModal: React.FC<VolumetricWeightCalculato
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
       <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200 flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="p-4 sm:p-5 bg-linear-to-r from-blue-900 via-indigo-900 to-slate-900 text-white flex items-center justify-between shrink-0">
+        <div className="p-4 sm:p-5 bg-white text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-300">
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#0F7652] shrink-0">
               <Box className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-black text-base text-white tracking-tight">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-semibold text-base text-slate-900 tracking-tight">
                   Volumetric (Dimensional) Weight Calculator
                 </h3>
-                <span className="text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30 px-2 py-0.5 rounded-full">
-                  Shiprocket Ready
-                </span>
+                <span className="text-xs font-medium text-[#0F7652]">· Shiprocket Ready</span>
               </div>
-              <p className="text-xs text-blue-200/80">
+              <p className="text-xs text-slate-500">
                 {initialValues?.productName
                   ? `Optimizing shipping weight for: ${initialValues.productName}`
                   : 'Calculate chargeable billable weight across Indian courier partners (Divisor 5000)'}
@@ -197,7 +195,7 @@ export const VolumetricWeightCalculatorModal: React.FC<VolumetricWeightCalculato
 
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer transition-colors"
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer transition-colors"
           >
             <X className="w-5 h-5" />
           </button>

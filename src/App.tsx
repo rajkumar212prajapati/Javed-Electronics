@@ -19,7 +19,9 @@ import { StorefrontSurgeBanner } from './components/common/StorefrontSurgeBanner
 import { LiveNotificationToast } from './components/common/NotificationCenter';
 import { AccessDeniedView } from './components/common/AccessDeniedView';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { CookieConsentManager } from './components/common/CookieConsentManager';
 import { evaluatePortalRouteAccess } from './utils/rbacEngine';
+import { captureStorefrontReferralFromUrl } from './services/affiliateService';
 
 // Lazy-loaded heavy storefront modals & dialogs (fetched on demand when opened)
 const FullScreenCategoryModal = lazy(() =>
@@ -99,6 +101,9 @@ const FinanceDashboard = lazy(() =>
 const VendorPortalView = lazy(() =>
   import('./components/vendor/VendorPortalView').then((m) => ({ default: m.VendorPortalView }))
 );
+const InfluencerAffiliateHub = lazy(() =>
+  import('./components/affiliate/InfluencerAffiliateHub').then((m) => ({ default: m.InfluencerAffiliateHub }))
+);
 
 const PortalLoadingFallback: React.FC = () => (
   <div className="min-h-[50vh] flex flex-col items-center justify-center gap-3 p-8 text-slate-600">
@@ -143,6 +148,11 @@ const AppContent: React.FC = () => {
   const showHeroBanner =
     !searchQuery.trim() && selectedCategory === 'all' && activeBudgetFilter === null;
 
+  // Capture affiliate/influencer ?ref= tracking parameters on storefront visits
+  React.useEffect(() => {
+    void captureStorefrontReferralFromUrl();
+  }, []);
+
   // Handle PWA / TWA Home Screen App Shortcuts, Statutory Policy Deep-Links & Direct URL RBAC Route Protection
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -177,7 +187,7 @@ const AppContent: React.FC = () => {
       setBlockedRouteState(null);
     }
 
-    const validPolicies = ['privacy', 'terms', 'returns', 'grievance', 'shipping', 'warranty', 'about'];
+    const validPolicies = ['privacy', 'terms', 'returns', 'grievance', 'shipping', 'warranty', 'about', 'cookie'];
     if (policyParam && validPolicies.includes(policyParam)) {
       openPolicyModal(policyParam);
     } else if (shortcutAction === 'track') {
@@ -203,14 +213,34 @@ const AppContent: React.FC = () => {
           {/* Install App Banner - Shown only on customer storefront when not already installed or inside Android TWA */}
           {!isDashboardView && <PWAInstallBanner />}
 
-          {/* Main Global Header */}
-          <Header />
+          {/* Main Global Header (Omitted when AdminDashboard renders its own full sidebar + topbar shell) */}
+          {!(
+            isDashboardView &&
+            !blockedRouteState &&
+            currentRole !== 'delivery_staff' &&
+            currentRole !== 'vendor' &&
+            currentRole !== 'supplier' &&
+            currentRole !== 'service_man' &&
+            currentRole !== 'service_provider' &&
+            currentRole !== 'pos_user' &&
+            currentRole !== 'dispatch_manager' &&
+            currentRole !== 'dispatch_staff' &&
+            currentRole !== 'finance_admin' &&
+            currentRole !== 'finance_manager' &&
+            currentRole !== 'finance_staff' &&
+            currentRole !== 'influencer' &&
+            currentRole !== 'influencer_manager'
+          ) && <Header />}
 
           {/* High Volume Surge Protection Storefront Alert Banner */}
           <StorefrontSurgeBanner />
 
           {/* Main View Router based on Active User Role */}
-          <main className="flex-1 pb-8 w-full max-w-full min-w-0">
+          <main
+            className={`flex-1 w-full max-w-full min-w-0 ${
+              isDashboardView ? '' : 'pb-8'
+            }`}
+          >
             {blockedRouteState ? (
               <AccessDeniedView
                 title="Direct Route Access Blocked"
@@ -248,6 +278,14 @@ const AppContent: React.FC = () => {
                     currentRole === 'finance_manager' ||
                     currentRole === 'finance_staff' ? (
                     <FinanceDashboard />
+                  ) : currentRole === 'influencer' ? (
+                    <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-5">
+                      <InfluencerAffiliateHub forcedMode="influencer" />
+                    </div>
+                  ) : currentRole === 'influencer_manager' ? (
+                    <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-5">
+                      <InfluencerAffiliateHub forcedMode="manager" />
+                    </div>
                   ) : (
                     <AdminDashboard />
                   )}
@@ -379,6 +417,7 @@ const AppContent: React.FC = () => {
         </Suspense>
       )}
       <LiveNotificationToast />
+      <CookieConsentManager />
       <OfflineIndicator />
       {sessionRevocationNotice && (
         <div className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">

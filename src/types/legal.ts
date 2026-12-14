@@ -4,6 +4,7 @@ export type LegalDocumentType =
   | 'refund'
   | 'cancellation'
   | 'shipping'
+  | 'cookie'
   | 'other';
 
 export type LegalDocumentStatus = 'draft' | 'published' | 'unpublished' | 'archived';
@@ -51,6 +52,13 @@ export const LEGAL_DOCUMENT_TYPES: LegalDocumentTypeMeta[] = [
     shortLabel: 'Shipping',
     defaultMandatory: false,
     policyModalKey: 'shipping',
+  },
+  {
+    id: 'cookie',
+    label: 'Cookie Policy',
+    shortLabel: 'Cookies',
+    defaultMandatory: false,
+    policyModalKey: 'cookie',
   },
   {
     id: 'other',

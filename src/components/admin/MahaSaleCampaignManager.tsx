@@ -388,35 +388,30 @@ export const MahaSaleCampaignManager: React.FC = () => {
       )}
 
       {/* TOP HEADER & STATS BAR */}
-      <div className="bg-linear-to-r from-rose-900 via-rose-800 to-amber-900 text-white rounded-3xl p-5 sm:p-7 shadow-xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 -mt-10 -mr-10 w-64 h-64 bg-amber-400/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-0 -mb-10 -ml-10 w-64 h-64 bg-rose-500/20 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-amber-950 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-xs">
-                <Flame className="w-3.5 h-3.5 fill-amber-950" />
-                <span>Restructured Maha Sale Engine</span>
-              </span>
-              <span className="text-xs text-rose-200">Auto-Approved Flash Deals · % or ₹ Discounts</span>
+      <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+              <span>Restructured Maha Sale Engine</span>
+              <span aria-hidden="true">·</span>
+              <span>Auto-Approved Flash Deals · % or ₹ Discounts</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight mt-1">
+            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
               Maha Sale Slots &amp; Store Participation Hub
             </h2>
-            <p className="text-rose-100 text-xs mt-1 max-w-2xl">
-              Store Admin creates high-visibility sale slots. Stores choose products one-by-one or in bulk with percentage or fixed-value discounts. Deals are <strong>auto-approved</strong> and go live instantly!
+            <p className="text-slate-500 text-xs mt-1 max-w-2xl">
+              Store Admin creates high-visibility sale slots. Stores choose products one-by-one or in bulk with percentage or fixed-value discounts. Deals are <strong className="text-slate-700 font-semibold">auto-approved</strong> and go live instantly.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             {isSuperAdmin && (
               <button
                 type="button"
                 onClick={handleOpenCreateSlot}
-                className="px-4 py-2.5 bg-white text-rose-900 hover:bg-rose-50 rounded-xl font-bold text-xs shadow-md cursor-pointer transition-colors flex items-center gap-2"
+                className="px-3.5 py-2 bg-[#0F7652] text-white hover:bg-[#0D6546] rounded-lg font-medium text-xs cursor-pointer transition-colors flex items-center gap-1.5"
               >
-                <Plus className="w-4 h-4 text-rose-700" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>Create Maha Sale Slot</span>
               </button>
             )}
@@ -424,56 +419,48 @@ export const MahaSaleCampaignManager: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveModal('maha_sale')}
-              className="px-4 py-2.5 bg-black/30 hover:bg-black/45 text-white border border-white/20 rounded-xl font-bold text-xs cursor-pointer transition-colors flex items-center gap-1.5"
+              className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg font-medium text-xs cursor-pointer transition-colors flex items-center gap-1.5"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-amber-300" />
+              <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
               <span>Preview Live Storefront</span>
             </button>
           </div>
         </div>
 
-        {/* 4-KPI HIGHLIGHT STRIP */}
-        <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-3 mt-6 pt-5 border-t border-white/15 text-xs">
-          <div className="bg-white/10 backdrop-blur-xs p-3 rounded-xl border border-white/10">
-            <span className="text-[10px] text-rose-200 font-bold uppercase tracking-wider block">
-              Maha Sale Slots
-            </span>
-            <div className="text-xl font-black text-white font-mono mt-0.5">
+        {/* 4-KPI STRIP */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mt-4 pt-4 border-t border-slate-100 text-xs">
+          <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-[11px] text-slate-500 font-medium block">Maha Sale Slots</span>
+            <div className="text-lg font-semibold text-slate-900 tabular-nums mt-0.5">
               {mahaSaleSlots.length}
             </div>
-            <span className="text-[10px] text-emerald-300 font-semibold">
+            <span className="text-[11px] text-[#0F7652] font-medium">
               {mahaSaleSlots.filter((s) => s.status === 'active').length} Active Now
             </span>
           </div>
 
-          <div className="bg-white/10 backdrop-blur-xs p-3 rounded-xl border border-white/10">
-            <span className="text-[10px] text-rose-200 font-bold uppercase tracking-wider block">
-              Live Flash Deals
-            </span>
-            <div className="text-xl font-black text-amber-300 font-mono mt-0.5">
+          <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-[11px] text-slate-500 font-medium block">Live Flash Deals</span>
+            <div className="text-lg font-semibold text-slate-900 tabular-nums mt-0.5">
               {scopedParticipations.filter((p) => p.status === 'store_accepted_live').length}
             </div>
-            <span className="text-[10px] text-rose-200">⚡ Auto-approved & active</span>
+            <span className="text-[11px] text-slate-500">Auto-approved &amp; active</span>
           </div>
 
-          <div className="bg-white/10 backdrop-blur-xs p-3 rounded-xl border border-white/10">
-            <span className="text-[10px] text-rose-200 font-bold uppercase tracking-wider block">
-              JE Assured in Sale
-            </span>
-            <div className="text-xl font-black text-cyan-300 font-mono mt-0.5">
+          <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-[11px] text-slate-500 font-medium block">JE Assured in Sale</span>
+            <div className="text-lg font-semibold text-slate-900 tabular-nums mt-0.5">
               {jeAssuredProducts.length}
             </div>
-            <span className="text-[10px] text-cyan-200">Always listed automatically</span>
+            <span className="text-[11px] text-slate-500">Always listed automatically</span>
           </div>
 
-          <div className="bg-white/10 backdrop-blur-xs p-3 rounded-xl border border-white/10">
-            <span className="text-[10px] text-rose-200 font-bold uppercase tracking-wider block">
-              Participating Stores
-            </span>
-            <div className="text-xl font-black text-white font-mono mt-0.5">
+          <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-[11px] text-slate-500 font-medium block">Participating Stores</span>
+            <div className="text-lg font-semibold text-slate-900 tabular-nums mt-0.5">
               {outlets.length}
             </div>
-            <span className="text-[10px] text-rose-200">Across Lucknow branches</span>
+            <span className="text-[11px] text-slate-500">Across Lucknow branches</span>
           </div>
         </div>
       </div>

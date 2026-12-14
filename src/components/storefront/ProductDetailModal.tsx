@@ -1082,27 +1082,27 @@ export const ProductDetailModal: React.FC = () => {
 
             {/* Live Maha Sale Flash Banner with Countdown */}
             {product.isMahaSaleActive && product.mahaSaleEndTime && (
-              <div className="p-4 sm:p-4.5 rounded-2xl bg-linear-to-r from-rose-900 via-rose-800 to-amber-900 text-white shadow-lg border-2 border-rose-400/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in">
+              <div className="p-3.5 sm:p-4 rounded-xl bg-white text-slate-900 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-rose-500/30 border border-rose-400/40 flex items-center justify-center shrink-0">
-                    <Flame className="w-5 h-5 text-amber-300 animate-pulse fill-amber-300" />
+                  <div className="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200/80 flex items-center justify-center shrink-0">
+                    <Flame className="w-4 h-4 text-rose-600" />
                   </div>
                   <div>
-                    <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
-                      ⚡ Official Maha Flash Sale
+                    <div className="text-[11px] font-medium text-rose-700">
+                      Official Maha Flash Sale
                     </div>
-                    <div className="text-sm sm:text-base font-black">
+                    <div className="text-sm sm:text-base font-semibold text-slate-900">
                       {product.mahaSaleDiscountPct || discountPercentage}% OFF Store Flash Deal
                     </div>
                   </div>
                 </div>
 
-                <div className="bg-black/40 backdrop-blur-xs px-4 py-2 rounded-xl border border-rose-400/30 text-center sm:text-right shrink-0">
-                  <div className="text-[10px] uppercase font-bold text-rose-300 flex items-center justify-center sm:justify-end gap-1">
-                    <Clock className="w-3 h-3 text-rose-400 animate-spin" />
+                <div className="bg-slate-50/80 px-3.5 py-2 rounded-lg border border-slate-200/80 text-center sm:text-right shrink-0">
+                  <div className="text-[11px] font-medium text-slate-500 flex items-center justify-center sm:justify-end gap-1">
+                    <Clock className="w-3 h-3 text-slate-400" />
                     <span>Countdown Ends In</span>
                   </div>
-                  <div className="font-mono text-base font-black text-amber-300 tracking-wider">
+                  <div className="font-mono text-sm font-semibold text-rose-700 tabular-nums">
                     {formatMahaSaleCountdown(product.mahaSaleEndTime)}
                   </div>
                 </div>
@@ -1417,15 +1417,31 @@ export const ProductDetailModal: React.FC = () => {
                         <div>
                           <span className="text-[10px] font-bold uppercase text-slate-400 block">Country of Origin</span>
                           <span className="font-bold text-slate-900">
-                            {product.specifications?.['Country of Origin'] ||
+                            {product.countryOfOrigin ||
+                              product.specifications?.['Country of Origin'] ||
                               product.specifications?.['country_of_origin'] ||
-                              'India (See Retail Box Label)'}
+                              'Not specified — see retail package label'}
                           </span>
                         </div>
                         <div>
                           <span className="text-[10px] font-bold uppercase text-slate-400 block">Manufacturer / Importer / Packer</span>
                           <span className="font-bold text-slate-900">
-                            {product.manufacturerName || `${product.brand} Authorized India Distributor`}
+                            {product.manufacturerName ||
+                              product.importerName ||
+                              product.packerName ||
+                              'Declared on manufacturer retail packaging'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Net Quantity</span>
+                          <span className="font-semibold text-slate-800">
+                            {product.netQuantity || product.specifications?.['Net Quantity'] || '1 Unit (Retail Pack)'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Customer Care</span>
+                          <span className="font-semibold text-slate-800">
+                            {settings.email} · {settings.phone}
                           </span>
                         </div>
                         <div className="sm:col-span-2">

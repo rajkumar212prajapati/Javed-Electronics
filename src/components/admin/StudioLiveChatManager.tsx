@@ -202,64 +202,60 @@ export const StudioLiveChatManager: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* StudioOS Executive Live Chat Banner */}
-      <div className="bg-linear-to-r from-slate-900 via-indigo-950 to-purple-950 text-white rounded-3xl p-5 sm:p-6 shadow-xl">
+      {/* StudioOS Executive Live Chat Header */}
+      <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-md bg-emerald-400 text-emerald-950 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
-                <Headphones className="w-3.5 h-3.5" />
-                <span>StudioOS Live Desk</span>
-              </span>
-              <span className="text-xs text-indigo-200">
-                Real-Time Chatbot Handoff &amp; Abandoned Cart WhatsApp Recovery
-              </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+              <span className="text-[#0F7652] font-medium">StudioOS Live Desk</span>
+              <span aria-hidden="true">·</span>
+              <span>Real-Time Chatbot Handoff &amp; Abandoned Cart WhatsApp Recovery</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight mt-1.5">
+            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
               Customer Executive Live Chat &amp; Cart Recovery Desk
             </h2>
-            <p className="text-xs text-slate-300 mt-1 max-w-2xl">
+            <p className="text-xs text-slate-500 mt-1 max-w-2xl">
               Automatically receives customers who leave SKUs in cart for 1 hr and don&apos;t reply to the chatbot within 5 mins. Copy the pre-made WhatsApp message or click Send on WhatsApp to follow up directly.
             </p>
           </div>
 
-          <div className="grid grid-cols-4 gap-2 shrink-0 text-center text-xs">
-            <div className="bg-orange-500/20 border border-orange-400/40 rounded-xl px-2.5 py-2">
-              <div className="text-lg font-black text-orange-300 font-mono">{abandonedCartCount}</div>
-              <div className="text-[9px] font-bold text-orange-100 uppercase">Cart Recov.</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0 text-xs">
+            <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
+              <div className="text-[11px] font-medium text-slate-500">Cart Recov.</div>
+              <div className="text-lg font-semibold text-slate-900 tabular-nums">{abandonedCartCount}</div>
             </div>
-            <div className="bg-amber-500/20 border border-amber-400/30 rounded-xl px-2.5 py-2">
-              <div className="text-lg font-black text-amber-300 font-mono">{waitingCount}</div>
-              <div className="text-[9px] font-bold text-amber-100 uppercase">Waiting</div>
+            <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
+              <div className="text-[11px] font-medium text-slate-500">Waiting</div>
+              <div className="text-lg font-semibold text-slate-900 tabular-nums">{waitingCount}</div>
             </div>
-            <div className="bg-emerald-500/20 border border-emerald-400/30 rounded-xl px-2.5 py-2">
-              <div className="text-lg font-black text-emerald-300 font-mono">{activeCount}</div>
-              <div className="text-[9px] font-bold text-emerald-100 uppercase">Active</div>
+            <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
+              <div className="text-[11px] font-medium text-slate-500">Active</div>
+              <div className="text-lg font-semibold text-[#0F7652] tabular-nums">{activeCount}</div>
             </div>
-            <div className="bg-white/10 border border-white/15 rounded-xl px-2.5 py-2">
-              <div className="text-lg font-black text-white font-mono">{resolvedCount}</div>
-              <div className="text-[9px] font-bold text-slate-200 uppercase">Resolved</div>
+            <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
+              <div className="text-[11px] font-medium text-slate-500">Resolved</div>
+              <div className="text-lg font-semibold text-slate-900 tabular-nums">{resolvedCount}</div>
             </div>
           </div>
         </div>
       </div>
 
       {/* Live Abandoned Cart 1-Hr -> 5-Min Auto-Escalation Monitor & Instant Test Controls */}
-      <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
-        <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
-            <Timer className="w-5 h-5" />
+      <div className="bg-white border border-slate-200/90 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-600 flex items-center justify-center shrink-0">
+            <Timer className="w-4 h-4" />
           </div>
-          <div>
-            <h3 className="font-extrabold text-amber-950 flex items-center gap-1.5 flex-wrap">
+          <div className="min-w-0">
+            <h3 className="font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
               <span>Abandoned Cart Automation Rule (1 Hr Chatbot → 5 Min Executive Escalation)</span>
               {cart.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-orange-600 text-white text-[10px] font-bold">
+                <span className="text-[11px] font-medium text-[#0F7652]">
                   {cart.length} SKU{cart.length > 1 ? 's' : ''} in Active Cart ({formatINR(cartSubtotal)})
                 </span>
               )}
             </h3>
-            <p className="text-[11px] text-amber-900 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               {cart.length === 0
                 ? 'Active storefront cart is empty. Add any SKU to cart on the storefront to trigger the live 1-hour tracker, or inspect the pre-loaded abandoned cart ticket below.'
                 : abandonedCartTracker.escalatedToExecutiveAt
@@ -285,9 +281,9 @@ export const StudioLiveChatManager: React.FC = () => {
               const res = triggerAbandonedCartBotNudgeNow();
               showNotice(res.message);
             }}
-            className="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 disabled:opacity-45 border border-amber-300 text-amber-950 font-bold text-[11px] flex items-center gap-1.5 cursor-pointer transition"
+            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 disabled:opacity-45 border border-slate-200 text-slate-700 font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <Zap className="w-3.5 h-3.5 text-amber-600" />
+            <Zap className="w-3.5 h-3.5 text-slate-500" />
             <span>Trigger 1-Hr Bot Nudge Now</span>
           </button>
           <button
@@ -301,7 +297,7 @@ export const StudioLiveChatManager: React.FC = () => {
                 setStatusFilter('abandoned_cart');
               }
             }}
-            className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-45 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer shadow-xs transition"
+            className="px-3 py-1.5 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] disabled:opacity-45 text-white font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <Headphones className="w-3.5 h-3.5" />
             <span>Trigger 5-Min Escalation Now</span>

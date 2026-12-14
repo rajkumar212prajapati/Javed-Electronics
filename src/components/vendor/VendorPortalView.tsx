@@ -59,29 +59,29 @@ export const VendorPortalView: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="bg-slate-900 text-white border-b border-slate-800">
+      <header className="bg-white text-slate-900 border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center">
-              <Building2 className="w-5 h-5 text-amber-400" />
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center">
+              <Building2 className="w-5 h-5 text-[#0F7652]" />
             </div>
             <div>
-              <h1 className="text-base font-bold leading-tight">External Vendor & Supplier Portal</h1>
-              <p className="text-xs text-slate-400">
-                Isolated Partner Workspace • {currentUser.name} ({currentUser.role})
+              <h1 className="text-base font-semibold leading-tight text-slate-900">External Vendor &amp; Supplier Portal</h1>
+              <p className="text-xs text-slate-500">
+                Isolated Partner Workspace · {currentUser.name} ({currentUser.role})
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-1.5 text-xs text-emerald-300 bg-emerald-950/60 border border-emerald-700/50 px-3 py-1.5 rounded-lg">
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-[#0F7652] bg-emerald-50/70 border border-emerald-200/80 px-3 py-1.5 rounded-lg font-medium">
               <ShieldCheck className="w-4 h-4" />
               <span>Department Isolated</span>
             </div>
             <button
               type="button"
               onClick={logoutUser}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
               Sign Out
@@ -91,7 +91,7 @@ export const VendorPortalView: React.FC = () => {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap items-center gap-4 border-b border-slate-200">
           {[
             { id: 'overview', label: 'Partner Overview', icon: ClipboardList },
             { id: 'catalog', label: 'Supply Catalog', icon: Package },
@@ -104,10 +104,10 @@ export const VendorPortalView: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSection(tab.id as any)}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
+                className={`inline-flex items-center gap-2 px-1 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors cursor-pointer ${
                   active
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                    ? 'border-[#0F7652] text-[#0F7652]'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Icon className="w-4 h-4" />

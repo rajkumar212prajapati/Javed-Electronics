@@ -8,6 +8,7 @@ import {
   resolveEffectiveServiceStatus,
 } from '../../utils/serviceStoreUtils';
 import { ServiceListing, ServiceRequest } from '../../types';
+import { recordUserGranularConsent } from '../../services/complianceService';
 import {
   Wrench,
   ClipboardList,
@@ -269,6 +270,18 @@ export const ServiceStoreView: React.FC = () => {
       return;
     }
 
+    // Record granular service enquiry privacy & terms consent on server
+    void recordUserGranularConsent({
+      userId: currentUser?.id || `guest-svc-${customerPhone.replace(/\D/g, '').slice(-10) || Date.now()}`,
+      userRole: currentUser?.role || 'customer',
+      purpose: 'service_enquiry',
+      isMandatory: true,
+      sourceForm: 'service_store_booking',
+      policyType: 'privacy',
+      policyVersionLabel: '1.0',
+      explicitlyChecked: true,
+    }).catch(() => {});
+
     // Reset wizard inputs and immediately redirect customer to All Requests section
     setProductName('');
     setIssueDescription('');
@@ -309,37 +322,38 @@ export const ServiceStoreView: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
-      {/* Service Store Hero Banner */}
-      <section className="rounded-2xl bg-linear-to-br from-slate-900 via-indigo-950 to-sky-950 text-white p-5 sm:p-7 shadow-sm border border-indigo-800/40 relative overflow-hidden">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-200 text-[11px] font-bold">
+      {/* Service Store Header Card */}
+      <section className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#0F7652]">
                 <Wrench className="w-3.5 h-3.5" />
                 Verified Service Store
               </span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[11px] font-bold">
-                <ShieldCheck className="w-3.5 h-3.5" />
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
                 Doorstep Repair &amp; Service Warranty
               </span>
             </div>
-            <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">
               Doorstep Electronics Repair &amp; Authorized Service Store
             </h1>
-            <p className="text-xs sm:text-sm text-sky-100/90 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
               Book verified Service Providers &amp; Service-Man technicians for AC, Smartphones, Smart TVs, Appliances &amp;
               Laptops. Transparent basic visit charge, post-inspection quotation approval, and active warranty reopen protection.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setWizardStep(1);
                 setActiveTab('raise_request');
               }}
-              className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
               <span>Raise Service Request</span>
@@ -347,7 +361,7 @@ export const ServiceStoreView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('all_requests')}
-              className="px-4 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer"
             >
               <ClipboardList className="w-4 h-4" />
               <span>All Requests ({customerRequests.length})</span>
@@ -355,7 +369,7 @@ export const ServiceStoreView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveStoreMode('sale')}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-white/15 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span>Back to Sale Store</span>
@@ -365,15 +379,15 @@ export const ServiceStoreView: React.FC = () => {
       </section>
 
       {/* Primary Service Store Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="border-b border-slate-200">
+        <div className="flex flex-wrap items-center gap-5">
           <button
             type="button"
             onClick={() => setActiveTab('browse')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer ${
+            className={`px-1 py-2.5 text-xs sm:text-sm font-medium border-b-2 -mb-px flex items-center gap-2 transition-colors cursor-pointer ${
               activeTab === 'browse'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-white hover:text-slate-900'
+                ? 'border-[#0F7652] text-[#0F7652]'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
             <Wrench className="w-4 h-4" />
@@ -382,10 +396,10 @@ export const ServiceStoreView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('raise_request')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer ${
+            className={`px-1 py-2.5 text-xs sm:text-sm font-medium border-b-2 -mb-px flex items-center gap-2 transition-colors cursor-pointer ${
               activeTab === 'raise_request'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-white hover:text-slate-900'
+                ? 'border-[#0F7652] text-[#0F7652]'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
             <PlusCircle className="w-4 h-4" />
@@ -394,21 +408,15 @@ export const ServiceStoreView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('all_requests')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer ${
+            className={`px-1 py-2.5 text-xs sm:text-sm font-medium border-b-2 -mb-px flex items-center gap-2 transition-colors cursor-pointer ${
               activeTab === 'all_requests'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-white hover:text-slate-900'
+                ? 'border-[#0F7652] text-[#0F7652]'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
             <ClipboardList className="w-4 h-4" />
             <span>All Requests</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
-                activeTab === 'all_requests' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800'
-              }`}
-            >
-              {customerRequests.length}
-            </span>
+            <span className="text-xs text-slate-400 font-normal">({customerRequests.length})</span>
           </button>
         </div>
       </div>
@@ -854,8 +862,10 @@ export const ServiceStoreView: React.FC = () => {
                     className="mt-0.5 w-4 h-4 rounded accent-blue-600 cursor-pointer"
                   />
                   <span className="text-xs font-semibold text-slate-800 leading-relaxed">
-                    I have reviewed the <strong>Basic Inspection Charge ({formatINR(effectiveBasicCharge)})</strong> and
-                    accept all <strong>Terms &amp; Conditions</strong> for this service request.
+                    I have reviewed the <strong>Basic Inspection Charge ({formatINR(effectiveBasicCharge)})</strong>,
+                    accept all <strong>Service Terms &amp; Conditions</strong>, and consent to Javed
+                    Electronics processing my name, phone, address, and appliance issue details under
+                    the <strong>Privacy Policy</strong> strictly to fulfill this service request.
                   </span>
                 </label>
               </div>

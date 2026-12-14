@@ -403,19 +403,19 @@ export const OperationalAuthPage: React.FC = () => {
                 }}
                 className="space-y-5"
               >
-                <div className="bg-slate-900 text-white p-3.5 rounded-xl flex items-center justify-between gap-3">
+                <div className="bg-slate-50/80 text-slate-900 border border-slate-200/90 p-3.5 rounded-xl flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center font-black text-sm shrink-0">
+                    <div className="w-9 h-9 rounded-lg bg-[#0F7652] text-white flex items-center justify-center font-semibold text-sm shrink-0">
                       {pendingAccount.name.charAt(0)}
                     </div>
                     <div className="min-w-0">
-                      <div className="font-bold text-xs sm:text-sm truncate">{pendingAccount.name}</div>
-                      <div className="text-[11px] text-slate-300 font-mono truncate">
+                      <div className="font-semibold text-xs sm:text-sm text-slate-900 truncate">{pendingAccount.name}</div>
+                      <div className="text-[11px] text-slate-500 font-mono truncate">
                         {pendingAccount.email}
                       </div>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-bold uppercase shrink-0">
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#0F7652] border border-emerald-200 text-[10px] font-semibold uppercase shrink-0">
                     2FA
                   </span>
                 </div>

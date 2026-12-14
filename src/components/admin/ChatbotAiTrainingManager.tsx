@@ -516,50 +516,46 @@ export const ChatbotAiTrainingManager: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner / Hero */}
-      <div className="bg-linear-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-md border border-blue-800/60 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1">
-              <Bot className="w-3.5 h-3.5 text-blue-400" />
-              <span>AI Training &amp; Knowledge Base</span>
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[11px] font-bold">
-              ⚡ Instant &lt;50ms Response
-            </span>
+      {/* Top Header */}
+      <div className="bg-white text-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200/90 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+            <span>AI Training &amp; Knowledge Base</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-[#0F7652] font-medium">Instant &lt;50ms Response</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black mt-2 tracking-tight">
+          <h2 className="text-lg sm:text-xl font-semibold mt-1 tracking-tight text-slate-900">
             AI Customer Chatbot &amp; Training Engine
           </h2>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl leading-relaxed">
+          <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
             Train your store&apos;s automated customer assistant with verified Q&amp;As, order tracking rules,
             JE Assured warranty terms, outlet locations, and custom system personas.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleOpenAddModal}
-            className="px-4 py-2.5 bg-blue-500 hover:bg-blue-400 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md transition-all cursor-pointer"
+            className="px-3.5 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Add Training Q&amp;A</span>
           </button>
           {confirmResetKb ? (
-            <div className="inline-flex items-center gap-1.5 bg-slate-800 border border-amber-400/50 rounded-xl px-3 py-2 text-xs">
-              <span className="text-amber-200 font-semibold">Restore defaults?</span>
+            <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs">
+              <span className="text-slate-700 font-medium">Restore defaults?</span>
               <button
                 type="button"
                 onClick={handleResetToDefaults}
-                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-[11px] font-medium cursor-pointer"
               >
                 Confirm
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmResetKb(false)}
-                className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg text-[11px] font-semibold cursor-pointer"
+                className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-md text-[11px] font-medium cursor-pointer"
               >
                 Cancel
               </button>
@@ -568,10 +564,10 @@ export const ChatbotAiTrainingManager: React.FC = () => {
             <button
               type="button"
               onClick={() => setConfirmResetKb(true)}
-              className="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Restore default comprehensive retail electronics training pairs"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
               <span>Reset Defaults</span>
             </button>
           )}
@@ -1126,24 +1122,23 @@ export const ChatbotAiTrainingManager: React.FC = () => {
 
           {/* Right Preview Card */}
           <div className="space-y-4">
-            <div className="bg-slate-900 text-white p-4 rounded-2xl shadow-sm space-y-3">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div className="bg-white text-slate-900 p-4 rounded-xl border border-slate-200/90 space-y-3">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center">
+                  <div className="w-7 h-7 rounded-lg bg-[#0F7652] flex items-center justify-center">
                     <Bot className="w-4 h-4 text-white" />
                   </div>
                   <div>
-                    <h4 className="text-xs font-bold">{botNameEdit}</h4>
-                    <span className="text-[10px] text-emerald-400 flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                    <h4 className="text-xs font-semibold text-slate-900">{botNameEdit}</h4>
+                    <span className="text-[11px] text-[#0F7652] font-medium">
                       Live Customer Preview
                     </span>
                   </div>
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-800/80 rounded-xl text-xs space-y-2 border border-slate-700/60">
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              <div className="p-3 bg-slate-50 rounded-lg text-xs text-slate-700 space-y-2 border border-slate-200/80">
+                <div className="text-[11px] font-medium text-slate-500">
                   Welcome Greeting Preview
                 </div>
                 {renderFormattedPreview(welcomeGreetingEdit)}
@@ -1151,14 +1146,14 @@ export const ChatbotAiTrainingManager: React.FC = () => {
 
               {pillsEdit.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  <div className="text-[11px] font-medium text-slate-500">
                     Quick Action Chips
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {pillsEdit.map((pill) => (
                       <span
                         key={pill.id}
-                        className="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[11px]"
+                        className="px-2.5 py-1 rounded-md bg-slate-50 border border-slate-200 text-slate-700 text-[11px]"
                       >
                         {pill.label}
                       </span>
@@ -1175,17 +1170,17 @@ export const ChatbotAiTrainingManager: React.FC = () => {
       {activeSubTab === 'simulator' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Chat Window */}
-          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col h-[580px] overflow-hidden">
+          <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200/90 flex flex-col h-[580px] overflow-hidden">
             {/* Simulator Header */}
-            <div className="p-4 bg-linear-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
+            <div className="p-4 bg-white border-b border-slate-200 text-slate-900 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-blue-500 flex items-center justify-center shadow-xs">
-                  <Bot className="w-5 h-5 text-white" />
+                <div className="w-8 h-8 rounded-lg bg-[#0F7652] flex items-center justify-center">
+                  <Bot className="w-4 h-4 text-white" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold">{chatbotAiSettings.botName} (Test Simulator)</h4>
-                  <p className="text-[10px] text-blue-200">
-                    Live Evaluation • Trained Q&amp;A vs Gemini Model Fallback
+                  <h4 className="text-sm font-semibold text-slate-900">{chatbotAiSettings.botName} (Test Simulator)</h4>
+                  <p className="text-[11px] text-slate-500">
+                    Live Evaluation · Trained Q&amp;A vs Gemini Model Fallback
                   </p>
                 </div>
               </div>
@@ -1201,9 +1196,9 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                     },
                   ])
                 }
-                className="px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3 h-3 text-slate-500" />
                 <span>Clear</span>
               </button>
             </div>

@@ -94,25 +94,25 @@ export const PWAInstallButton: React.FC<Props> = ({ variant = 'header', classNam
       )}
 
       {variant === 'card' && (
-        <div className={`p-4 bg-gradient-to-br from-blue-900 to-slate-900 text-white rounded-2xl shadow-lg border border-blue-800 ${className}`}>
+        <div className={`p-4 bg-white text-slate-900 rounded-xl border border-slate-200/90 ${className}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-600/30 border border-blue-400/40 flex items-center justify-center shrink-0">
-                <Smartphone className="w-5 h-5 text-blue-300" />
+              <div className="w-10 h-10 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">
+                <Smartphone className="w-5 h-5 text-[#0F7652]" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
+                <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
                   <span>Install Official Mobile App</span>
-                  <span className="text-[10px] bg-amber-400 text-slate-950 font-black px-1.5 py-0.2 rounded">PWA</span>
+                  <span className="text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-semibold px-1.5 py-0.5 rounded">PWA</span>
                 </h4>
-                <p className="text-xs text-slate-300 mt-0.5">
-                  1-tap access on your home screen with fast offline catalog & Lucknow order dispatch.
+                <p className="text-xs text-slate-500 mt-0.5">
+                  1-tap access on your home screen with fast offline catalog &amp; Lucknow order dispatch.
                 </p>
               </div>
             </div>
             <button
               onClick={handleInstallClick}
-              className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black rounded-xl shadow-md transition-all cursor-pointer shrink-0"
+              className="px-3.5 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer shrink-0"
             >
               Install App
             </button>
@@ -122,7 +122,7 @@ export const PWAInstallButton: React.FC<Props> = ({ variant = 'header', classNam
 
       {/* Success Notification */}
       {installSuccess && (
-        <div className="fixed bottom-6 right-6 z-50 bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2 text-xs font-bold animate-bounce">
+        <div className="fixed bottom-6 right-6 z-50 bg-[#0F7652] text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 text-xs font-semibold">
           <CheckCircle2 className="w-4 h-4" />
           <span>App installed successfully! Look for Javed Electronics on your home screen.</span>
         </div>

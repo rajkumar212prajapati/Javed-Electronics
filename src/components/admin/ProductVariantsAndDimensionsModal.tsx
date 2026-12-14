@@ -270,27 +270,26 @@ export const ProductVariantsAndDimensionsModal: React.FC<ProductVariantsAndDimen
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
       <div className="bg-white rounded-2xl max-w-3xl w-full overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200 flex flex-col max-h-[92vh]">
         {/* Modal Header */}
-        <div className="p-4 sm:p-5 bg-linear-to-r from-slate-900 via-blue-950 to-indigo-950 text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="p-4 sm:p-5 bg-white text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <img
               src={
                 product.images[0] ||
                 'https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=400&q=80'
               }
               alt={product.name}
-              className="w-12 h-12 rounded-xl object-contain bg-white/10 p-1 border border-white/20 shrink-0"
+              className="w-11 h-11 rounded-lg object-contain bg-slate-50 p-1 border border-slate-200 shrink-0"
             />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider bg-blue-500/30 text-blue-300 border border-blue-400/30 px-2 py-0.5 rounded-full">
-                  {product.brand}
-                </span>
-                <span className="text-[10px] text-slate-400 font-mono">SKU: {product.sku}</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs text-slate-500">
+                <span className="font-medium text-slate-700">{product.brand}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono">SKU: {product.sku}</span>
               </div>
-              <h3 className="font-black text-base text-white tracking-tight line-clamp-1">
+              <h3 className="font-semibold text-base text-slate-900 tracking-tight line-clamp-1">
                 {product.name}
               </h3>
-              <p className="text-xs text-blue-200/80">
+              <p className="text-xs text-slate-500">
                 Configure Physical Dimensions, Volumetric Weight, Color &amp; Size Variations, and Hardware Modules
               </p>
             </div>
@@ -298,7 +297,7 @@ export const ProductVariantsAndDimensionsModal: React.FC<ProductVariantsAndDimen
 
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer transition-colors"
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 cursor-pointer transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

@@ -165,14 +165,14 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ compact 
       {isOpen && (
         <div className="fixed right-2 sm:right-6 top-14 sm:top-16 w-[calc(100vw-1rem)] sm:w-[390px] max-w-[400px] bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
           {/* Header */}
-          <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2">
+          <div className="px-4 py-3 bg-white border-b border-slate-200 text-slate-900 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <BellRing className="w-4 h-4 text-amber-400 shrink-0" />
+              <BellRing className="w-4 h-4 text-[#0F7652] shrink-0" />
               <div className="min-w-0">
-                <h4 className="text-xs font-extrabold tracking-tight truncate">
+                <h4 className="text-xs font-semibold tracking-tight text-slate-900 truncate">
                   Store Alerts &amp; Notifications
                 </h4>
-                <p className="text-[10px] text-slate-300 truncate">
+                <p className="text-[11px] text-slate-500 truncate">
                   New products, price drops, live sales, categories &amp; cart reminders
                 </p>
               </div>
@@ -182,17 +182,17 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ compact 
                 <button
                   type="button"
                   onClick={markAllNotificationsRead}
-                  className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors"
                   title="Mark all as read"
                 >
-                  <CheckCheck className="w-3 h-3" />
+                  <CheckCheck className="w-3 h-3 text-[#0F7652]" />
                   <span>Read all</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+                className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
                 aria-label="Close notifications"
               >
                 <X className="w-4 h-4" />

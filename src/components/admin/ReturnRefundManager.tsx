@@ -1378,22 +1378,22 @@ export const ReturnRefundManager: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
           <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150">
             {/* Header */}
-            <div className="p-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+            <div className="p-4 bg-white text-slate-900 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-2 rounded-xl bg-slate-800 text-blue-400 shrink-0">
-                  <RotateCcw className="w-5 h-5" />
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/80 text-[#0F7652] shrink-0">
+                  <RotateCcw className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm sm:text-base font-black font-mono tracking-tight text-white truncate">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm sm:text-base font-semibold font-mono tracking-tight text-slate-900 truncate">
                       {viewingRequest.orderId}
                     </h3>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-400/30 uppercase">
-                      {viewingRequest.status.replace(/_/g, ' ')}
+                    <span className="text-xs font-medium text-[#0F7652] capitalize">
+                      · {viewingRequest.status.replace(/_/g, ' ')}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    Request ID: {viewingRequest.id} • Placed {new Date(viewingRequest.requestedAt).toLocaleDateString('en-IN')}
+                  <div className="text-xs text-slate-500">
+                    Request ID: {viewingRequest.id} · Placed {new Date(viewingRequest.requestedAt).toLocaleDateString('en-IN')}
                   </div>
                 </div>
               </div>
@@ -1401,7 +1401,7 @@ export const ReturnRefundManager: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setViewingRequest(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>

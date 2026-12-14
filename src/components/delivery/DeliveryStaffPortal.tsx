@@ -731,20 +731,20 @@ export const DeliveryStaffPortal: React.FC = () => {
           {/* 1. RIDER COD CASH WALLET SUMMARY CARDS */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             {/* Outstanding Cash in Hand */}
-            <div className="p-4 rounded-2xl bg-linear-to-br from-amber-500 to-amber-600 text-slate-950 shadow-sm space-y-1">
-              <div className="flex items-center justify-between text-slate-950/80">
-                <span className="font-bold flex items-center gap-1.5">
-                  <Banknote className="w-4 h-4 text-slate-950" />
+            <div className="p-4 rounded-xl bg-white border border-slate-200/90 text-slate-900 space-y-1">
+              <div className="flex items-center justify-between text-slate-500">
+                <span className="font-medium flex items-center gap-1.5 text-slate-700">
+                  <Banknote className="w-4 h-4 text-[#0F7652]" />
                   Net Outstanding Cash
                 </span>
-                <span className="text-[10px] font-black uppercase bg-slate-950 text-amber-400 px-2 py-0.5 rounded-full">
+                <span className="text-[11px] font-medium text-amber-700">
                   In Hand
                 </span>
               </div>
-              <div className="text-2xl font-black font-mono">
+              <div className="text-2xl font-semibold font-mono text-slate-900 tabular-nums">
                 {formatINR(activeRider.codCashInHand || 0)}
               </div>
-              <p className="text-[11px] font-semibold text-slate-900/80">
+              <p className="text-[11px] text-slate-500">
                 Current physical cash held by {activeRider.name}.
               </p>
             </div>
@@ -1210,48 +1210,48 @@ export const DeliveryStaffPortal: React.FC = () => {
                   (parsedDeposit % 100 !== 0 || parsedDeposit > maxCashDeposit);
 
                 return (
-                  <div className="p-4 rounded-xl bg-linear-to-r from-slate-900 to-indigo-950 text-white shadow-xs space-y-3">
-                    <div className="text-[10px] uppercase font-bold text-indigo-300 tracking-wider flex items-center justify-between">
+                  <div className="p-4 rounded-xl bg-white text-slate-900 border border-slate-200/90 space-y-3">
+                    <div className="text-xs font-medium text-slate-500 flex items-center justify-between flex-wrap gap-2">
                       <span>Real-Time COD Wallet Balance Calculator</span>
-                      <span>{depositMethod === 'upi_qr' ? 'Dynamic QR Mode' : 'Cash ₹100 Notes Mode'}</span>
+                      <span className="text-slate-700">{depositMethod === 'upi_qr' ? 'Dynamic QR Mode' : 'Cash ₹100 Notes Mode'}</span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center sm:text-left pt-1">
-                      <div className="space-y-0.5 p-2.5 rounded-lg bg-white/5 border border-white/10">
-                        <span className="text-[10px] text-slate-400 block">Collected COD in Hand</span>
-                        <div className="font-mono text-lg font-black text-white">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left pt-1">
+                      <div className="space-y-0.5 p-3 rounded-lg bg-slate-50/80 border border-slate-200/80">
+                        <span className="text-[11px] text-slate-500 block">Collected COD in Hand</span>
+                        <div className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
                           {formatINR(codInHand)}
                         </div>
                       </div>
 
-                      <div className="space-y-0.5 p-2.5 rounded-lg bg-white/5 border border-white/10">
-                        <span className="text-[10px] text-amber-300 block">
+                      <div className="space-y-0.5 p-3 rounded-lg bg-slate-50/80 border border-slate-200/80">
+                        <span className="text-[11px] text-slate-500 block">
                           {depositMethod === 'upi_qr' ? 'Dynamic QR Deposit' : 'Cash Notes Deposit'}
                         </span>
-                        <div className="font-mono text-lg font-black text-amber-300">
+                        <div className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
                           - {formatINR(parsedDeposit)}
                         </div>
                       </div>
 
                       <div
-                        className={`space-y-0.5 p-2.5 rounded-lg border ${
+                        className={`space-y-0.5 p-3 rounded-lg border ${
                           isOverDeposit || isInvalidCashMultiple
-                            ? 'bg-rose-500/20 border-rose-400'
+                            ? 'bg-rose-50/70 border-rose-200'
                             : remainingAfter === 0
-                            ? 'bg-emerald-500/20 border-emerald-400'
-                            : 'bg-indigo-500/20 border-indigo-400'
+                            ? 'bg-emerald-50/70 border-emerald-200'
+                            : 'bg-slate-50/80 border-slate-200/80'
                         }`}
                       >
-                        <span className="text-[10px] font-bold block text-slate-200">
+                        <span className="text-[11px] font-medium block text-slate-500">
                           Remaining COD Balance
                         </span>
                         <div
-                          className={`font-mono text-lg font-black ${
+                          className={`font-mono text-lg font-semibold tabular-nums ${
                             isOverDeposit || isInvalidCashMultiple
-                              ? 'text-rose-300'
+                              ? 'text-rose-700'
                               : remainingAfter === 0
-                              ? 'text-emerald-300'
-                              : 'text-amber-200'
+                              ? 'text-[#0F7652]'
+                              : 'text-slate-900'
                           }`}
                         >
                           {formatINR(remainingAfter)}
@@ -1259,26 +1259,28 @@ export const DeliveryStaffPortal: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1 border-t border-white/10 text-[11px]">
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                       {isOverDeposit ? (
-                        <span className="text-rose-300 font-bold flex items-center gap-1">
+                        <span className="text-rose-700 font-medium flex items-center gap-1.5">
                           <AlertTriangle className="w-3.5 h-3.5" />
-                          Deposit cannot exceed collected COD in hand ({formatINR(codInHand)})!
+                          Deposit cannot exceed collected COD in hand ({formatINR(codInHand)}).
                         </span>
                       ) : isInvalidCashMultiple ? (
-                        <span className="text-rose-300 font-bold flex items-center gap-1">
+                        <span className="text-rose-700 font-medium flex items-center gap-1.5">
                           <AlertTriangle className="w-3.5 h-3.5" />
                           Cash Deposit must be a ₹100 multiple up to {formatINR(maxCashDeposit)}. Use Dynamic QR for exact rupees.
                         </span>
                       ) : remainingAfter === 0 ? (
-                        <span className="text-emerald-300 font-bold flex items-center gap-1">
+                        <span className="text-[#0F7652] font-medium flex items-center gap-1.5">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           Zero COD balance will remain in hand (100% wallet cleared).
                         </span>
                       ) : (
-                        <span className="text-amber-200 font-semibold flex items-center gap-1">
-                          <Banknote className="w-3.5 h-3.5" />
-                          <strong>{formatINR(remainingAfter)}</strong> will remain in your COD wallet (settle remaining anytime via Dynamic QR).
+                        <span className="text-slate-600 flex items-center gap-1.5">
+                          <Banknote className="w-3.5 h-3.5 text-slate-400" />
+                          <span>
+                            <strong className="text-slate-900">{formatINR(remainingAfter)}</strong> will remain in your COD wallet (settle remaining anytime via Dynamic QR).
+                          </span>
                         </span>
                       )}
                     </div>
@@ -1715,17 +1717,17 @@ export const DeliveryStaffPortal: React.FC = () => {
             </div>
 
             {/* Direct Bank Account Disbursal & Request Settlement Card */}
-            <div className="p-4 bg-linear-to-r from-slate-900 to-indigo-950 text-white rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+            <div className="p-4 bg-white text-slate-900 rounded-xl border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-300 block">
+                <span className="text-xs text-slate-500 block">
                   Disbursal Bank Account
                 </span>
-                <div className="font-mono text-sm font-bold flex items-center gap-2">
+                <div className="font-mono text-sm font-semibold text-slate-900 flex items-center gap-2">
                   <span>A/C: ••••••••••••{activeRider.bankAccountNo ? activeRider.bankAccountNo.slice(-4) : '1012'}</span>
-                  <span className="text-xs text-indigo-200">({activeRider.ifscCode || 'HDFC0001234'})</span>
+                  <span className="text-xs text-slate-500">({activeRider.ifscCode || 'HDFC0001234'})</span>
                 </div>
-                <p className="text-[11px] text-slate-300">
-                  PAN: <strong className="text-white font-mono">{activeRider.panNumber || 'ABCDE1234F'}</strong> • Aadhar: <strong className="text-white font-mono">•••• {activeRider.aadharNumber ? activeRider.aadharNumber.slice(-4) : '2341'}</strong>
+                <p className="text-xs text-slate-500">
+                  PAN: <strong className="text-slate-800 font-mono">{activeRider.panNumber || 'ABCDE1234F'}</strong> · Aadhar: <strong className="text-slate-800 font-mono">•••• {activeRider.aadharNumber ? activeRider.aadharNumber.slice(-4) : '2341'}</strong>
                 </p>
               </div>
 
@@ -1733,8 +1735,8 @@ export const DeliveryStaffPortal: React.FC = () => {
                 {riderPayouts.some(
                   (p) => p.riderId === activeRider.id && p.status === 'pending_approval'
                 ) ? (
-                  <div className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-xs">
-                    <Clock className="w-3.5 h-3.5 text-slate-900 animate-spin" />
+                  <div className="px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-medium text-xs flex items-center justify-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-amber-700" />
                     <span>Payout Request Under Review (₹{riderPayouts.find((p) => p.riderId === activeRider.id && p.status === 'pending_approval')?.breakdown.netPayableAmount})</span>
                   </div>
                 ) : (
@@ -1751,7 +1753,7 @@ export const DeliveryStaffPortal: React.FC = () => {
                       setToastMessage(res.message);
                       setTimeout(() => setToastMessage(null), 4000);
                     }}
-                    className="px-4 py-2 bg-emerald-400 hover:bg-emerald-300 active:bg-emerald-500 text-slate-950 rounded-xl font-black text-xs cursor-pointer shadow-md transition-all flex items-center justify-center gap-1.5"
+                    className="px-3.5 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white rounded-lg font-medium text-xs cursor-pointer transition-colors flex items-center justify-center gap-1.5"
                   >
                     <Receipt className="w-3.5 h-3.5" />
                     <span>Request Bank Payout Settlement</span>
@@ -2485,20 +2487,20 @@ export const DeliveryStaffPortal: React.FC = () => {
       {viewingPodImageUrl && (
         <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
           <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-200">
-            <div className="p-3.5 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+            <div className="p-3.5 bg-white text-slate-900 flex items-center justify-between border-b border-slate-200">
               <div className="flex items-center gap-2">
-                <Camera className="w-4 h-4 text-emerald-400" />
-                <span className="font-bold text-xs">
+                <Camera className="w-4 h-4 text-[#0F7652]" />
+                <span className="font-semibold text-xs text-slate-900">
                   {viewingPodImageUrl.title || 'Proof of Delivery Photo'}
                 </span>
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="font-mono text-[11px] text-slate-500">
                   ({viewingPodImageUrl.orderId})
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setViewingPodImageUrl(null)}
-                className="px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                className="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                 title="Close POD Preview"
               >
                 <X className="w-4 h-4" />

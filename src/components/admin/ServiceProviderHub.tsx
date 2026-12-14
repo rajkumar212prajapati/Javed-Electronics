@@ -363,31 +363,31 @@ export const ServiceProviderHub: React.FC<ServiceProviderHubProps> = ({
 
   return (
     <div className={isStandaloneServiceManPortal ? 'max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5' : 'space-y-5'}>
-      {/* Header Banner */}
-      <div className="rounded-2xl bg-linear-to-r from-slate-900 via-blue-950 to-indigo-950 text-white p-5 sm:p-6 shadow-sm border border-indigo-800/40">
+      {/* Header Card */}
+      <div className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold">
-                <Wrench className="w-3.5 h-3.5" />
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <span className="font-medium text-slate-700">
                 {isServiceManOnly
                   ? 'Service-Man Field Technician Portal'
-                  : 'Service Store Only Access'}
+                  : 'Service Store Desk'}
               </span>
               {scopedOutletCode && (
-                <span className="px-2.5 py-1 rounded-full bg-white/10 border border-white/15 font-mono text-[11px] font-bold text-sky-200">
-                  {scopedOutletCode}
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono text-[11px] text-slate-500">{scopedOutletCode}</span>
+                </>
               )}
             </div>
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+            <h2 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
               {isServiceManOnly
                 ? `Welcome, ${currentUser.name} (Service-Man)`
                 : scopedOutletName
                 ? `${scopedOutletName} — Service Desk`
                 : 'Service Store Operations, Tickets, Quotations, Invoices & Service-Man'}
             </h2>
-            <p className="text-xs sm:text-sm text-indigo-200/90 max-w-3xl">
+            <p className="text-xs sm:text-sm text-slate-500 max-w-3xl">
               {isServiceManOnly
                 ? 'Accept assigned customer service tickets, call customers, create & update quotations, generate invoice from quotation, complete service, and collect payment.'
                 : 'Create/update/list services with basic charge, terms & warranty · Manage Service-Man staff · Accept/reject tickets · Create/update quotations · Generate invoices from quotations · Open/reopen/close tickets & collect payment.'}
@@ -395,21 +395,21 @@ export const ServiceProviderHub: React.FC<ServiceProviderHubProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
-            <div className="bg-white/10 rounded-xl px-3 py-2 border border-white/10">
-              <span className="text-[10px] uppercase text-amber-300 font-bold block">New Tickets</span>
-              <span className="text-lg font-extrabold">{counts.submitted}</span>
+            <div className="bg-slate-50/80 rounded-lg px-3 py-2 border border-slate-200/80">
+              <span className="text-[11px] text-slate-500 font-medium block">New Tickets</span>
+              <span className="text-lg font-semibold text-slate-900 tabular-nums">{counts.submitted}</span>
             </div>
-            <div className="bg-white/10 rounded-xl px-3 py-2 border border-white/10">
-              <span className="text-[10px] uppercase text-sky-300 font-bold block">Active Jobs</span>
-              <span className="text-lg font-extrabold">{counts.active}</span>
+            <div className="bg-slate-50/80 rounded-lg px-3 py-2 border border-slate-200/80">
+              <span className="text-[11px] text-slate-500 font-medium block">Active Jobs</span>
+              <span className="text-lg font-semibold text-slate-900 tabular-nums">{counts.active}</span>
             </div>
-            <div className="bg-white/10 rounded-xl px-3 py-2 border border-white/10">
-              <span className="text-[10px] uppercase text-orange-300 font-bold block">Reopened</span>
-              <span className="text-lg font-extrabold">{counts.reopened}</span>
+            <div className="bg-slate-50/80 rounded-lg px-3 py-2 border border-slate-200/80">
+              <span className="text-[11px] text-slate-500 font-medium block">Reopened</span>
+              <span className="text-lg font-semibold text-slate-900 tabular-nums">{counts.reopened}</span>
             </div>
-            <div className="bg-white/10 rounded-xl px-3 py-2 border border-white/10">
-              <span className="text-[10px] uppercase text-emerald-300 font-bold block">Service-Man</span>
-              <span className="text-lg font-extrabold">{serviceManStaffList.length}</span>
+            <div className="bg-slate-50/80 rounded-lg px-3 py-2 border border-slate-200/80">
+              <span className="text-[11px] text-slate-500 font-medium block">Service-Man</span>
+              <span className="text-lg font-semibold text-slate-900 tabular-nums">{serviceManStaffList.length}</span>
             </div>
           </div>
         </div>
@@ -417,41 +417,41 @@ export const ServiceProviderHub: React.FC<ServiceProviderHubProps> = ({
 
       {/* Navigation Tabs (Hidden when logged in strictly as Service-Man) */}
       {!isServiceManOnly && (
-        <div className="flex flex-wrap items-center gap-2 bg-slate-100 p-1.5 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center gap-1 border-b border-slate-200">
           <button
             type="button"
             onClick={() => setActiveTab('requests')}
-            className={`px-4 py-2 rounded-lg text-xs font-extrabold flex items-center gap-2 cursor-pointer transition-colors ${
+            className={`px-3.5 py-2.5 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 -mb-px ${
               activeTab === 'requests'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-white'
+                ? 'border-[#0F7652] text-[#0F7652]'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
-            <ClipboardList className="w-4 h-4" />
+            <ClipboardList className="w-3.5 h-3.5" />
             <span>Service Requests, Quotations &amp; Invoices ({serviceRequests.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('listings')}
-            className={`px-4 py-2 rounded-lg text-xs font-extrabold flex items-center gap-2 cursor-pointer transition-colors ${
+            className={`px-3.5 py-2.5 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 -mb-px ${
               activeTab === 'listings'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-white'
+                ? 'border-[#0F7652] text-[#0F7652]'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Wrench className="w-4 h-4" />
+            <Wrench className="w-3.5 h-3.5" />
             <span>Services, Basic Charge, T&amp;C &amp; Warranty ({serviceListings.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('service_men')}
-            className={`px-4 py-2 rounded-lg text-xs font-extrabold flex items-center gap-2 cursor-pointer transition-colors ${
+            className={`px-3.5 py-2.5 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors border-b-2 -mb-px ${
               activeTab === 'service_men'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-white'
+                ? 'border-[#0F7652] text-[#0F7652]'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Users className="w-4 h-4" />
+            <Users className="w-3.5 h-3.5" />
             <span>Service-Man Staff ({serviceManStaffList.length})</span>
           </button>
         </div>
@@ -1731,10 +1731,10 @@ export const ServiceProviderHub: React.FC<ServiceProviderHubProps> = ({
       {viewingInvoiceReq && viewingInvoiceReq.invoice && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
-            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+            <div className="bg-white border-b border-slate-200 text-slate-900 px-5 py-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Receipt className="w-4 h-4 text-emerald-400" />
-                <span className="font-extrabold text-sm">
+                <Receipt className="w-4 h-4 text-[#0F7652]" />
+                <span className="font-semibold text-sm text-slate-900">
                   Service Invoice · {viewingInvoiceReq.invoice.invoiceNumber}
                 </span>
               </div>
@@ -1742,7 +1742,7 @@ export const ServiceProviderHub: React.FC<ServiceProviderHubProps> = ({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Print</span>
@@ -1750,7 +1750,7 @@ export const ServiceProviderHub: React.FC<ServiceProviderHubProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewingInvoiceReqId(null)}
-                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  className="p-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-slate-900 cursor-pointer transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>

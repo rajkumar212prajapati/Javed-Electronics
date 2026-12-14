@@ -165,14 +165,14 @@ export const MyDevicesPanel: React.FC<MyDevicesPanelProps> = ({
   return (
     <div className="space-y-4">
       {/* Security Summary Header */}
-      <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 text-[#0F7652] flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-extrabold">Security · My Registered Devices</h3>
-            <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
+            <h3 className="text-base font-semibold text-slate-900">Security · My Registered Devices</h3>
+            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
               Review every phone, tablet, or computer signed in to your Javed Electronics account.
               Sign out unfamiliar sessions immediately.
             </p>
@@ -189,7 +189,7 @@ export const MyDevicesPanel: React.FC<MyDevicesPanelProps> = ({
                     'Sign out all active sessions on your other devices? Your current device will stay signed in.',
                 })
               }
-              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               Sign Out Other Devices
@@ -199,9 +199,9 @@ export const MyDevicesPanel: React.FC<MyDevicesPanelProps> = ({
             type="button"
             onClick={() => void loadDevices()}
             disabled={loading}
-            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer border border-slate-700"
+            className="px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer border border-slate-200 transition-colors"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
         </div>

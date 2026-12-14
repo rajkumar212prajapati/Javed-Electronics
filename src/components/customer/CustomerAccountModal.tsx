@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
 import { getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
@@ -45,6 +45,7 @@ import {
   Download,
   Scale,
   AlertTriangle,
+  Cookie,
 } from 'lucide-react';
 import { Product } from '../../types';
 import {
@@ -55,6 +56,17 @@ import {
   savePrivacyPreferences,
   submitAccountDeletionRequest,
 } from '../../utils/legalCompliance';
+import {
+  fetchMyDataDeletionRequestsApi,
+  fetchMyGranularConsents,
+  recordUserGranularConsent,
+  submitDataDeletionRequestApi,
+  withdrawUserGranularConsent,
+} from '../../services/complianceService';
+import type {
+  DataDeletionRequestRecord,
+  UserGranularConsentRecord,
+} from '../../types/compliance';
 import { MyDevicesPanel } from './MyDevicesPanel';
 
 export const CustomerAccountModal: React.FC = () => {
@@ -94,6 +106,27 @@ export const CustomerAccountModal: React.FC = () => {
   );
   const [deletionReason, setDeletionReason] = useState('');
   const [confirmDeletionStep, setConfirmDeletionStep] = useState(false);
+  const [serverConsents, setServerConsents] = useState<UserGranularConsentRecord[]>([]);
+  const [serverDeletionRequests, setServerDeletionRequests] = useState<DataDeletionRequestRecord[]>([]);
+  const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'privacy' || !currentUser?.id) return;
+    let active = true;
+    void fetchMyGranularConsents(currentUser.id)
+      .then((rows) => {
+        if (active) setServerConsents(rows);
+      })
+      .catch(() => {});
+    void fetchMyDataDeletionRequestsApi(currentUser.id)
+      .then((rows) => {
+        if (active) setServerDeletionRequests(rows);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeTab, currentUser?.id]);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedCouponCode, setCopiedCouponCode] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -846,54 +879,50 @@ export const CustomerAccountModal: React.FC = () => {
 
             return (
               <div className="space-y-5">
-                {/* 1. Hero Balance Showcase Card */}
-                <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-950 via-teal-900 to-slate-900 text-white p-5 sm:p-7 shadow-lg border border-emerald-800/60">
-                  <div className="absolute top-0 right-0 -mt-8 -mr-8 w-44 h-44 rounded-full bg-emerald-500/10 blur-2xl pointer-events-none" />
-                  <div className="absolute bottom-0 left-0 -mb-8 -ml-8 w-44 h-44 rounded-full bg-teal-500/10 blur-2xl pointer-events-none" />
-
-                  <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                          <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+                {/* 1. JE Cash Balance Summary Card */}
+                <div className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
+                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                    <div className="space-y-3 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-[#0F7652]">
+                          <Wallet className="w-3.5 h-3.5" />
                           <span>Official JE Cash Balance</span>
                         </span>
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30 px-2.5 py-0.5 rounded-full">
-                          <ShieldCheck className="w-3 h-3 text-amber-300" />
-                          Non-Refillable Store Credit
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
+                          <span>Non-Refillable Store Credit</span>
                         </span>
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-white/10 text-emerald-200 border border-white/15 px-2.5 py-0.5 rounded-full">
-                          <Sparkles className="w-3 h-3 text-emerald-300" />
-                          100% Usable at Checkout
-                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>100% Usable at Checkout</span>
                       </div>
 
                       <div>
-                        <div className="text-3xl sm:text-4xl lg:text-5xl font-black font-mono tracking-tight text-white flex items-baseline gap-2">
+                        <div className="text-3xl sm:text-4xl font-semibold font-mono tracking-tight text-slate-900 tabular-nums">
                           <span>{formatINR(currentBal)}</span>
                         </div>
-                        <p className="text-xs sm:text-sm text-emerald-100/80 mt-1 max-w-2xl">
+                        <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-2xl">
                           Official non-refillable store reward &amp; refund currency. Earned via Order Refunds (+5% bonus), Refer &amp; Earn rewards, and Promotional Cashbacks.
                         </p>
                       </div>
 
-                      {/* Benefits Pills */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
-                        <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs border border-white/10 text-[11px]">
-                          <span className="font-bold text-emerald-300 block">⚡ 1-Click Payment</span>
-                          <span className="text-[10px] text-emerald-100/70">Zero OTP or gateway delays</span>
+                      {/* Benefits Grid */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                        <div className="p-2.5 rounded-lg bg-slate-50/80 border border-slate-200/80 text-[11px]">
+                          <span className="font-semibold text-slate-900 block">1-Click Payment</span>
+                          <span className="text-[10px] text-slate-500">Zero OTP or gateway delays</span>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs border border-white/10 text-[11px]">
-                          <span className="font-bold text-amber-300 block">🎁 +5% Refund Bonus</span>
-                          <span className="text-[10px] text-emerald-100/70">Credited on eligible returns</span>
+                        <div className="p-2.5 rounded-lg bg-slate-50/80 border border-slate-200/80 text-[11px]">
+                          <span className="font-semibold text-slate-900 block">+5% Refund Bonus</span>
+                          <span className="text-[10px] text-slate-500">Credited on eligible returns</span>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs border border-white/10 text-[11px]">
-                          <span className="font-bold text-sky-300 block">🤝 ₹100 Referral Credit</span>
-                          <span className="text-[10px] text-emerald-100/70">Earned per friend order</span>
+                        <div className="p-2.5 rounded-lg bg-slate-50/80 border border-slate-200/80 text-[11px]">
+                          <span className="font-semibold text-slate-900 block">₹100 Referral Credit</span>
+                          <span className="text-[10px] text-slate-500">Earned per friend order</span>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs border border-white/10 text-[11px]">
-                          <span className="font-bold text-purple-300 block">🔒 Non-Refillable</span>
-                          <span className="text-[10px] text-emerald-100/70">Earned via store rewards only</span>
+                        <div className="p-2.5 rounded-lg bg-slate-50/80 border border-slate-200/80 text-[11px]">
+                          <span className="font-semibold text-slate-900 block">Non-Refillable</span>
+                          <span className="text-[10px] text-slate-500">Earned via store rewards only</span>
                         </div>
                       </div>
                     </div>
@@ -902,9 +931,9 @@ export const CustomerAccountModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setActiveTab('referrals')}
-                        className="flex-1 md:flex-none px-5 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                        className="flex-1 md:flex-none px-4 py-2.5 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] text-white font-semibold text-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
                       >
-                        <Gift className="w-4 h-4 text-slate-950" />
+                        <Gift className="w-4 h-4" />
                         <span>Earn ₹100 via Referrals</span>
                       </button>
 
@@ -912,7 +941,7 @@ export const CustomerAccountModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setActiveModal('checkout')}
-                          className="flex-1 md:flex-none px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                          className="flex-1 md:flex-none px-4 py-2.5 rounded-lg bg-white hover:bg-slate-50 text-[#0F7652] font-semibold text-xs border border-[#0F7652]/30 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                         >
                           <ShoppingCart className="w-4 h-4" />
                           <span>Pay with JE Cash</span>
@@ -921,7 +950,7 @@ export const CustomerAccountModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setActiveModal(null)}
-                          className="flex-1 md:flex-none px-4 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                          className="flex-1 md:flex-none px-4 py-2.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs border border-slate-200 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                         >
                           <ShoppingCart className="w-4 h-4" />
                           <span>Shop &amp; Use Balance</span>
@@ -1134,29 +1163,29 @@ export const CustomerAccountModal: React.FC = () => {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
               {/* Left Column: Hero Banner + Share Controls */}
               <div className="lg:col-span-7 space-y-4">
-                <div className="bg-gradient-to-br from-indigo-700 via-blue-700 to-slate-900 text-white p-6 rounded-2xl shadow-md space-y-4">
+                <div className="bg-white text-slate-900 p-5 rounded-xl border border-slate-200/90 space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] uppercase font-black tracking-wider bg-white/15 px-2.5 py-1 rounded-full text-amber-300 border border-white/15">
-                      ⚡ Javed Electronics VIP Referral Club
+                    <span className="text-xs font-medium text-[#0F7652]">
+                      Javed Electronics Referral Program
                     </span>
-                    <Sparkles className="w-5 h-5 text-amber-300" />
+                    <Sparkles className="w-4 h-4 text-[#0F7652]" />
                   </div>
 
                   <div>
-                    <h3 className="text-xl sm:text-2xl font-black tracking-tight">
+                    <h3 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
                       {referralProgramConfig.programHeadline || 'Give ₹100, Get ₹100 Instant Credit!'}
                     </h3>
-                    <p className="text-xs text-blue-100 mt-1.5 leading-relaxed">
+                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                       {referralProgramConfig.programDescription || 'Invite friends & family. When they place their first electronics order, both receive rewards!'}
                     </p>
                   </div>
 
-                  <div className="p-4 bg-white/10 rounded-xl border border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3 backdrop-blur-xs">
+                  <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <span className="text-[10px] text-blue-200 uppercase font-bold block">
+                      <span className="text-[11px] text-slate-500 font-medium block">
                         Your Available JE Cash Balance
                       </span>
-                      <span className="text-2xl sm:text-3xl font-black font-mono text-amber-300">
+                      <span className="text-2xl font-semibold font-mono text-slate-900 tabular-nums">
                         {formatINR(currentUser.rewardBalance || currentUser.jeCashBalance || 0)}
                       </span>
                     </div>
@@ -1164,7 +1193,7 @@ export const CustomerAccountModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setActiveTab('jecash')}
-                      className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl shadow-xs cursor-pointer transition-colors self-start sm:self-center flex items-center gap-1.5"
+                      className="px-4 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors self-start sm:self-center flex items-center gap-1.5"
                     >
                       <Wallet className="w-3.5 h-3.5" />
                       <span>View JE Cash Passbook →</span>
@@ -1921,11 +1950,34 @@ export const CustomerAccountModal: React.FC = () => {
                     type="checkbox"
                     checked={privacyPrefs.marketingWhatsAppAndSms}
                     onChange={(e) => {
+                      const nextChecked = e.target.checked;
                       const saved = savePrivacyPreferences({
-                        marketingWhatsAppAndSms: e.target.checked,
+                        marketingWhatsAppAndSms: nextChecked,
                         analyticsAndPersonalization: privacyPrefs.analyticsAndPersonalization,
                       });
                       setPrivacyPrefs(saved);
+                      if (nextChecked) {
+                        void recordUserGranularConsent({
+                          userId: currentUser.id,
+                          userRole: currentUser.role || 'customer',
+                          purpose: 'marketing_whatsapp',
+                          isMandatory: false,
+                          sourceForm: 'customer_account_privacy_tab',
+                          policyType: 'privacy',
+                          policyVersionLabel: '1.0',
+                          explicitlyChecked: true,
+                        })
+                          .then((c) => setServerConsents((prev) => [c, ...prev]))
+                          .catch(() => {});
+                      } else {
+                        void withdrawUserGranularConsent({
+                          userId: currentUser.id,
+                          purpose: 'marketing_whatsapp',
+                          reason: 'Withdrawn by customer in Privacy & Data tab',
+                        })
+                          .then(() => fetchMyGranularConsents(currentUser.id).then(setServerConsents))
+                          .catch(() => {});
+                      }
                       showToast('Marketing consent preference updated.');
                     }}
                     className="w-4 h-4 rounded text-indigo-600 cursor-pointer shrink-0"
@@ -1943,20 +1995,109 @@ export const CustomerAccountModal: React.FC = () => {
                     type="checkbox"
                     checked={privacyPrefs.analyticsAndPersonalization}
                     onChange={(e) => {
+                      const nextChecked = e.target.checked;
                       const saved = savePrivacyPreferences({
                         marketingWhatsAppAndSms: privacyPrefs.marketingWhatsAppAndSms,
-                        analyticsAndPersonalization: e.target.checked,
+                        analyticsAndPersonalization: nextChecked,
                       });
                       setPrivacyPrefs(saved);
+                      if (nextChecked) {
+                        void recordUserGranularConsent({
+                          userId: currentUser.id,
+                          userRole: currentUser.role || 'customer',
+                          purpose: 'newsletter',
+                          isMandatory: false,
+                          sourceForm: 'customer_account_privacy_tab',
+                          policyType: 'privacy',
+                          policyVersionLabel: '1.0',
+                          explicitlyChecked: true,
+                        })
+                          .then((c) => setServerConsents((prev) => [c, ...prev]))
+                          .catch(() => {});
+                      } else {
+                        void withdrawUserGranularConsent({
+                          userId: currentUser.id,
+                          purpose: 'newsletter',
+                          reason: 'Withdrawn by customer in Privacy & Data tab',
+                        })
+                          .then(() => fetchMyGranularConsents(currentUser.id).then(setServerConsents))
+                          .catch(() => {});
+                      }
                       showToast('Analytics preference updated.');
                     }}
                     className="w-4 h-4 rounded text-indigo-600 cursor-pointer shrink-0"
                   />
                 </label>
 
-                <p className="text-[10px] text-slate-400">
-                  Last consent update: {new Date(privacyPrefs.updatedAt).toLocaleString('en-IN')} · Policy {privacyPrefs.policyVersionAccepted}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <p className="text-[10px] text-slate-400">
+                    Last consent update: {new Date(privacyPrefs.updatedAt).toLocaleString('en-IN')} · Policy {privacyPrefs.policyVersionAccepted}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('open-cookie-preferences'))}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Cookie className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Manage Cookie Preferences</span>
+                  </button>
+                </div>
+
+                {serverConsents.length > 0 && (
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">
+                      Server-Recorded Granular Consents ({serverConsents.length})
+                    </span>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {serverConsents.map((c) => (
+                        <div
+                          key={c.id}
+                          className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 flex-wrap text-[11px]"
+                        >
+                          <div>
+                            <span className="font-bold text-slate-900">{c.purpose.replace(/_/g, ' ')}</span>
+                            <span className="text-slate-500 ml-2">
+                              ({c.isMandatory ? 'Essential' : 'Optional'} · v{c.policyVersionLabel})
+                            </span>
+                            <span className="block text-[10px] text-slate-400">
+                              Granted: {new Date(c.grantedAt).toLocaleString('en-IN')}
+                              {c.withdrawnAt ? ` · Withdrawn: ${new Date(c.withdrawnAt).toLocaleString('en-IN')}` : ''}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                c.consentStatus === 'granted'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {c.consentStatus}
+                            </span>
+                            {!c.isMandatory && c.consentStatus === 'granted' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void withdrawUserGranularConsent({
+                                    consentId: c.id,
+                                    userId: currentUser.id,
+                                    reason: 'Withdrawn via Customer Privacy Portal',
+                                  })
+                                    .then(() => fetchMyGranularConsents(currentUser.id).then(setServerConsents))
+                                    .then(() => showToast(`Withdrawn optional consent: ${c.purpose.replace(/_/g, ' ')}`))
+                                    .catch(() => showToast('Unable to withdraw consent right now.', 'error'));
+                                }}
+                                className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer"
+                              >
+                                Withdraw
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Right to Access & Portability + Consumer Grievance */}
@@ -2049,26 +2190,45 @@ export const CustomerAccountModal: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        const rec = submitAccountDeletionRequest({
-                          userId: currentUser.id,
-                          userName: currentUser.name,
-                          userPhone: currentUser.phone,
-                          userEmail: currentUser.email,
-                          reason: deletionReason,
-                        });
-                        setDeletionRequests(loadAccountDeletionRequests());
-                        setDeletionReason('');
-                        setConfirmDeletionStep(false);
-                        showToast(
-                          `Account erasure request ${rec.id} scheduled (completes by ${new Date(
-                            rec.scheduledCompletionAt
-                          ).toLocaleDateString('en-IN')}).`
-                        );
+                      disabled={isSubmittingDeletion}
+                      onClick={async () => {
+                        setIsSubmittingDeletion(true);
+                        try {
+                          const serverReq = await submitDataDeletionRequestApi({
+                            userId: currentUser.id,
+                            userName: currentUser.name,
+                            userPhone: currentUser.phone,
+                            userEmail: currentUser.email,
+                            reason: deletionReason,
+                          });
+                          setServerDeletionRequests((prev) => [serverReq, ...prev]);
+                          const rec = submitAccountDeletionRequest({
+                            userId: currentUser.id,
+                            userName: currentUser.name,
+                            userPhone: currentUser.phone,
+                            userEmail: currentUser.email,
+                            reason: deletionReason,
+                          });
+                          setDeletionRequests(loadAccountDeletionRequests());
+                          setDeletionReason('');
+                          setConfirmDeletionStep(false);
+                          showToast(
+                            `Account erasure request ${serverReq.requestNumber || rec.id} logged (due by ${new Date(
+                              serverReq.dueAt
+                            ).toLocaleDateString('en-IN')}).`
+                          );
+                        } catch (err) {
+                          showToast(
+                            err instanceof Error ? err.message : 'Unable to submit deletion request.',
+                            'error'
+                          );
+                        } finally {
+                          setIsSubmittingDeletion(false);
+                        }
                       }}
-                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white text-xs font-extrabold cursor-pointer"
                     >
-                      Confirm Account Erasure Request
+                      {isSubmittingDeletion ? 'Submitting...' : 'Confirm Account Erasure Request'}
                     </button>
                     <button
                       type="button"
@@ -2088,19 +2248,31 @@ export const CustomerAccountModal: React.FC = () => {
                   </button>
                 )}
 
-                {deletionRequests.length > 0 && (
+                {(serverDeletionRequests.length > 0 || deletionRequests.length > 0) && (
                   <div className="pt-2 border-t border-slate-100 space-y-1.5">
                     <span className="text-[10px] font-bold uppercase text-slate-500 block">
                       Submitted Erasure Requests
                     </span>
-                    {deletionRequests.map((req) => (
-                      <div key={req.id} className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200 text-[11px] flex items-center justify-between gap-2 flex-wrap">
-                        <span className="font-mono font-bold text-rose-900">{req.id}</span>
-                        <span className="text-rose-800">
-                          Scheduled completion: {new Date(req.scheduledCompletionAt).toLocaleDateString('en-IN')}
-                        </span>
+                    {serverDeletionRequests.map((req) => (
+                      <div key={req.id} className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200 text-[11px] space-y-1">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-rose-900">{req.requestNumber}</span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-rose-200 text-rose-800 font-bold uppercase text-[10px]">
+                            {req.status.replace(/_/g, ' ')} · Due {new Date(req.dueAt).toLocaleDateString('en-IN')}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-600">{req.statutoryRetentionNote}</p>
                       </div>
                     ))}
+                    {serverDeletionRequests.length === 0 &&
+                      deletionRequests.map((req) => (
+                        <div key={req.id} className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200 text-[11px] flex items-center justify-between gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-rose-900">{req.id}</span>
+                          <span className="text-rose-800">
+                            Scheduled completion: {new Date(req.scheduledCompletionAt).toLocaleDateString('en-IN')}
+                          </span>
+                        </div>
+                      ))}
                   </div>
                 )}
               </div>

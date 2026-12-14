@@ -11,6 +11,7 @@ export * from './wms';
 export * from './serviceStore';
 export * from './smartBundle';
 export * from './rbac';
+export * from './influencerAffiliate';
 
 export type Role = 
   | 'customer'
@@ -42,7 +43,9 @@ export type Role =
   | 'hr_manager'
   | 'crm_manager'
   | 'crm_agent'
-  | 'crm_viewer';
+  | 'crm_viewer'
+  | 'influencer_manager'
+  | 'influencer';
 
 export interface MarketingPortalPermissions {
   mahaSaleSlotsAndDeals: boolean;
@@ -465,6 +468,9 @@ export interface Product {
   partNumber?: string;
   manufacturerName?: string;
   packerName?: string;
+  importerName?: string;
+  countryOfOrigin?: string;
+  netQuantity?: string;
   warrantyInfo?: string;
   isWarrantyApplicable?: boolean;
   warrantyTimeFrame?: string;
@@ -481,6 +487,9 @@ export interface Product {
   subCategoryId?: string;
   subCategoryName?: string;
   images: string[];
+  imageAltTexts?: string[];
+  imageLicenseSource?: 'owned' | 'brand_authorized' | 'licensed_stock' | 'unverified';
+  imageSourceCredit?: string;
   mainVideoUrl?: string; // Autoplay looping front/main video (Catalogue Manager upload for JE Verified products)
   useVideoAsBanner?: boolean; // Feature product's main video as a clickable homepage banner
   description: string;

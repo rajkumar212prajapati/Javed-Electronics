@@ -168,42 +168,40 @@ export const SeoMarketingHub: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="bg-linear-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-sm border border-blue-800/40 relative overflow-hidden">
-        <div className="absolute right-0 top-0 bottom-0 w-80 opacity-10 bg-[radial-gradient(circle_at_center,white_0,transparent_70%)] pointer-events-none" />
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-500/20 text-blue-300 border border-blue-400/30">
-                SEO & Growth Engine
-              </span>
-              <span className="text-xs text-blue-200">Google Crawler • XML Sitemaps • Backlinks • Ad Pixels</span>
+      {/* Top Header */}
+      <div className="bg-white text-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200/90">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+              <span>SEO &amp; Growth Engine</span>
+              <span aria-hidden="true">·</span>
+              <span>Google Crawler · XML Sitemaps · Backlinks · Ad Pixels</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black mt-1">SEO, Crawler & Marketing Hub</h2>
-            <p className="text-xs text-blue-100 max-w-xl mt-1 leading-relaxed">
-              Google crawler indexing directives, live dynamic XML sitemaps, localized backlink management, Google Analytics & Meta tracking pixels, and omnichannel ad ROI tracking for Mumbai Nalasopara 401209.
+            <h2 className="text-lg sm:text-xl font-semibold text-slate-900 mt-1">SEO, Crawler &amp; Marketing Hub</h2>
+            <p className="text-xs text-slate-500 max-w-xl mt-1 leading-relaxed">
+              Google crawler indexing directives, live dynamic XML sitemaps, localized backlink management, Google Analytics &amp; Meta tracking pixels, and omnichannel ad ROI tracking for Mumbai Nalasopara 401209.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <a
               href="/sitemap.xml"
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 border border-white/10"
+              className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border border-slate-200"
             >
-              <FileText className="w-3.5 h-3.5 text-blue-300" />
+              <FileText className="w-3.5 h-3.5 text-slate-500" />
               <span>View sitemap.xml</span>
-              <ExternalLink className="w-3 h-3 text-blue-300" />
+              <ExternalLink className="w-3 h-3 text-slate-400" />
             </a>
             <a
               href="/robots.txt"
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 border border-white/10"
+              className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border border-slate-200"
             >
-              <Bot className="w-3.5 h-3.5 text-emerald-300" />
+              <Bot className="w-3.5 h-3.5 text-slate-500" />
               <span>View robots.txt</span>
-              <ExternalLink className="w-3 h-3 text-emerald-300" />
+              <ExternalLink className="w-3 h-3 text-slate-400" />
             </a>
           </div>
         </div>

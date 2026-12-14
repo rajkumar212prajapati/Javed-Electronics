@@ -105,21 +105,20 @@ export const AdminOrderAutomationModal: React.FC<AdminOrderAutomationModalProps>
     <div className="fixed inset-0 z-[80] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
       <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col my-auto animate-in zoom-in-95 duration-200">
         {/* Header Bar */}
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-4 sm:p-5 flex items-center justify-between border-b border-slate-800">
+        <div className="bg-white text-slate-900 p-4 sm:p-5 flex items-center justify-between border-b border-slate-200">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">
               {currentStep === 'payment' ? (
-                <CreditCard className="w-5 h-5 text-indigo-400" />
+                <CreditCard className="w-5 h-5 text-[#0F7652]" />
               ) : (
-                <PackageCheck className="w-5 h-5 text-emerald-400" />
+                <PackageCheck className="w-5 h-5 text-[#0F7652]" />
               )}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-mono font-bold text-indigo-300 bg-indigo-950/80 px-2 py-0.5 rounded-full border border-indigo-800">
-                  {order.id}
-                </span>
-                <span className="text-xs font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30">
+              <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+                <span className="font-mono font-medium text-slate-700">{order.id}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-medium text-[#0F7652]">
                   {isPureCod
                     ? 'COD Order Confirmation (Rider Collects Cash)'
                     : currentStep === 'payment'
@@ -127,7 +126,7 @@ export const AdminOrderAutomationModal: React.FC<AdminOrderAutomationModalProps>
                     : '2nd: Order Confirmation'}
                 </span>
               </div>
-              <h2 className="text-base sm:text-lg font-black tracking-tight text-white mt-0.5 truncate">
+              <h2 className="text-base font-semibold tracking-tight text-slate-900 mt-0.5 truncate">
                 {currentStep === 'payment'
                   ? isPartialCod
                     ? 'Verify Partial Prepaid Screenshot & UTR'
@@ -140,7 +139,7 @@ export const AdminOrderAutomationModal: React.FC<AdminOrderAutomationModalProps>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
             title="Dismiss Popup"
           >
             <X className="w-5 h-5" />

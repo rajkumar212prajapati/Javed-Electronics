@@ -1252,20 +1252,20 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
           </div>
 
           {/* Batch Payout Bar */}
-          <div className="bg-linear-to-r from-indigo-950 via-slate-900 to-indigo-950 text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <span className="text-[10px] font-black uppercase tracking-wider bg-indigo-500/30 text-indigo-200 px-2.5 py-0.5 rounded-full border border-indigo-400/30">
+          <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <span className="text-xs text-slate-500 block">
                 Automated Weekly Fleet Payroll
               </span>
-              <h4 className="text-base font-black">
+              <h4 className="text-base font-semibold text-slate-900">
                 Generate Batch Payout Vouchers for All Riders
               </h4>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-slate-500">
                 Automatically computes Slot + Order + Distance + Incentive + Surge + Milestone earnings minus {riderEarningStructure.tdsRatePct}% TDS for all riders.
               </p>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -1275,9 +1275,9 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
                   );
                   notify(res.message, res.success ? 'success' : 'error');
                 }}
-                className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-xl flex items-center gap-1.5 shadow-sm cursor-pointer"
+                className="px-3.5 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white font-medium text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Zap className="w-4 h-4" />
+                <Zap className="w-3.5 h-3.5" />
                 <span>Generate Batch Payouts ({ridersList.length} Riders)</span>
               </button>
             </div>

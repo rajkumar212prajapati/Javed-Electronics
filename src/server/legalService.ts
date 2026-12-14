@@ -42,6 +42,7 @@ const VALID_DOC_TYPES = new Set<LegalDocumentType>([
   'refund',
   'cancellation',
   'shipping',
+  'cookie',
   'other',
 ]);
 
@@ -109,69 +110,144 @@ function buildSeedState(): PersistedLegalState {
   const effectiveDate = '2026-12-01';
 
   const termsHtml = sanitizeLegalHtml(`
-    <h2>Terms &amp; Conditions — Javed Electronics</h2>
-    <p>Welcome to <strong>Javed Electronics</strong> (${PRIMARY_BRANCH.addressLine}, ${PRIMARY_BRANCH.city}, ${PRIMARY_BRANCH.state} - ${PRIMARY_BRANCH.pincode}; GSTIN: <strong>${PRIMARY_BRANCH.gstin}</strong>). By creating an account or placing an order, you agree to these legally binding terms governed by the Consumer Protection Act, 2019 and Consumer Protection (E-Commerce) Rules, 2020.</p>
-    <h3>1. Account Eligibility &amp; Responsibilities</h3>
+    <h2>Terms &amp; Conditions of Sale &amp; Platform Use — Javed Electronics</h2>
+    <p>These Terms &amp; Conditions govern your access to and purchases from <strong>Javed Electronics</strong> (${PRIMARY_BRANCH.addressLine}, ${PRIMARY_BRANCH.city}, ${PRIMARY_BRANCH.state} - ${PRIMARY_BRANCH.pincode}; GSTIN on record: <strong>${PRIMARY_BRANCH.gstin}</strong> — see verified Business Identity in Footer). These terms are aligned with the <strong>Indian Contract Act, 1872</strong>, <strong>Consumer Protection Act, 2019</strong>, and <strong>Consumer Protection (E-Commerce) Rules, 2020</strong>.</p>
+    <h3>1. Customer Eligibility</h3>
+    <p>You must be at least 18 years of age and legally competent to contract under the Indian Contract Act, 1872. Minors may transact only through a parent or legal guardian.</p>
+    <h3>2. Account Registration &amp; User Responsibilities</h3>
     <ul>
-      <li>You must be at least 18 years old or acting under verifiable guardian supervision to purchase electronics or book services.</li>
-      <li>You are responsible for providing accurate delivery address, PIN code, and contact details.</li>
+      <li>You agree to provide accurate identity, delivery address, PIN code, and contact details and keep your credentials confidential.</li>
+      <li>You must not engage in fraudulent orders, fake reviews, chargeback abuse, automated scraping, or misuse of promotional codes.</li>
     </ul>
-    <h3>2. Pricing, GST Invoices &amp; Payments</h3>
+    <h3>3. Product Information, Pricing &amp; Transparency</h3>
     <ul>
-      <li>All product prices are inclusive of applicable Indian GST unless explicitly noted. Official GST tax invoices are issued for every fulfilled order.</li>
-      <li>Direct UPI App payments lock the exact server-calculated payable amount. Orders are confirmed only after independent Finance verification of bank credit.</li>
-      <li>Cash on Delivery (COD) orders are verified prior to dispatch.</li>
+      <li>All listed product prices are displayed inclusive of applicable Indian GST alongside MRP, discounts, delivery charges, and final payable amount prior to order confirmation—with no hidden fees.</li>
+      <li>Pre-packaged electronics disclosures (MRP, Country of Origin, Manufacturer/Importer, Net Quantity) are provided per SKU in accordance with Legal Metrology (Packaged Commodities) Rules.</li>
     </ul>
-    <h3>3. Delivery, Open-Box Inspection &amp; Statutory Consumer Rights</h3>
-    <p>Open-Box delivery allows inspection of physical condition and accessories before sharing the Delivery OTP. Open-Box inspection never waives statutory remedies for Dead-on-Arrival (DOA), latent manufacturing defects, or counterfeit items.</p>
-    <h3>4. Grievance Redressal</h3>
-    <p>Contact our Grievance Officer at <a href="mailto:${PRIMARY_BRANCH.email}">${PRIMARY_BRANCH.email}</a> or call ${PRIMARY_BRANCH.phone}. Acknowledgments are issued within 48 hours and resolution within 30 days.</p>
+    <h3>4. Order Placement, Acceptance &amp; Payment Terms</h3>
+    <ul>
+      <li>Placing an order constitutes an offer to purchase; acceptance occurs upon inventory confirmation and order dispatch/verification.</li>
+      <li><strong>Direct UPI App Payments:</strong> Exact payable amounts and unique order references are locked server-side. Order confirmation follows Finance verification of bank credit (UTR).</li>
+      <li><strong>Cash on Delivery (COD):</strong> Subject to serviceability verification and statutory cash limits under Section 269ST of the Income Tax Act, 1961 (no cash receipt of ₹2,00,000 or more).</li>
+      <li><strong>Store Counter Pickup &amp; JE Cash:</strong> Settled transparently against GST invoices.</li>
+    </ul>
+    <h3>5. Delivery Conditions &amp; Open-Box Inspection</h3>
+    <p>Estimated delivery timelines depend on PIN code serviceability, inventory availability, and operational cutoffs. Where Open-Box Delivery applies, customers inspect physical condition and accessories before sharing the Delivery OTP; this never waives statutory consumer remedies for Dead-on-Arrival (DOA), latent manufacturing defects, or wrong/spurious items.</p>
+    <h3>6. Cancellation Conditions</h3>
+    <p>Pre-dispatch cancellation is free of charge. Post-dispatch cancellations and refusals at doorstep are governed by our Refund &amp; Cancellation Policy.</p>
+    <h3>7. Intellectual Property</h3>
+    <p>Platform software, layout, Javed Electronics branding, and original content are protected under the Copyright Act, 1957 and Trade Marks Act, 1999. Third-party brand names and trademarks belong to their respective owners.</p>
+    <h3>8. Account Suspension &amp; Limitation of Liability</h3>
+    <p>Accounts involved in verified fraud, policy abuse, or unlawful activity may be suspended with notice where lawful. To the maximum extent permitted by Indian law, Javed Electronics is not liable for indirect or consequential damages beyond the order value, without limiting mandatory statutory rights under the Consumer Protection Act, 2019.</p>
+    <h3>9. Dispute Resolution &amp; Governing Indian Law</h3>
+    <p>These Terms are governed by the laws of India. Unresolved complaints may be escalated to our Grievance Officer (48-hour acknowledgment, 30-day resolution), the National Consumer Helpline (1915), or competent courts/consumer commissions in Maharashtra, India.</p>
   `);
 
   const privacyHtml = sanitizeLegalHtml(`
-    <h2>Privacy Policy &amp; DPDP Act 2023 Notice</h2>
-    <p><strong>Javed Electronics</strong> acts as a Data Fiduciary under India's <strong>Digital Personal Data Protection (DPDP) Act, 2023</strong> and IT (SPDI) Rules, 2011.</p>
-    <h3>1. Personal Data Collected &amp; Lawful Purpose</h3>
+    <h2>Privacy Policy &amp; DPDP Act, 2023 Data Notice — Javed Electronics</h2>
+    <p><strong>Javed Electronics</strong> respects your privacy and operates as a Data Fiduciary aligned with India's <strong>Digital Personal Data Protection (DPDP) Act, 2023</strong>, the <strong>DPDP Rules, 2025</strong> (staggered commencement through May 13, 2027), and the currently applicable <strong>Information Technology Act, 2000 (Section 43A) &amp; IT (SPDI) Rules, 2011</strong>.</p>
+    <h3>1. Personal Data Collected &amp; Specific Purpose</h3>
     <table>
       <thead>
-        <tr><th>Category</th><th>Data Elements</th><th>Purpose</th></tr>
+        <tr><th>Data Category</th><th>Fields Collected</th><th>Specific Purpose</th></tr>
       </thead>
       <tbody>
-        <tr><td>Identity &amp; Contact</td><td>Full Name, Email, Mobile Number</td><td>Account login, GST invoices, order notifications</td></tr>
-        <tr><td>Delivery Details</td><td>Address, PIN Code, City/State</td><td>Hyperlocal &amp; courier dispatch, service visits</td></tr>
-        <tr><td>Consent &amp; Audit Proof</td><td>Accepted Legal Version, SHA-256 Hash, Server UTC Timestamp, IP/Browser</td><td>Statutory proof of consent under DPDP Act Section 6</td></tr>
-        <tr><td>Device &amp; Session Security</td><td>Random App/Browser Installation Device ID (UUID), Device Category (e.g., Android, iPhone, Windows), OS &amp; Browser Version, Timezone, Login/Logout Timestamps, Server IP Address</td><td>Account protection, multi-device session management, unauthorized access detection</td></tr>
+        <tr><td>Identity &amp; Contact</td><td>Full Name, Mobile Number, Email</td><td>Account authentication, GST invoicing, transactional order &amp; delivery updates</td></tr>
+        <tr><td>Delivery &amp; Location</td><td>Street Address, PIN Code, City/State, optional Map Pin</td><td>Hyperlocal &amp; courier dispatch, doorstep repair visits, delivery zone verification</td></tr>
+        <tr><td>Order &amp; Payment References</td><td>Order history, GSTIN (optional B2B), UPI UTR/reference IDs</td><td>Order fulfillment, refund reconciliation, statutory tax accounting (no card CVV/UPI PIN stored)</td></tr>
+        <tr><td>Consent &amp; Audit Proof</td><td>Policy Version, SHA-256 Hash, Server UTC Timestamp, IP Address</td><td>Verifiable legal consent evidence under DPDP Act Section 6</td></tr>
+        <tr><td>Device &amp; Session Security</td><td>Random App/Browser Installation UUID, OS/Browser Category, Login/Logout Timestamps</td><td>Account security, multi-device session revocation (no covert canvas/WebGL fingerprinting)</td></tr>
+        <tr><td>Partner / Rider / Staff KYC</td><td>Masked Aadhaar (last 4 digits), PAN, Bank IFSC/Account (onboarding only)</td><td>Statutory TDS/payout settlement and delivery partner verification</td></tr>
       </tbody>
     </table>
-    <h3>2. Transparent Device Detection &amp; No Covert Fingerprinting</h3>
-    <p>To keep your account secure across multiple phones and computers, Javed Electronics assigns a random installation Device ID (UUID) stored in your browser or app storage and records standard operating system, browser, and session timestamps. We <strong>never</strong> perform covert browser fingerprinting (such as canvas, WebGL, or audio fingerprinting) and never store passwords or tokens in device activity logs. You can review your active devices, remotely sign out other sessions, or remove device associations anytime under <strong>My Account &rarr; Security &rarr; My Devices</strong>.</p>
-    <h3>3. Data Sharing &amp; Storage</h3>
-    <p>We never sell your personal data. Operational details are shared strictly with the fulfilling branch, assigned delivery partner, and statutory tax authorities when required by law.</p>
-    <h3>4. Your Rights as a Data Principal</h3>
+    <h3>2. Data Processing, Storage &amp; Security Safeguards</h3>
+    <p>Personal data is stored in PostgreSQL with Row Level Security (RLS), role-based access controls, encrypted secrets at rest, and audit logging. We never sell your personal data.</p>
+    <h3>3. Payment-Related Data Handling</h3>
+    <p>For Direct UPI App payments, Javed Electronics generates only the server-locked payable amount and order reference. You authenticate directly inside your UPI app (GPay, PhonePe, Paytm, BHIM). We never collect or store UPI PINs, debit/credit card numbers, or CVV codes.</p>
+    <h3>4. Third-Party Data Sharing</h3>
+    <p>Data is shared strictly on a need-to-know basis with: (a) fulfilling store/hub branches and assigned riders, (b) Shiprocket for courier AWB/tracking, (c) Meta WhatsApp Business Cloud API for transactional alerts and opt-in campaigns, (d) Mappls/OpenStreetMap for map rendering (subject to cookie preferences), (e) Google Gemini AI server-side for support drafting (avoid entering sensitive KYC in chat), and (f) statutory GST/tax or law enforcement authorities when required by Indian law.</p>
+    <h3>5. Cookies &amp; Tracking Technologies</h3>
+    <p>Essential cookies maintain login sessions and cart state. Non-essential functional, analytics, and marketing technologies are controlled via our Cookie Consent Manager and remain disabled unless you opt in.</p>
+    <h3>6. Data Retention Policy</h3>
     <ul>
-      <li>Right to access, correction, erasure, and consent withdrawal for optional communications.</li>
-      <li>GST invoices and statutory financial records are retained for 72 months under Section 36 of the CGST Act, 2017.</li>
+      <li><strong>GST Invoices &amp; Financial Records:</strong> Retained for <strong>72 months (6 years)</strong> as mandated by Section 36 of the CGST Act, 2017.</li>
+      <li><strong>Security &amp; Audit Logs:</strong> Retained for at least <strong>180 days</strong> aligned with CERT-In directions.</li>
+      <li><strong>Account &amp; Marketing Data:</strong> Retained while your account is active or until you withdraw consent / request erasure.</li>
     </ul>
+    <h3>7. Your Rights as a Data Principal &amp; Data Deletion Procedure</h3>
+    <ul>
+      <li><strong>Access &amp; Export:</strong> Download your profile, orders, and consent history anytime under <em>My Account &rarr; Privacy &amp; Data</em>.</li>
+      <li><strong>Correction &amp; Consent Withdrawal:</strong> Update profile details or withdraw optional marketing/cookie consents anytime with equal ease.</li>
+      <li><strong>Erasure / Account Deletion:</strong> Submit a formal erasure request under <em>My Account &rarr; Privacy &amp; Data</em>. Non-statutory profile and marketing data is anonymized/deleted within 15 days while preserving legally mandated GST invoices.</li>
+    </ul>
+    <h3>8. Privacy Complaints &amp; Grievance Redressal</h3>
+    <p>For privacy inquiries or grievances, submit a formal ticket via our <strong>Grievance Officer &amp; Consumer Redressal</strong> portal or email the verified Privacy/Grievance contact displayed in the footer. All complaints are acknowledged within <strong>48 hours</strong> and resolved within <strong>30 days</strong>.</p>
   `);
 
   const refundHtml = sanitizeLegalHtml(`
-    <h2>Returns, Refunds &amp; Cancellation Policy</h2>
-    <p>Compliant with Rule 4(9) and Rule 6(3)(a) of the Consumer Protection (E-Commerce) Rules, 2020.</p>
+    <h2>Refund, Return &amp; Cancellation Policy — Javed Electronics</h2>
+    <p>Aligned with Rule 4(9) and Rule 6(3)(a) of the <strong>Consumer Protection (E-Commerce) Rules, 2020</strong> and our actual store, warehouse, and Finance verification workflows.</p>
+    <h3>1. Pre-Dispatch Cancellation (Free)</h3>
+    <p>Orders may be cancelled free of charge at any time before status changes to <em>Packed / Dispatched</em>. Prepaid amounts are refunded in full to the original payment source.</p>
+    <h3>2. Post-Dispatch Cancellation</h3>
+    <p>Once dispatched with a local rider or courier partner, cancellation requests are handled as doorstep return-to-origin (RTO). Verified delivery/shipping costs (if explicitly disclosed at checkout) may apply only for non-defective change-of-mind cancellations; no penalty applies if delivery is delayed beyond committed timelines or the package arrives damaged.</p>
+    <h3>3. Failed &amp; Duplicate Payments</h3>
     <ul>
-      <li><strong>7-Day Return / Replacement:</strong> Eligible electronics can be returned within 7 days of delivery with original packaging and GST invoice.</li>
-      <li><strong>Zero Refusal for Defective/DOA Items:</strong> Defective, damaged, or wrong products are always eligible for full refund or replacement.</li>
-      <li><strong>Refund Timeline:</strong> Credited to original payment source within 5–7 business days of QC approval.</li>
-      <li><strong>Free Pre-Dispatch Cancellation:</strong> Customers may cancel orders free of charge prior to dispatch.</li>
+      <li><strong>Failed UPI/Online Payments:</strong> If money is debited from your bank account without order confirmation, your bank/PSP typically auto-reverses it within 3–5 business days. Share your UTR with Support/Grievance Desk for immediate Finance reconciliation.</li>
+      <li><strong>Duplicate Payments:</strong> Verified duplicate UPI/online credits against the same order reference are refunded 100% to the originating bank/UPI source within 5–7 business days.</li>
     </ul>
+    <h3>4. Damaged, Defective, Wrong or Missing Products</h3>
+    <p>We <strong>never refuse</strong> returns or refunds for Dead-on-Arrival (DOA), manufacturing-defective, transit-damaged, wrong, spurious, or missing-item deliveries. Report issues within the 7-day return window (or immediately during Open-Box inspection) with invoice and photos/unboxing evidence.</p>
+    <h3>5. Return Pickup &amp; Quality Check Procedure</h3>
+    <p>Approved returns are picked up from your doorstep by our local rider or courier partner (or accepted at our store counter). Return items must include original box, accessories, manuals, and GST invoice. Upon warehouse/technician QC verification, replacement or refund is processed.</p>
+    <h3>6. Refund Processing Timelines</h3>
+    <ul>
+      <li><strong>Prepaid UPI / Bank Transfer:</strong> 5–7 business days to original source / verified customer bank account after QC approval.</li>
+      <li><strong>Cash on Delivery (COD):</strong> 5–7 business days via bank transfer/UPI (or optional instant JE Cash store credit only if explicitly chosen by customer).</li>
+      <li>A statutory GST Credit Note (CGST Sec. 34) is generated for every refunded invoice.</li>
+    </ul>
+    <h3>7. Non-Returnable Categories (Change-of-Mind Only)</h3>
+    <p>Where legally permissible, change-of-mind returns do not apply to opened hygiene/personal-care audio consumables (e.g., opened in-ear tips), digital software/recharge codes, physical-damage/liquid-damage items caused post-delivery, or customized orders—<strong>except</strong> when delivered defective, damaged, wrong, or missing parts.</p>
   `);
 
   const shippingHtml = sanitizeLegalHtml(`
-    <h2>Shipping &amp; Delivery Policy</h2>
-    <p>Javed Electronics provides hyperlocal express delivery across Nalasopara, Vasai, Virar &amp; Palghar (Mumbai MMR) and courier shipping across serviceable PIN codes.</p>
+    <h2>Shipping &amp; Delivery Policy — Javed Electronics</h2>
+    <h3>1. Delivery Coverage</h3>
+    <p>We provide local hyperlocal delivery across serviceable PIN codes in Nalasopara, Vasai, Virar &amp; Palghar (Mumbai MMR) from our nearest active branch, plus Shiprocket courier delivery to additional serviceable Indian PIN codes. Customers may also choose free Store Counter Pickup.</p>
+    <h3>2. Estimated Delivery Times</h3>
     <ul>
-      <li><strong>Same-Day Cutoff:</strong> Confirmed orders placed before 5:00 PM qualify for same-day local dispatch.</li>
-      <li><strong>Store Counter Pickup:</strong> Free pickup at Nalasopara HQ, Vasai West, or Virar Hub once packed.</li>
+      <li><strong>Hyperlocal Delivery:</strong> Confirmed orders placed before the daily cutoff (5:00 PM) are typically dispatched same-day; estimated delivery window is shown transparently at checkout based on branch inventory and distance.</li>
+      <li><strong>Courier Delivery:</strong> Estimated 2–6 business days depending on destination PIN code and courier transit schedules.</li>
     </ul>
+    <h3>3. Delivery Charges</h3>
+    <p>All applicable delivery, handling, or COD fees—as well as free-delivery order thresholds—are itemized clearly in the cart and checkout summary prior to order confirmation.</p>
+    <h3>4. Order Tracking</h3>
+    <p>Track real-time status (Confirmed, Packed, Out for Delivery with OTP/Rider details, or Shiprocket AWB tracking) anytime in <em>My Orders</em> or via the Order Tracking modal.</p>
+    <h3>5. Failed Delivery Attempts &amp; Customer Unavailability</h3>
+    <p>If you are unavailable at the delivery address, our rider/courier will attempt contact via phone and schedule up to <strong>2 re-attempts</strong>. After repeated failed attempts due to customer unavailability or unreachable phone, the order returns to the fulfilling branch; prepaid orders are refunded after return receipt.</p>
+    <h3>6. Damaged Packages &amp; Undelivered Orders</h3>
+    <p>Do not accept tampered or visibly crushed outer packages—record a photo/note at doorstep and reject delivery or flag during Open-Box inspection. For undelivered orders marked delivered in error or stuck in transit, raise a ticket immediately via Support or the Grievance Portal for priority investigation and replacement/full refund.</p>
+  `);
+
+  const cookieHtml = sanitizeLegalHtml(`
+    <h2>Cookie &amp; Local Storage Policy — Javed Electronics</h2>
+    <p>This Cookie Policy explains how <strong>Javed Electronics</strong> uses cookies, browser local storage, and similar technologies, and how you can manage or withdraw your consent at any time.</p>
+    <h3>1. Cookie &amp; Storage Categories</h3>
+    <table>
+      <thead>
+        <tr><th>Category</th><th>Required?</th><th>Purpose &amp; Examples</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Essential</strong></td><td>Always Active</td><td>Authentication sessions, shopping cart items, checkout security, CSRF/session integrity, and saving your cookie consent choice.</td></tr>
+        <tr><td><strong>Functional</strong></td><td>Optional (Opt-in)</td><td>Interactive map tiles (Mappls / OpenStreetMap / CartoDB), AI support assistant context, and saved UI preferences.</td></tr>
+        <tr><td><strong>Analytics</strong></td><td>Optional (Opt-in)</td><td>Aggregated storefront performance and navigation diagnostics (disabled by default until you consent).</td></tr>
+        <tr><td><strong>Marketing</strong></td><td>Optional (Opt-in)</td><td>Promotional campaign personalization and opt-in WhatsApp/offer notifications (disabled by default until you consent).</td></tr>
+      </tbody>
+    </table>
+    <h3>2. Managing &amp; Withdrawing Consent</h3>
+    <p>You can choose <strong>Accept All</strong>, <strong>Reject Non-Essential</strong>, or <strong>Customize</strong> via our Cookie Consent Banner, and modify or withdraw your non-essential preferences at any time by clicking <strong>Cookie Preferences</strong> in the website footer. Your choice, timestamp, and policy version are recorded for audit transparency.</p>
+    <h3>3. Notice Regarding Legal Consents</h3>
+    <p>Cookie preferences govern browser storage and optional third-party scripts only and do not substitute for mandatory contractual acknowledgments or separate DPDP data-processing consents.</p>
   `);
 
   const docs: LegalDocument[] = [];
@@ -216,6 +292,14 @@ function buildSeedState(): PersistedLegalState {
       title: 'Shipping & Delivery Policy',
       isMandatory: false,
       html: shippingHtml,
+    },
+    {
+      id: 'legdoc-cookie',
+      slug: 'cookie-policy',
+      documentType: 'cookie',
+      title: 'Cookie Policy',
+      isMandatory: false,
+      html: cookieHtml,
     },
   ];
 
@@ -301,9 +385,20 @@ class LegalComplianceEngine {
           const parsed = JSON.parse(raw) as Partial<PersistedLegalState>;
           if (Array.isArray(parsed.documents) && parsed.documents.length > 0 && Array.isArray(parsed.versions)) {
             const seed = buildSeedState();
+            const docs = [...parsed.documents];
+            const vers = [...parsed.versions];
+            // Non-destructively add Cookie Policy if missing from pre-existing state
+            if (!docs.some((d) => d.documentType === 'cookie')) {
+              const cookieDoc = seed.documents.find((d) => d.documentType === 'cookie');
+              const cookieVer = seed.versions.find((v) => v.documentType === 'cookie');
+              if (cookieDoc && cookieVer) {
+                docs.push(cookieDoc);
+                vers.push(cookieVer);
+              }
+            }
             return {
-              documents: parsed.documents,
-              versions: parsed.versions,
+              documents: docs,
+              versions: vers,
               acceptances: Array.isArray(parsed.acceptances) ? parsed.acceptances : [],
               auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
               exportLogs: Array.isArray(parsed.exportLogs) ? parsed.exportLogs : [],

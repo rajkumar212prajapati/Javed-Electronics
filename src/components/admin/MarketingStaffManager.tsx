@@ -298,24 +298,19 @@ URL: ${window.location.origin}`;
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-linear-to-r from-indigo-950 via-purple-900 to-rose-900 text-white rounded-3xl p-5 sm:p-7 shadow-xl relative overflow-hidden">
-        <div className="absolute -top-12 -right-12 w-60 h-60 bg-rose-500/20 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-amber-950 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
-                <Users className="w-3.5 h-3.5" />
-                <span>StudioOS Staff &amp; Executive Governance</span>
-              </span>
-              <span className="text-xs text-purple-200">
-                Enable / Disable Login &amp; Per-Module Operational Access
-              </span>
+      {/* Header */}
+      <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
+              <span>StudioOS Staff &amp; Executive Governance</span>
+              <span aria-hidden="true">·</span>
+              <span>Enable / Disable Login &amp; Per-Module Operational Access</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight mt-1.5">
+            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
               StudioOS Staff &amp; Customer Executives
             </h2>
-            <p className="text-xs text-purple-100 mt-1 max-w-2xl">
+            <p className="text-xs text-slate-500 mt-1 max-w-2xl">
               Create Customer Executives for live AI Chatbot handoffs, plus operators for MahaSale slots, Festive Campaigns, Homepage Builder, SEO, Branding, Bulk Discounts, Coupons &amp; Referrals.
             </p>
           </div>
@@ -327,46 +322,38 @@ URL: ${window.location.origin}`;
                 setCreateError(null);
                 setShowCreateModal(true);
               }}
-              className="px-4 py-2.5 bg-white text-indigo-950 hover:bg-indigo-50 rounded-xl text-xs font-black shadow-md transition flex items-center gap-2 cursor-pointer shrink-0 self-start md:self-center"
+              className="px-3.5 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 self-start md:self-center"
             >
-              <UserPlus className="w-4 h-4 text-rose-600" />
+              <UserPlus className="w-4 h-4" />
               <span>Create StudioOS Staff / Executive</span>
             </button>
           )}
         </div>
 
         {/* KPI Cards */}
-        <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-3 mt-6 pt-5 border-t border-white/15 text-xs">
-          <div className="bg-white/10 backdrop-blur-xs p-3 rounded-xl border border-white/10">
-            <span className="text-[10px] text-purple-200 font-bold uppercase tracking-wider block">
-              Portal Head(s)
-            </span>
-            <div className="text-xl font-black text-white font-mono mt-0.5">{portalManagers.length}</div>
-            <span className="text-[10px] text-amber-300 font-semibold">Created by Admin</span>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mt-4 pt-4 border-t border-slate-100 text-xs">
+          <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-[11px] text-slate-500 font-medium block">Portal Head(s)</span>
+            <div className="text-lg font-semibold text-slate-900 tabular-nums mt-0.5">{portalManagers.length}</div>
+            <span className="text-[11px] text-slate-500">Created by Admin</span>
           </div>
 
-          <div className="bg-white/10 backdrop-blur-xs p-3 rounded-xl border border-white/10">
-            <span className="text-[10px] text-purple-200 font-bold uppercase tracking-wider block">
-              Total Staff Accounts
-            </span>
-            <div className="text-xl font-black text-white font-mono mt-0.5">{marketingStaffList.length}</div>
-            <span className="text-[10px] text-purple-200">Assigned operators</span>
+          <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-[11px] text-slate-500 font-medium block">Total Staff Accounts</span>
+            <div className="text-lg font-semibold text-slate-900 tabular-nums mt-0.5">{marketingStaffList.length}</div>
+            <span className="text-[11px] text-slate-500">Assigned operators</span>
           </div>
 
-          <div className="bg-white/10 backdrop-blur-xs p-3 rounded-xl border border-white/10">
-            <span className="text-[10px] text-purple-200 font-bold uppercase tracking-wider block">
-              Access Enabled
-            </span>
-            <div className="text-xl font-black text-emerald-300 font-mono mt-0.5">{enabledCount}</div>
-            <span className="text-[10px] text-emerald-200">Active portal logins</span>
+          <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-[11px] text-slate-500 font-medium block">Access Enabled</span>
+            <div className="text-lg font-semibold text-[#0F7652] tabular-nums mt-0.5">{enabledCount}</div>
+            <span className="text-[11px] text-slate-500">Active portal logins</span>
           </div>
 
-          <div className="bg-white/10 backdrop-blur-xs p-3 rounded-xl border border-white/10">
-            <span className="text-[10px] text-purple-200 font-bold uppercase tracking-wider block">
-              Access Disabled
-            </span>
-            <div className="text-xl font-black text-rose-300 font-mono mt-0.5">{disabledCount}</div>
-            <span className="text-[10px] text-rose-200">Login blocked immediately</span>
+          <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200/80">
+            <span className="text-[11px] text-slate-500 font-medium block">Access Disabled</span>
+            <div className="text-lg font-semibold text-rose-700 tabular-nums mt-0.5">{disabledCount}</div>
+            <span className="text-[11px] text-slate-500">Login blocked immediately</span>
           </div>
         </div>
       </div>

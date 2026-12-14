@@ -27,6 +27,24 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error(`[ErrorBoundary:${this.props.sectionName || 'App'}]`, error, info.componentStack);
+    if (typeof window !== 'undefined') {
+      const msg = error?.message || '';
+      const isStaleChunkOrReactMismatch =
+        /reading '(useState|useEffect|useContext|useRef|useMemo|useCallback)'|Invalid hook call|Failed to fetch dynamically imported module|Importing a module script failed/i.test(
+          msg
+        );
+      if (isStaleChunkOrReactMismatch) {
+        try {
+          const lastReload = Number(window.sessionStorage.getItem('je_chunk_reload_ts') || '0');
+          if (Date.now() - lastReload > 15000) {
+            window.sessionStorage.setItem('je_chunk_reload_ts', String(Date.now()));
+            window.location.reload();
+          }
+        } catch {
+          // Ignore storage restrictions and keep fallback UI visible
+        }
+      }
+    }
   }
 
   handleRetry = (): void => {

@@ -419,17 +419,14 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
     <div className="fixed inset-0 z-50 bg-white w-screen h-screen flex flex-col overflow-hidden">
       <div className="bg-white w-full h-full overflow-hidden flex flex-col">
         {/* Modal Top Header */}
-        <div className="p-4 bg-linear-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shrink-0 flex items-center justify-between border-b border-indigo-900/50">
+        <div className="p-4 bg-white text-slate-900 shrink-0 flex items-center justify-between border-b border-slate-200">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-wider bg-indigo-500/30 text-indigo-200 px-2 py-0.5 rounded border border-indigo-400/30">
-                Doorstep Delivery Handover
-              </span>
-              <span className="font-mono text-xs font-bold text-slate-300">
-                {order.id}
-              </span>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <span className="text-[#0F7652] font-medium">Doorstep Delivery Handover</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono font-semibold text-slate-700">{order.id}</span>
             </div>
-            <h3 className="text-sm font-bold text-white mt-1">
+            <h3 className="text-sm font-semibold text-slate-900 mt-0.5">
               Delivering to {cleanCustomerName(order.customer.name)}
             </h3>
           </div>
@@ -437,7 +434,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
             title="Close"
           >
             <X className="w-4 h-4" />
@@ -746,38 +743,33 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
             <div className="space-y-4">
               {/* OPEN BOX VERIFICATION BANNER FOR RIDER */}
               {isOrderEligibleForOpenBox(order) && (
-                <div className="p-3.5 bg-linear-to-r from-fuchsia-50 via-pink-50 to-amber-50 border border-fuchsia-200 rounded-2xl text-slate-900 space-y-2.5 shadow-2xs">
+                <div className="p-3.5 bg-white border border-slate-200/90 rounded-xl text-slate-900 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-lg bg-fuchsia-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                        📦
+                    <div>
+                      <span className="text-[11px] font-medium text-[#0F7652] block">
+                        Mandatory Protocol
                       </span>
-                      <div>
-                        <span className="text-[10px] font-extrabold text-fuchsia-800 uppercase tracking-wider block">
-                          Mandatory Protocol
-                        </span>
-                        <h4 className="font-extrabold text-xs text-slate-900">
-                          Open Box Delivery Applicable
-                        </h4>
-                      </div>
+                      <h4 className="font-semibold text-xs text-slate-900">
+                        Open Box Delivery Applicable
+                      </h4>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => setShowOpenBoxInfoModal(true)}
-                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-fuchsia-100 text-fuchsia-700 border border-fuchsia-300 text-[11px] font-extrabold cursor-pointer transition shadow-2xs shrink-0"
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-[11px] font-medium cursor-pointer transition-colors shrink-0"
                     >
                       View Terms &amp; Rules
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] bg-white/80 p-2.5 rounded-xl border border-fuchsia-100">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] bg-slate-50/80 p-2.5 rounded-lg border border-slate-200/80">
                     <div className="flex items-start gap-1.5">
-                      <span className="text-emerald-600 font-bold">1.</span>
+                      <span className="text-[#0F7652] font-semibold">1.</span>
                       <span className="text-slate-700">Open &amp; let customer inspect product, seal &amp; accessories in front of you.</span>
                     </div>
                     <div className="flex items-start gap-1.5">
-                      <span className="text-emerald-600 font-bold">2.</span>
+                      <span className="text-[#0F7652] font-semibold">2.</span>
                       <span className="text-slate-700">Take OTP <strong>ONLY AFTER</strong> customer accepts the physical item.</span>
                     </div>
                   </div>

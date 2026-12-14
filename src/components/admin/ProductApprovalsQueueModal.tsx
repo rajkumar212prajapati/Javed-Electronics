@@ -77,28 +77,26 @@ export const ProductApprovalsQueueModal: React.FC<ProductApprovalsQueueModalProp
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl my-auto overflow-hidden">
         {/* Header */}
-        <div className="bg-slate-900 text-white p-4 sm:p-5 flex items-start justify-between gap-3">
+        <div className="bg-white text-slate-900 p-4 sm:p-5 flex items-start justify-between gap-3 border-b border-slate-200">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center text-amber-400 shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center text-[#0F7652] shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base sm:text-lg font-bold text-white">Catalogue Manager — Store Product Approvals</h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base font-semibold text-slate-900">Catalogue Manager — Store Product Approvals</h3>
                 {pendingCount > 0 && (
-                  <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-slate-950 px-2 py-0.5 rounded-full">
-                    {pendingCount} Pending Review
-                  </span>
+                  <span className="text-xs font-medium text-amber-700">· {pendingCount} Pending Review</span>
                 )}
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Catalogue Manager reviews, approves, or rejects new products and product edits submitted by stores.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

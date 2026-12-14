@@ -41,6 +41,15 @@ import { deviceService } from './src/server/deviceService.ts';
 import type { DeviceActor } from './src/server/deviceService.ts';
 import { whatsappCrmService } from './src/server/whatsappCrmService.ts';
 import type { WhatsAppActor } from './src/server/whatsappCrmService.ts';
+import * as complianceService from './src/server/complianceService.ts';
+import { darkStoreService } from './src/server/darkStoreService.ts';
+import type { ExpansionActor } from './src/server/darkStoreService.ts';
+import { generateExpansionReport } from './src/server/darkStoreExports.ts';
+import type { ExpansionReportType } from './src/types/darkStoreExpansion.ts';
+import { affiliateService } from './src/server/affiliateService.ts';
+import type { AffiliateActor } from './src/server/affiliateService.ts';
+import { generateAffiliateReport } from './src/server/affiliateExports.ts';
+import type { AffiliateReportType } from './src/types/influencerAffiliate.ts';
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -5486,6 +5495,1100 @@ if (process.env.WHATSAPP_TEST_ISOLATED === '1' || process.env.RBAC_TEST_MODE ===
   );
 }
 
+// ============================================================================
+// INDIAN LEGAL, DPDP PRIVACY, COOKIE CONSENT, GRIEVANCE REDRESSAL &
+// AUTOMATED COMPLIANCE MONITORING APIs
+// ============================================================================
+const complianceWriteLimiter = createRateLimiter(60, 15 * 60 * 1000);
+
+app.get('/api/compliance/public-profile', (_req, res) => {
+  return res.json({ ok: true, profile: complianceService.getPublicComplianceProfile() });
+});
+
+app.get('/api/compliance/integrations', (_req, res) => {
+  const active = complianceService.listThirdPartyIntegrations().filter((i) => i.isActive);
+  return res.json({ ok: true, integrations: active });
+});
+
+app.get('/api/compliance/cookies', (req, res) => {
+  const visitorId = req.query.visitorId ? String(req.query.visitorId) : undefined;
+  const userId = req.query.userId ? String(req.query.userId) : undefined;
+  const preference = complianceService.getLatestCookiePreference(visitorId, userId);
+  return res.json({ ok: true, preference });
+});
+
+app.post('/api/compliance/cookies', complianceWriteLimiter, (req, res) => {
+  try {
+    const preference = complianceService.saveCookiePreferences({
+      visitorId: String(req.body?.visitorId || ''),
+      userId: req.body?.userId ? String(req.body.userId) : null,
+      analytics: Boolean(req.body?.analytics),
+      functional: Boolean(req.body?.functional),
+      marketing: Boolean(req.body?.marketing),
+      consentAction: req.body?.consentAction || 'customize',
+      policyVersion: req.body?.policyVersion ? String(req.body.policyVersion) : 'v1',
+      ipAddress: getClientIp(req),
+    });
+    return res.status(201).json({ ok: true, preference });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to save cookie preferences.' });
+  }
+});
+
+app.post('/api/compliance/consents', complianceWriteLimiter, (req, res) => {
+  try {
+    const record = complianceService.recordGranularConsent({
+      userId: String(req.body?.userId || ''),
+      userRole: req.body?.userRole ? String(req.body.userRole) : 'customer',
+      purpose: req.body?.purpose,
+      isMandatory: Boolean(req.body?.isMandatory),
+      sourceForm: String(req.body?.sourceForm || ''),
+      policyType: req.body?.policyType ? String(req.body.policyType) : 'privacy',
+      policyVersionId: req.body?.policyVersionId ? String(req.body.policyVersionId) : null,
+      policyVersionLabel: req.body?.policyVersionLabel ? String(req.body.policyVersionLabel) : 'v1',
+      explicitlyChecked: Boolean(req.body?.explicitlyChecked),
+      ipAddress: getClientIp(req),
+    });
+    return res.status(201).json({ ok: true, consent: record });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to record consent.' });
+  }
+});
+
+app.get('/api/compliance/consents/me', (req, res) => {
+  const userId = String(req.query.userId || '').trim();
+  if (!userId) return res.status(400).json({ ok: false, error: 'userId query parameter is required.' });
+  const consents = complianceService.listUserGranularConsents({ userId, limit: 100 });
+  return res.json({ ok: true, consents });
+});
+
+app.post('/api/compliance/consents/withdraw', complianceWriteLimiter, (req, res) => {
+  try {
+    const record = complianceService.withdrawGranularConsent({
+      consentId: req.body?.consentId ? String(req.body.consentId) : undefined,
+      userId: String(req.body?.userId || ''),
+      purpose: req.body?.purpose,
+      reason: req.body?.reason ? String(req.body.reason) : undefined,
+      ipAddress: getClientIp(req),
+    });
+    return res.json({ ok: true, consent: record });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to withdraw consent.' });
+  }
+});
+
+app.post('/api/compliance/grievances', complianceWriteLimiter, (req, res) => {
+  try {
+    const complaint = complianceService.createGrievanceComplaint({
+      userId: req.body?.userId ? String(req.body.userId) : null,
+      complainantName: String(req.body?.complainantName || ''),
+      complainantPhone: String(req.body?.complainantPhone || ''),
+      complainantEmail: req.body?.complainantEmail ? String(req.body.complainantEmail) : undefined,
+      orderOrServiceRef: req.body?.orderOrServiceRef ? String(req.body.orderOrServiceRef) : undefined,
+      category: req.body?.category || 'other',
+      description: String(req.body?.description || ''),
+      consentAccepted: Boolean(req.body?.consentAccepted),
+      ipAddress: getClientIp(req),
+    });
+    return res.status(201).json({ ok: true, complaint });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to submit grievance complaint.' });
+  }
+});
+
+app.get('/api/compliance/grievances/track/:ticketNumber', (req, res) => {
+  const ticket = complianceService.trackGrievanceByTicket(String(req.params.ticketNumber || ''));
+  if (!ticket) {
+    return res.status(404).json({ ok: false, error: 'Grievance ticket not found.' });
+  }
+  return res.json({ ok: true, complaint: ticket });
+});
+
+app.get('/api/compliance/grievances/me', (req, res) => {
+  const userId = String(req.query.userId || '').trim();
+  if (!userId) return res.status(400).json({ ok: false, error: 'userId query parameter is required.' });
+  return res.json({ ok: true, complaints: complianceService.listGrievancesForUser(userId) });
+});
+
+app.post('/api/compliance/data-deletion', complianceWriteLimiter, (req, res) => {
+  try {
+    const requestRecord = complianceService.createDataDeletionRequest({
+      userId: String(req.body?.userId || ''),
+      userName: String(req.body?.userName || 'Customer'),
+      userPhone: req.body?.userPhone ? String(req.body.userPhone) : undefined,
+      userEmail: req.body?.userEmail ? String(req.body.userEmail) : undefined,
+      reason: req.body?.reason ? String(req.body.reason) : undefined,
+      ipAddress: getClientIp(req),
+    });
+    return res.status(201).json({ ok: true, request: requestRecord });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to submit data deletion request.' });
+  }
+});
+
+app.get('/api/compliance/data-deletion/me', (req, res) => {
+  const userId = String(req.query.userId || '').trim();
+  if (!userId) return res.status(400).json({ ok: false, error: 'userId query parameter is required.' });
+  return res.json({ ok: true, requests: complianceService.listDataDeletionRequests(userId) });
+});
+
+app.post('/api/compliance/reviews/report', complianceWriteLimiter, (req, res) => {
+  try {
+    const report = complianceService.reportReviewCompliance({
+      reviewId: String(req.body?.reviewId || ''),
+      productId: String(req.body?.productId || ''),
+      reportedByUserId: req.body?.reportedByUserId ? String(req.body.reportedByUserId) : null,
+      reason: req.body?.reason || 'spam',
+      details: req.body?.details ? String(req.body.details) : undefined,
+    });
+    return res.status(201).json({ ok: true, report });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to report review.' });
+  }
+});
+
+// ADMIN RBAC-PROTECTED COMPLIANCE GOVERNANCE ROUTES
+app.get('/api/admin/compliance/profile', requireRbacPermission('legal_compliance', 'view'), (_req, res) => {
+  return res.json({ ok: true, profile: complianceService.getPublicComplianceProfile() });
+});
+
+app.put('/api/admin/compliance/profile', requireRbacPermission('legal_compliance', 'configure'), (req, res) => {
+  try {
+    const actor = getLegalActorFromRequest(req);
+    const profile = complianceService.updateBusinessComplianceProfile(req.body || {}, actor);
+    appendServerAuditLog({
+      userId: actor.id,
+      userName: actor.name,
+      role: actor.role,
+      eventType: 'config_change',
+      action: 'compliance.profile_updated',
+      module: 'legal_compliance',
+      ipAddress: getClientIp(req),
+      status: 'success',
+      detail: `Updated verified Business Identity & Grievance Officer profile (BusinessVerified=${profile.isBusinessIdentityVerified}, OfficerVerified=${profile.isGrievanceOfficerVerified})`,
+    });
+    return res.json({ ok: true, profile });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to update compliance profile.' });
+  }
+});
+
+app.get('/api/admin/compliance/grievances', requireRbacPermission('legal_compliance', 'view'), (req, res) => {
+  const complaints = complianceService.listAllGrievancesAdmin({
+    status: req.query.status ? String(req.query.status) : undefined,
+    category: req.query.category ? String(req.query.category) : undefined,
+    search: req.query.search ? String(req.query.search) : undefined,
+  });
+  return res.json({ ok: true, complaints });
+});
+
+app.patch('/api/admin/compliance/grievances/:id', requireRbacPermission('legal_compliance', 'edit'), (req, res) => {
+  try {
+    const actor = getLegalActorFromRequest(req);
+    const complaint = complianceService.updateGrievanceAdmin(
+      String(req.params.id),
+      {
+        status: req.body?.status,
+        assignedToId: req.body?.assignedToId,
+        assignedToName: req.body?.assignedToName,
+        resolutionNotes: req.body?.resolutionNotes,
+        note: req.body?.note,
+      },
+      actor
+    );
+    appendServerAuditLog({
+      userId: actor.id,
+      userName: actor.name,
+      role: actor.role,
+      eventType: 'data_edit',
+      action: 'compliance.grievance_updated',
+      module: 'legal_compliance',
+      recordRef: complaint.ticketNumber,
+      ipAddress: getClientIp(req),
+      status: 'success',
+      detail: `Updated grievance ${complaint.ticketNumber} to ${complaint.status}`,
+    });
+    return res.json({ ok: true, complaint });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to update grievance.' });
+  }
+});
+
+app.get('/api/admin/compliance/data-deletions', requireRbacPermission('legal_compliance', 'view'), (_req, res) => {
+  return res.json({ ok: true, requests: complianceService.listDataDeletionRequests() });
+});
+
+app.patch('/api/admin/compliance/data-deletions/:id', requireRbacPermission('legal_compliance', 'manage'), (req, res) => {
+  try {
+    const actor = getLegalActorFromRequest(req);
+    const requestRecord = complianceService.processDataDeletionRequestAdmin(
+      String(req.params.id),
+      {
+        status: req.body?.status,
+        adminNotes: req.body?.adminNotes,
+      },
+      actor
+    );
+    appendServerAuditLog({
+      userId: actor.id,
+      userName: actor.name,
+      role: actor.role,
+      eventType: 'data_edit',
+      action: 'compliance.dpdp_erasure_processed',
+      module: 'legal_compliance',
+      recordRef: requestRecord.requestNumber,
+      ipAddress: getClientIp(req),
+      status: 'success',
+      detail: `Processed DPDP erasure request ${requestRecord.requestNumber} -> ${requestRecord.status}`,
+    });
+    return res.json({ ok: true, request: requestRecord });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to process data deletion request.' });
+  }
+});
+
+app.get('/api/admin/compliance/consents', requireRbacPermission('legal_compliance', 'view'), (req, res) => {
+  const consents = complianceService.listUserGranularConsents({
+    purpose: req.query.purpose ? String(req.query.purpose) : undefined,
+    status: req.query.status ? String(req.query.status) : undefined,
+    limit: req.query.limit ? Number(req.query.limit) : 200,
+  });
+  return res.json({ ok: true, consents });
+});
+
+app.get('/api/admin/compliance/cookies', requireRbacPermission('legal_compliance', 'view'), (req, res) => {
+  const preferences = complianceService.listCookiePreferences(req.query.limit ? Number(req.query.limit) : 200);
+  return res.json({ ok: true, preferences });
+});
+
+app.get('/api/admin/compliance/integrations', requireRbacPermission('legal_compliance', 'view'), (_req, res) => {
+  return res.json({ ok: true, integrations: complianceService.listThirdPartyIntegrations() });
+});
+
+app.patch('/api/admin/compliance/integrations/:id', requireRbacPermission('legal_compliance', 'configure'), (req, res) => {
+  try {
+    const actor = getLegalActorFromRequest(req);
+    const integration = complianceService.updateThirdPartyIntegrationAdmin(String(req.params.id), req.body || {}, actor);
+    return res.json({ ok: true, integration });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to update integration.' });
+  }
+});
+
+app.post('/api/admin/compliance/monitor/scan', requireRbacPermission('legal_compliance', 'view'), async (req, res) => {
+  try {
+    const actor = getLegalActorFromRequest(req);
+    const summary = await complianceService.runAutomatedComplianceMonitor(actor, req.body?.catalogMetrics);
+    return res.json({ ok: true, summary });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Compliance monitor scan failed.' });
+  }
+});
+
+app.patch('/api/admin/compliance/issues/:id', requireRbacPermission('legal_compliance', 'edit'), (req, res) => {
+  try {
+    const actor = getLegalActorFromRequest(req);
+    const issue = complianceService.updateComplianceIssueAdmin(String(req.params.id), req.body || {}, actor);
+    return res.json({ ok: true, issue });
+  } catch (err: any) {
+    return res.status(400).json({ ok: false, error: err?.message || 'Unable to update compliance issue.' });
+  }
+});
+
+app.post('/api/admin/compliance/scan-claims', requireRbacPermission('legal_compliance', 'view'), (req, res) => {
+  const result = complianceService.scanCatalogAndContentClaims({
+    texts: Array.isArray(req.body?.texts) ? req.body.texts : [],
+    imageUrls: Array.isArray(req.body?.imageUrls) ? req.body.imageUrls : [],
+  });
+  return res.json({ ok: true, ...result });
+});
+
+app.get('/api/admin/compliance/audit-logs', requireRbacPermission('legal_compliance', 'view'), (req, res) => {
+  const logs = complianceService.listComplianceAuditLogs(req.query.limit ? Number(req.query.limit) : 150);
+  return res.json({ ok: true, logs });
+});
+
+app.get('/api/admin/compliance/review-reports', requireRbacPermission('legal_compliance', 'view'), (_req, res) => {
+  return res.json({ ok: true, reports: complianceService.listReviewReportsAdmin() });
+});
+
+app.post('/api/admin/compliance/alt-text-suggest', requireRbacPermission('legal_compliance', 'edit'), async (req, res) => {
+  const productName = String(req.body?.productName || '').trim();
+  const brand = String(req.body?.brand || '').trim();
+  const category = String(req.body?.category || '').trim();
+  const keySpec = String(req.body?.keySpec || '').trim();
+  if (!productName) {
+    return res.status(400).json({ ok: false, error: 'productName is required.' });
+  }
+  const fallbackAlt = `${brand ? `${brand} ` : ''}${productName}${keySpec ? ` (${keySpec})` : ''} product view`.slice(0, 125);
+  try {
+    const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
+    if (!apiKey) {
+      return res.json({ ok: true, altText: fallbackAlt, source: 'structured_fallback' });
+    }
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: `Write ONE concise, accessibility-friendly image alt text (max 115 characters, no keyword stuffing, no promotional superlatives, plain English) for this electronics product photo:\nBrand: ${brand}\nProduct: ${productName}\nCategory: ${category}\nKey Specs: ${keySpec}`,
+    });
+    const text = (response.text || '').replace(/^["']|["']$/g, '').trim().slice(0, 125);
+    return res.json({ ok: true, altText: text || fallbackAlt, source: text ? 'gemini' : 'structured_fallback' });
+  } catch {
+    return res.json({ ok: true, altText: fallbackAlt, source: 'structured_fallback' });
+  }
+});
+
+// ============================================================================
+// DARK STORE EXPANSION, INVESTMENT & FRANCHISE PLANNING APIs (MODULES 1–12)
+// Protected by server-side Bearer auth + RBAC 'business_expansion' module
+// ============================================================================
+
+const VALID_EXPANSION_REPORT_TYPES = new Set<ExpansionReportType>([
+  'complete_investment_pdf',
+  'franchise_proposal_pdf',
+  'area_space_pdf',
+  'fixed_asset_pdf',
+  'manpower_plan_pdf',
+  'financial_projection_pdf',
+  'fixed_assets_xlsx',
+  'opening_inventory_xlsx',
+  'manpower_sheet_xlsx',
+  'complete_financial_model_xlsx',
+]);
+
+function getExpansionActorFromRequest(req: express.Request): ExpansionActor {
+  const subject = (req as express.Request & { rbacSubject?: RbacSubject }).rbacSubject;
+  return {
+    id: subject?.id || 'unknown',
+    name: subject?.name || 'Admin',
+    role: subject?.role || 'expansion_viewer',
+  };
+}
+
+function redactInternalFinancialsIfNeeded<T extends { calculation: any; modelComparison: any[] }>(
+  detail: T,
+  canViewInternal: boolean
+): T & { internalFinancialsRedacted: boolean } {
+  if (canViewInternal) {
+    return { ...detail, internalFinancialsRedacted: false };
+  }
+  return {
+    ...detail,
+    internalFinancialsRedacted: true,
+    calculation: {
+      ...detail.calculation,
+      financials: {
+        ...detail.calculation.financials,
+        companyMonthlyProfitShare: 0,
+      },
+    },
+    modelComparison: (detail.modelComparison || []).map((row) => ({
+      ...row,
+      companyMonthlyProfit: 0,
+    })),
+  };
+}
+
+app.get('/api/admin/expansion/plans', requireRbacPermission('business_expansion', 'view'), (req, res) => {
+  const q = req.query;
+  const result = darkStoreService.listPlans({
+    city: q.city ? String(q.city) : undefined,
+    state: q.state ? String(q.state) : undefined,
+    model: q.model ? String(q.model) : undefined,
+    status: q.status ? String(q.status) : undefined,
+    minArea: q.minArea ? Number(q.minArea) : undefined,
+    maxArea: q.maxArea ? Number(q.maxArea) : undefined,
+    minInvestment: q.minInvestment ? Number(q.minInvestment) : undefined,
+    maxInvestment: q.maxInvestment ? Number(q.maxInvestment) : undefined,
+    openingFrom: q.openingFrom ? String(q.openingFrom) : undefined,
+    openingTo: q.openingTo ? String(q.openingTo) : undefined,
+    search: q.search ? String(q.search) : undefined,
+  });
+  return res.json({ ok: true, ...result });
+});
+
+app.post('/api/admin/expansion/plans', requireRbacPermission('business_expansion', 'create'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const result = darkStoreService.createPlan(req.body || {}, actor);
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  const detail = darkStoreService.getPlanDetail(result.plan.id);
+  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+  return res.status(201).json({
+    ok: true,
+    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+  });
+});
+
+app.get('/api/admin/expansion/plans/:planId', requireRbacPermission('business_expansion', 'view'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const detail = darkStoreService.getPlanDetail(String(req.params.planId));
+  if (!detail) {
+    return res.status(404).json({ ok: false, error: 'Dark store plan not found.' });
+  }
+  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+  return res.json({ ok: true, ...redactInternalFinancialsIfNeeded(detail, canViewInternal) });
+});
+
+app.put('/api/admin/expansion/plans/:planId', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const result = darkStoreService.updatePlan(String(req.params.planId), req.body || {}, actor);
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  const detail = darkStoreService.getPlanDetail(result.plan.id);
+  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+  return res.json({
+    ok: true,
+    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+  });
+});
+
+app.delete('/api/admin/expansion/plans/:planId', requireRbacPermission('business_expansion', 'delete'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const result = darkStoreService.deletePlan(String(req.params.planId), actor);
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json({ ok: true, deletedId: result.deletedId });
+});
+
+app.post('/api/admin/expansion/plans/:planId/copy-section', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const sourcePlanId = String(req.body?.sourcePlanId || '');
+  const section = String(req.body?.section || '') as 'fixedAssets' | 'inventoryItems' | 'areaAllocations' | 'manpowerPlans';
+  if (!sourcePlanId || !['fixedAssets', 'inventoryItems', 'areaAllocations', 'manpowerPlans'].includes(section)) {
+    return res.status(400).json({ ok: false, error: 'Valid sourcePlanId and section are required.' });
+  }
+  const result = darkStoreService.copySectionFromPlan(String(req.params.planId), sourcePlanId, section, actor);
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  const detail = darkStoreService.getPlanDetail(result.plan.id);
+  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+  return res.json({
+    ok: true,
+    copiedCount: result.copiedCount,
+    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+  });
+});
+
+app.post('/api/admin/expansion/plans/:planId/workflow', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const toStage = String(req.body?.toStage || '');
+  if (['approved', 'rejected', 'live'].includes(toStage)) {
+    const subject = (req as express.Request & { rbacSubject?: RbacSubject }).rbacSubject;
+    const decision = subject
+      ? evaluateAccess(subject, 'business_expansion', 'approve', serverRbacRoles)
+      : { allowed: false, reason: 'Unauthorized' };
+    if (!decision.allowed) {
+      return res.status(403).json({
+        ok: false,
+        error: `Approval permission required to move plan to "${toStage}" stage.`,
+      });
+    }
+  }
+  const result = darkStoreService.transitionWorkflowStage(
+    String(req.params.planId),
+    {
+      toStage: toStage as any,
+      department: req.body?.department ? String(req.body.department) : undefined,
+      responsiblePerson: req.body?.responsiblePerson ? String(req.body.responsiblePerson) : undefined,
+      remarks: req.body?.remarks ? String(req.body.remarks) : undefined,
+      attachments: Array.isArray(req.body?.attachments) ? req.body.attachments : undefined,
+    },
+    actor
+  );
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  const detail = darkStoreService.getPlanDetail(result.plan.id);
+  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+  return res.json({
+    ok: true,
+    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+  });
+});
+
+app.post('/api/admin/expansion/plans/:planId/convert-to-store', requireRbacPermission('business_expansion', 'approve'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const branchId = String(req.body?.branchId || '').trim();
+  const branchCode = String(req.body?.branchCode || '').trim();
+  const branchName = String(req.body?.branchName || '').trim();
+  if (!branchId || !branchCode || !branchName) {
+    return res.status(400).json({ ok: false, error: 'branchId, branchCode, and branchName are required.' });
+  }
+  const result = darkStoreService.convertPlanToLiveStore(
+    String(req.params.planId),
+    { branchId, branchCode, branchName },
+    actor
+  );
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  const detail = darkStoreService.getPlanDetail(result.plan.id);
+  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+  return res.json({
+    ok: true,
+    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+  });
+});
+
+app.post('/api/admin/expansion/plans/:planId/convert-assets', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const result = darkStoreService.convertApprovedAssetsToRegister(
+    String(req.params.planId),
+    {
+      branchId: req.body?.branchId ? String(req.body.branchId) : undefined,
+      branchName: req.body?.branchName ? String(req.body.branchName) : undefined,
+    },
+    actor
+  );
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  const detail = darkStoreService.getPlanDetail(result.plan.id);
+  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+  return res.json({
+    ok: true,
+    createdAssets: result.createdAssets,
+    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+  });
+});
+
+app.post('/api/admin/expansion/plans/:planId/mark-po-generated', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const poId = String(req.body?.poId || '').trim();
+  const itemIds = Array.isArray(req.body?.itemIds) ? req.body.itemIds.map(String) : [];
+  if (!poId) {
+    return res.status(400).json({ ok: false, error: 'poId is required.' });
+  }
+  const result = darkStoreService.markInventoryPoGenerated(
+    String(req.params.planId),
+    { itemIds, poId },
+    actor
+  );
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  const detail = darkStoreService.getPlanDetail(result.plan.id);
+  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+  return res.json({
+    ok: true,
+    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+  });
+});
+
+app.get('/api/admin/expansion/plans/:planId/export/:reportType', requireRbacPermission('business_expansion', 'export'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const reportType = String(req.params.reportType) as ExpansionReportType;
+    if (!VALID_EXPANSION_REPORT_TYPES.has(reportType)) {
+      return res.status(400).json({ ok: false, error: `Unsupported report type "${reportType}".` });
+    }
+    const detail = darkStoreService.getPlanDetail(String(req.params.planId));
+    if (!detail) {
+      return res.status(404).json({ ok: false, error: 'Dark store plan not found.' });
+    }
+    const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+    const forceFranchiseeSafe = String(req.query.franchiseeSafe || '') === '1' || reportType === 'franchise_proposal_pdf';
+    const includeInternalFinancials = canViewInternal && !forceFranchiseeSafe;
+
+    const generated = await generateExpansionReport({
+      plan: detail.plan,
+      reportType,
+      preparedBy: `${actor.name} (${actor.role})`,
+      includeInternalFinancials,
+    });
+
+    darkStoreService.recordExportAudit(detail.plan, reportType, generated.fileName, includeInternalFinancials, actor);
+
+    res.setHeader('Content-Type', generated.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${generated.fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Export-Internal-Redacted', includeInternalFinancials ? 'false' : 'true');
+    return res.send(generated.buffer);
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to generate expansion report.' });
+  }
+});
+
+app.get('/api/admin/expansion/area-templates', requireRbacPermission('business_expansion', 'view'), (_req, res) => {
+  return res.json({ ok: true, templates: darkStoreService.listAreaTemplates() });
+});
+
+app.post('/api/admin/expansion/area-templates', requireRbacPermission('business_expansion', 'create'), (req, res) => {
+  const actor = getExpansionActorFromRequest(req);
+  const result = darkStoreService.saveAreaTemplate(req.body || {}, actor);
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.status(201).json({ ok: true, template: result.template });
+});
+
+app.get('/api/admin/expansion/asset-register', requireRbacPermission('business_expansion', 'view'), (req, res) => {
+  const branchId = req.query.branchId ? String(req.query.branchId) : undefined;
+  return res.json({ ok: true, assets: darkStoreService.listLiveAssetRegister(branchId) });
+});
+
+app.get('/api/admin/expansion/audit-logs', requireRbacPermission('business_expansion', 'view'), (req, res) => {
+  const planId = req.query.planId ? String(req.query.planId) : undefined;
+  const limit = req.query.limit ? Number(req.query.limit) : 150;
+  return res.json({ ok: true, logs: darkStoreService.listAuditLogs(planId, limit) });
+});
+
+// ============================================================================
+// INFLUENCER & AFFILIATE MANAGEMENT SYSTEM — AUTHORITATIVE API ROUTES
+// ============================================================================
+
+const VALID_AFFILIATE_REPORT_TYPES = new Set<AffiliateReportType>([
+  'influencer_performance',
+  'click_analytics',
+  'order_attribution',
+  'product_category_sales',
+  'commission_statement',
+  'deduction_statement',
+  'payout_report',
+  'campaign_roi',
+  'manager_performance',
+  'pending_liabilities',
+]);
+
+// Lightweight per-IP sliding window rate limiter for public click/funnel tracking endpoints
+const affiliatePublicTrackBuckets = new Map<string, { count: number; resetAt: number }>();
+function checkAffiliatePublicRateLimit(ip: string, maxPerMinute = 180): boolean {
+  if (process.env.AFFILIATE_TEST_ISOLATED === '1' || process.env.RBAC_TEST_MODE === '1') {
+    return true;
+  }
+  const now = Date.now();
+  const bucket = affiliatePublicTrackBuckets.get(ip);
+  if (!bucket || now > bucket.resetAt) {
+    affiliatePublicTrackBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (bucket.count >= maxPerMinute) return false;
+  bucket.count += 1;
+  return true;
+}
+
+function getAffiliateActorFromRequest(req: express.Request): AffiliateActor {
+  const subject = (req as express.Request & { rbacSubject?: RbacSubject }).rbacSubject;
+  const ipAddress = req.ip || (req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : '127.0.0.1');
+
+  // Strict RBAC invariant: preview scoping headers are ONLY honored when the server-verified
+  // session belongs to a Super Admin previewing Influencer or Manager views in the UI.
+  if (subject?.role === 'super_admin') {
+    const previewRole = String(req.headers['x-affiliate-preview-role'] || '').trim();
+    if (previewRole === 'influencer' || previewRole === 'influencer_manager') {
+      const previewUserId = String(req.headers['x-affiliate-preview-user-id'] || '').trim();
+      const previewEmail = String(req.headers['x-affiliate-preview-email'] || '').trim().toLowerCase();
+      if (previewRole === 'influencer') {
+        const allInfs = affiliateService.listInfluencers({ id: subject.id, name: subject.name, role: 'super_admin' });
+        const target =
+          allInfs.find((i) => i.id === previewUserId || i.userId === previewUserId || (previewEmail && i.email.toLowerCase() === previewEmail)) ||
+          allInfs[0];
+        if (target) {
+          return {
+            id: target.userId,
+            name: target.name,
+            email: target.email,
+            role: 'influencer',
+            ipAddress,
+          };
+        }
+      } else {
+        const allMgrs = affiliateService.listManagers();
+        const target =
+          allMgrs.find((m) => m.id === previewUserId || m.userId === previewUserId || (previewEmail && m.email.toLowerCase() === previewEmail)) ||
+          allMgrs[0];
+        if (target) {
+          return {
+            id: target.userId,
+            name: target.name,
+            email: target.email,
+            role: 'influencer_manager',
+            ipAddress,
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    id: subject?.id || 'unknown',
+    name: subject?.name || 'User',
+    email: subject?.email,
+    role: subject?.role || 'customer',
+    ipAddress,
+  };
+}
+
+// Public tracking endpoints (deduped + bot-filtered + rate-limited)
+app.post('/api/affiliate/track/click', (req, res) => {
+  const ip = req.ip || String(req.headers['x-forwarded-for'] || '127.0.0.1').split(',')[0].trim();
+  if (!checkAffiliatePublicRateLimit(ip)) {
+    return res.status(429).json({ ok: false, error: 'Too many tracking requests. Please slow down.' });
+  }
+  const body = req.body || {};
+  const result = affiliateService.trackReferralClick({
+    referralCode: String(body.referralCode || ''),
+    sessionId: String(body.sessionId || `sess-${Date.now()}`),
+    visitorHash: String(body.visitorHash || `vis-${ip}`),
+    deviceFingerprint: body.deviceFingerprint ? String(body.deviceFingerprint) : undefined,
+    ipAddress: ip,
+    userAgent: String(body.userAgent || req.headers['user-agent'] || ''),
+    referrerUrl: body.referrerUrl ? String(body.referrerUrl) : undefined,
+    landingUrl: body.landingUrl ? String(body.landingUrl) : undefined,
+    utmSource: body.utmSource ? String(body.utmSource) : undefined,
+    utmMedium: body.utmMedium ? String(body.utmMedium) : undefined,
+    utmCampaign: body.utmCampaign ? String(body.utmCampaign) : undefined,
+    city: body.city ? String(body.city) : undefined,
+    region: body.region ? String(body.region) : undefined,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json({ ok: true, ...result.data });
+});
+
+app.post('/api/affiliate/track/funnel', (req, res) => {
+  const ip = req.ip || String(req.headers['x-forwarded-for'] || '127.0.0.1').split(',')[0].trim();
+  if (!checkAffiliatePublicRateLimit(ip)) {
+    return res.status(429).json({ ok: false, error: 'Rate limit exceeded.' });
+  }
+  const body = req.body || {};
+  const eventType = body.eventType === 'checkout' ? 'checkout' : 'add_to_cart';
+  const result = affiliateService.trackFunnelEvent({
+    referralCode: String(body.referralCode || ''),
+    eventType,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json({ ok: true });
+});
+
+// Dashboard Analytics, Leaderboard, Liability, Notifications, Audit Logs
+app.get('/api/affiliate/dashboard', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const q = req.query;
+  const analytics = affiliateService.getDashboardAnalytics(actor, {
+    datePreset: q.datePreset ? String(q.datePreset) : undefined,
+    from: q.from ? String(q.from) : undefined,
+    to: q.to ? String(q.to) : undefined,
+    campaignId: q.campaignId ? String(q.campaignId) : undefined,
+    category: q.category ? String(q.category) : undefined,
+    linkId: q.linkId ? String(q.linkId) : undefined,
+    influencerId: q.influencerId ? String(q.influencerId) : undefined,
+  });
+  const actorInfluencer = actor.role === 'influencer' ? affiliateService.resolveActorInfluencer(actor) : undefined;
+  const actorManager = actor.role === 'influencer_manager' ? affiliateService.resolveActorManager(actor) : undefined;
+  return res.json({
+    ok: true,
+    actor: {
+      role: actor.role,
+      name: actor.name,
+      email: actor.email,
+      influencerId: actorInfluencer?.id,
+      managerId: actorManager?.id,
+    },
+    settings: affiliateService.getGlobalSettings(),
+    ...analytics,
+  });
+});
+
+app.get('/api/affiliate/leaderboard', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const rawSort = String(req.query.sortBy || 'revenue');
+  const allowedSorts = new Set(['revenue', 'conversionRate', 'clicks', 'deliveredOrders', 'commissionEarned']);
+  const sortBy = (allowedSorts.has(rawSort) ? rawSort : 'revenue') as
+    | 'revenue'
+    | 'conversionRate'
+    | 'clicks'
+    | 'deliveredOrders'
+    | 'commissionEarned';
+  const result = affiliateService.getLeaderboard(actor, sortBy);
+  return res.json({
+    ok: true,
+    visible: result.visible,
+    leaderboard: result.entries,
+  });
+});
+
+app.get('/api/affiliate/liability', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.getFinancialLiabilitySummary(actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, liability: result.data });
+});
+
+app.get('/api/affiliate/notifications', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  return res.json({ ok: true, notifications: affiliateService.listNotifications(actor) });
+});
+
+app.post('/api/affiliate/notifications/:id/read', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const updated = affiliateService.markNotificationRead(String(req.params.id), actor);
+  return res.json({ ok: updated });
+});
+
+app.get('/api/affiliate/audit-logs', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const limit = req.query.limit ? Number(req.query.limit) : 150;
+  const result = affiliateService.listAuditLogs(actor, limit);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, logs: result.data });
+});
+
+// Global Settings (Super Admin)
+app.get('/api/affiliate/settings', requireRbacPermission('influencer_affiliate', 'view'), (_req, res) => {
+  return res.json({ ok: true, settings: affiliateService.getGlobalSettings() });
+});
+
+app.put('/api/affiliate/settings', requireRbacPermission('influencer_affiliate', 'configure'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.updateGlobalSettings(req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, settings: result.data });
+});
+
+// Managers (Super Admin)
+app.get('/api/affiliate/managers', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  if (actor.role === 'influencer') {
+    return res.status(403).json({ ok: false, error: 'Influencers cannot list manager directory.' });
+  }
+  return res.json({ ok: true, managers: affiliateService.listManagers() });
+});
+
+app.post('/api/affiliate/managers', requireRbacPermission('influencer_affiliate', 'manage'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.createManager(req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json({ ok: true, manager: result.data });
+});
+
+app.patch('/api/affiliate/managers/:managerId', requireRbacPermission('influencer_affiliate', 'manage'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.updateManager(String(req.params.managerId), req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, manager: result.data });
+});
+
+// Influencers CRUD, Profile, Status, Assignment, Notes
+app.get('/api/affiliate/influencers', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const list = affiliateService.listInfluencers(actor, {
+    search: req.query.search ? String(req.query.search) : undefined,
+    status: req.query.status ? String(req.query.status) : undefined,
+    managerId: req.query.managerId ? String(req.query.managerId) : undefined,
+  });
+  return res.json({ ok: true, influencers: list });
+});
+
+app.post('/api/affiliate/influencers', requireRbacPermission('influencer_affiliate', 'create'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.createInfluencer(req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json({ ok: true, influencer: result.data });
+});
+
+app.get('/api/affiliate/influencers/:id', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.getInfluencerDetail(String(req.params.id), actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, detail: result.data });
+});
+
+app.patch('/api/affiliate/influencers/:id', requireRbacPermission('influencer_affiliate', 'edit'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.updateInfluencer(String(req.params.id), req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, influencer: result.data });
+});
+
+app.post('/api/affiliate/influencers/:id/assign-manager', requireRbacPermission('influencer_affiliate', 'assign'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const managerId = String(req.body?.managerId || '').trim();
+  const reason = String(req.body?.reason || '').trim();
+  const result = affiliateService.assignManager(String(req.params.id), managerId, reason, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, influencer: result.data });
+});
+
+app.post('/api/affiliate/influencers/:id/notes', requireRbacPermission('influencer_affiliate', 'edit'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.addInfluencerNote(String(req.params.id), String(req.body?.note || ''), actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, influencer: result.data });
+});
+
+// Referral Links
+app.get('/api/affiliate/links', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const influencerId = req.query.influencerId ? String(req.query.influencerId) : undefined;
+  return res.json({ ok: true, links: affiliateService.listLinks(actor, influencerId) });
+});
+
+app.post('/api/affiliate/links', requireRbacPermission('influencer_affiliate', 'create'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.createReferralLink(req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json({ ok: true, link: result.data });
+});
+
+app.patch('/api/affiliate/links/:linkId', requireRbacPermission('influencer_affiliate', 'edit'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.updateReferralLink(String(req.params.linkId), req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, link: result.data });
+});
+
+// Commission Rules, Versioning & Live Preview Simulator
+app.get('/api/affiliate/commission-rules', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  return res.json({ ok: true, rules: affiliateService.listCommissionRules(actor) });
+});
+
+app.get('/api/affiliate/commission-rules/versions', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const ruleId = req.query.ruleId ? String(req.query.ruleId) : undefined;
+  return res.json({ ok: true, versions: affiliateService.listCommissionRuleVersions(ruleId) });
+});
+
+app.post('/api/affiliate/commission-rules', requireRbacPermission('influencer_affiliate', 'edit'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.saveCommissionRule(req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json({ ok: true, rule: result.data });
+});
+
+app.put('/api/affiliate/commission-rules/:ruleId', requireRbacPermission('influencer_affiliate', 'edit'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.saveCommissionRule({ ...(req.body || {}), id: String(req.params.ruleId) }, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, rule: result.data });
+});
+
+app.post('/api/affiliate/commission-rules/preview', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const result = affiliateService.previewCommissionCalculation(req.body || {});
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, preview: result.data });
+});
+
+// Order Attribution & Commission Lifecycle Webhook / Trigger
+app.post('/api/affiliate/orders/lifecycle', requireRbacPermission('influencer_affiliate', 'edit'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  if (actor.role === 'influencer') {
+    return res.status(403).json({ ok: false, error: 'Influencers cannot manually mutate order commission lifecycle events.' });
+  }
+  const result = affiliateService.processOrderLifecycleEvent(req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, ...result.data });
+});
+
+// Deductions & Bonuses
+app.get('/api/affiliate/deduction-rules', requireRbacPermission('influencer_affiliate', 'view'), (_req, res) => {
+  return res.json({ ok: true, deductionRules: affiliateService.listDeductionRules() });
+});
+
+app.post('/api/affiliate/adjustments', requireRbacPermission('influencer_affiliate', 'edit'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.createAdjustmentOrDeduction(req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json({ ok: true, ...result.data });
+});
+
+// Campaigns
+app.get('/api/affiliate/campaigns', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  return res.json({ ok: true, campaigns: affiliateService.listCampaigns(actor) });
+});
+
+app.post('/api/affiliate/campaigns', requireRbacPermission('influencer_affiliate', 'publish'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.saveCampaign(req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json({ ok: true, campaign: result.data });
+});
+
+app.put('/api/affiliate/campaigns/:campaignId', requireRbacPermission('influencer_affiliate', 'publish'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.saveCampaign({ ...(req.body || {}), id: String(req.params.campaignId) }, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, campaign: result.data });
+});
+
+// Payout Requests & Review Workflow
+app.get('/api/affiliate/payouts', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const status = req.query.status ? String(req.query.status) : undefined;
+  return res.json({ ok: true, payouts: affiliateService.listPayoutRequests(actor, status) });
+});
+
+app.post('/api/affiliate/payouts/request', requireRbacPermission('influencer_affiliate', 'create'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.requestPayout(req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json({ ok: true, ...result.data });
+});
+
+app.post('/api/affiliate/payouts/:payoutId/review', requireRbacPermission('influencer_affiliate', 'approve'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.reviewPayoutRequest(String(req.params.payoutId), req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, ...result.data });
+});
+
+// Fraud Flags
+app.get('/api/affiliate/fraud-flags', requireRbacPermission('influencer_affiliate', 'view'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  return res.json({ ok: true, flags: affiliateService.listFraudFlags(actor) });
+});
+
+app.post('/api/affiliate/fraud-flags/:flagId/resolve', requireRbacPermission('influencer_affiliate', 'approve'), (req, res) => {
+  const actor = getAffiliateActorFromRequest(req);
+  const result = affiliateService.resolveFraudFlag(String(req.params.flagId), req.body || {}, actor);
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, flag: result.data });
+});
+
+// Real XLSX & CSV Reports Export
+app.get('/api/affiliate/reports/export', requireRbacPermission('influencer_affiliate', 'export'), async (req, res) => {
+  try {
+    const actor = getAffiliateActorFromRequest(req);
+    const reportType = String(req.query.reportType || 'influencer_performance') as AffiliateReportType;
+    const format = String(req.query.format || 'xlsx').toLowerCase() === 'csv' ? 'csv' : 'xlsx';
+    if (!VALID_AFFILIATE_REPORT_TYPES.has(reportType)) {
+      return res.status(400).json({ ok: false, error: `Unsupported report type "${reportType}".` });
+    }
+    const generated = await generateAffiliateReport({
+      reportType,
+      format,
+      actor,
+      filters: {
+        datePreset: req.query.datePreset ? String(req.query.datePreset) : undefined,
+        from: req.query.from ? String(req.query.from) : undefined,
+        to: req.query.to ? String(req.query.to) : undefined,
+        influencerId: req.query.influencerId ? String(req.query.influencerId) : undefined,
+        category: req.query.category ? String(req.query.category) : undefined,
+        campaignId: req.query.campaignId ? String(req.query.campaignId) : undefined,
+      },
+    });
+    if (!generated.ok) {
+      return res.status(generated.status).json({ ok: false, error: generated.error });
+    }
+    res.setHeader('Content-Type', generated.data.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${generated.data.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Report-Row-Count', String(generated.data.rowCount));
+    return res.send(generated.data.buffer);
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to generate affiliate report.' });
+  }
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -5534,7 +6637,9 @@ async function startServer() {
     process.env.RBAC_TEST_MODE !== '1' &&
     process.env.LEGAL_TEST_ISOLATED !== '1' &&
     process.env.DEVICE_TEST_ISOLATED !== '1' &&
-    process.env.WHATSAPP_TEST_ISOLATED !== '1'
+    process.env.WHATSAPP_TEST_ISOLATED !== '1' &&
+    process.env.DARK_STORE_TEST_ISOLATED !== '1' &&
+    process.env.AFFILIATE_TEST_ISOLATED !== '1'
   ) {
     const retentionInterval = setInterval(() => {
       try {

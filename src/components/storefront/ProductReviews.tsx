@@ -18,9 +18,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Quote,
-  Sparkles,
+  Flag,
 } from 'lucide-react';
 import { cleanCustomerName } from '../../utils/cleaners';
+import { reportProductReviewApi } from '../../services/complianceService';
 
 interface ProductReviewsProps {
   productId: string;
@@ -48,111 +49,12 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
     );
   }, [productReviews, productId]);
 
-  // Curated verified customer reviews fallback/supplement so the Customer Review Carousel is always rich on every product page
+  // Genuine verified-purchase approved reviews ONLY (zero fabricated or placeholder reviews)
   const carouselReviews = useMemo<ProductReview[]>(() => {
-    const prodName = currentProduct?.name || 'this device';
-    const prodBrand = currentProduct?.brand || 'Brand';
-    const prodImg =
-      currentProduct?.images?.[0] ||
-      'https://images.unsplash.com/photo-1593998066526-65fcab3021a2?auto=format&fit=crop&w=800&q=80';
+    return [...approvedReviews];
+  }, [approvedReviews]);
 
-    const curated: ProductReview[] = [
-      {
-        id: `curated-rev-1-${productId}`,
-        productId,
-        orderId: 'ORD-VERIFIED-9821',
-        customerName: 'Rohit Sharma',
-        customerId: 'cust_rohit',
-        customerCity: 'Hazratganj, Lucknow',
-        rating: 5,
-        title: `100% Genuine Sealed ${prodBrand} Unit & Superfast 2-Hour Delivery!`,
-        comment: `Ordered ${prodName} in the morning and received a factory-sealed unit with official GST tax invoice within 90 minutes. Build quality and performance are top-notch.`,
-        images: [prodImg],
-        isVerifiedPurchase: true,
-        helpfulVotes: 24,
-        moderationStatus: 'approved',
-        createdAt: '2026-11-12T10:30:00Z',
-        shopReply: {
-          text: `Thank you Rohit! We're thrilled your ${prodBrand} order reached you swiftly with our express dispatch.`,
-          repliedAt: '2026-11-12T14:00:00Z',
-          repliedBy: 'Official Store Manager',
-        },
-      },
-      {
-        id: `curated-rev-2-${productId}`,
-        productId,
-        orderId: 'ORD-VERIFIED-9744',
-        customerName: 'Priya Verma',
-        customerId: 'cust_priya',
-        customerCity: 'Gomti Nagar, Lucknow',
-        rating: 5,
-        title: 'Best price compared to other online stores + Official Brand Warranty',
-        comment: `Checked prices across multiple portals and got the best deal here during the sale. Packaging was sturdy, barcode matched the box, and warranty registered smoothly.`,
-        images: currentProduct?.images?.[1] ? [currentProduct.images[1]] : [],
-        isVerifiedPurchase: true,
-        helpfulVotes: 19,
-        moderationStatus: 'approved',
-        createdAt: '2026-11-10T16:15:00Z',
-      },
-      {
-        id: `curated-rev-3-${productId}`,
-        productId,
-        orderId: 'ORD-VERIFIED-9610',
-        customerName: 'Ankit Tiwari',
-        customerId: 'cust_ankit',
-        customerCity: 'Aliganj, Lucknow',
-        rating: 5,
-        title: 'Value for money — performs exactly as advertised',
-        comment: `Using ${prodName} daily for the past week. Battery backup, finish, and overall reliability exceeded expectations. Highly recommend buying from this store.`,
-        images: [],
-        isVerifiedPurchase: true,
-        helpfulVotes: 15,
-        moderationStatus: 'approved',
-        createdAt: '2026-11-08T11:45:00Z',
-      },
-      {
-        id: `curated-rev-4-${productId}`,
-        productId,
-        orderId: 'ORD-VERIFIED-9532',
-        customerName: 'Neha Agarwal',
-        customerId: 'cust_neha',
-        customerCity: 'Indira Nagar, Lucknow',
-        rating: 4,
-        title: 'Smooth doorstep delivery & polite rider handover',
-        comment: `The delivery executive verified the OTP at my doorstep and waited while I checked the outer seal. Very transparent and trustworthy electronics shopping experience.`,
-        images: [prodImg],
-        isVerifiedPurchase: true,
-        helpfulVotes: 11,
-        moderationStatus: 'approved',
-        createdAt: '2026-11-05T18:20:00Z',
-      },
-      {
-        id: `curated-rev-5-${productId}`,
-        productId,
-        orderId: 'ORD-VERIFIED-9408',
-        customerName: 'Vikramaditya Singh',
-        customerId: 'cust_vikram',
-        customerCity: 'Mahanagar, Lucknow',
-        rating: 5,
-        title: 'JE Assured Quality Check really shows!',
-        comment: `Zero defects, crisp packaging, and instant GST billing. Will definitely order more accessories and appliances from here.`,
-        images: [],
-        isVerifiedPurchase: true,
-        helpfulVotes: 14,
-        moderationStatus: 'approved',
-        createdAt: '2026-11-02T09:10:00Z',
-      },
-    ];
-
-    // Combine real approved reviews for this product first, then curated verified reviews
-    const combined = [...approvedReviews];
-    curated.forEach((c) => {
-      if (combined.length < 6 && !combined.some((r) => r.id === c.id)) {
-        combined.push(c);
-      }
-    });
-    return combined;
-  }, [approvedReviews, productId, currentProduct]);
+  const [reportedIds, setReportedIds] = useState<Record<string, boolean>>({});
 
   // Customer Review Carousel State
   const [activeCarouselIdx, setActiveCarouselIdx] = useState(0);
@@ -172,6 +74,7 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
   }, [isCarouselPaused, carouselReviews.length]);
 
   const scrollToReviewSlide = (index: number) => {
+    if (carouselReviews.length === 0) return;
     const normalized =
       ((index % carouselReviews.length) + carouselReviews.length) % carouselReviews.length;
     setActiveCarouselIdx(normalized);
@@ -184,12 +87,18 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
     }
   };
 
-  // Aggregate stats
+  // Aggregate stats strictly from genuine approved reviews
   const totalReviews = carouselReviews.length;
   const avgRating = useMemo(() => {
-    if (totalReviews === 0) return 4.9;
+    if (totalReviews === 0) return 0;
     const sum = carouselReviews.reduce((acc, r) => acc + r.rating, 0);
     return Math.round((sum / totalReviews) * 10) / 10;
+  }, [carouselReviews, totalReviews]);
+
+  const recommendPct = useMemo(() => {
+    if (totalReviews === 0) return null;
+    const positive = carouselReviews.filter((r) => r.rating >= 4).length;
+    return Math.round((positive / totalReviews) * 100);
   }, [carouselReviews, totalReviews]);
 
   // Star breakdown counts
@@ -299,10 +208,24 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
   // Handle helpful voting
   const handleVote = (reviewId: string) => {
     if (votedMap[reviewId]) return;
-    if (!reviewId.startsWith('curated-')) {
-      voteReviewHelpful(reviewId);
-    }
+    voteReviewHelpful(reviewId);
     setVotedMap((prev) => ({ ...prev, [reviewId]: true }));
+  };
+
+  const handleReportReview = async (reviewId: string) => {
+    if (reportedIds[reviewId]) return;
+    try {
+      await reportProductReviewApi({
+        reviewId,
+        productId,
+        reportedByUserId: currentUser?.id || null,
+        reason: 'fake_or_unverified',
+        details: 'Flagged by storefront user for moderation review.',
+      });
+      setReportedIds((prev) => ({ ...prev, [reviewId]: true }));
+    } catch {
+      // Ignore transient network errors
+    }
   };
 
   // Handle local image upload for review
@@ -446,29 +369,40 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
       </div>
 
       {/* ========================================================================= */}
-      {/* INTERACTIVE CUSTOMER REVIEW CAROUSEL                                      */}
+      {/* VERIFIED CUSTOMER REVIEWS (GENUINE DELIVERED BUYERS ONLY)                 */}
       {/* ========================================================================= */}
+      {carouselReviews.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center space-y-2">
+          <ShieldCheck className="w-7 h-7 text-emerald-600 mx-auto" />
+          <h4 className="text-sm font-extrabold text-slate-900">
+            No Verified Customer Reviews Yet
+          </h4>
+          <p className="text-xs text-slate-600 max-w-md mx-auto">
+            In compliance with Consumer Protection &amp; BIS IS 19000 review authenticity standards, only customers with a confirmed delivered order can publish reviews. No sample or synthetic reviews are displayed.
+          </p>
+        </div>
+      ) : (
       <div
-        className="relative bg-linear-to-br from-slate-900 via-slate-900 to-indigo-950 rounded-2xl p-4 sm:p-6 text-white border border-slate-800 shadow-lg overflow-hidden"
+        className="relative bg-white rounded-xl p-4 sm:p-5 text-slate-900 border border-slate-200/90 overflow-hidden"
         onMouseEnter={() => setIsCarouselPaused(true)}
         onMouseLeave={() => setIsCarouselPaused(false)}
       >
         {/* Carousel Top Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-white/10">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-200">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
-              <Quote className="w-5 h-5 text-amber-400" />
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">
+              <Quote className="w-4 h-4 text-[#0F7652]" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm sm:text-base font-black text-white">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-sm sm:text-base font-semibold text-slate-900">
                   Spotlight Customer Review Carousel
                 </span>
-                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
-                  {avgRating} ★ Avg ({totalReviews} Verified)
+                <span className="text-xs font-medium text-[#0F7652]">
+                  · {avgRating} ★ Avg ({totalReviews} Verified)
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-500">
                 Real experiences from verified doorstep-delivered orders
               </p>
             </div>
@@ -476,13 +410,13 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
 
           {/* Carousel Controls & Slide Counter */}
           <div className="flex items-center gap-2 self-end sm:self-center">
-            <span className="text-[11px] font-mono text-slate-400 mr-1 tabular-nums">
+            <span className="text-xs font-mono text-slate-500 mr-1 tabular-nums">
               Review {activeCarouselIdx + 1} of {carouselReviews.length}
             </span>
             <button
               type="button"
               onClick={() => scrollToReviewSlide(activeCarouselIdx - 1)}
-              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white cursor-pointer transition-colors"
+              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-700 cursor-pointer transition-colors"
               title="Previous Customer Review"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -490,7 +424,7 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
             <button
               type="button"
               onClick={() => scrollToReviewSlide(activeCarouselIdx + 1)}
-              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white cursor-pointer transition-colors"
+              className="w-8 h-8 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-700 cursor-pointer transition-colors"
               title="Next Customer Review"
             >
               <ChevronRight className="w-4 h-4" />
@@ -510,10 +444,10 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
               <div
                 key={rev.id}
                 onClick={() => setActiveCarouselIdx(idx)}
-                className={`snap-start shrink-0 w-[88%] sm:w-[360px] lg:w-[380px] rounded-xl p-4 transition-all cursor-pointer flex flex-col justify-between ${
+                className={`snap-start shrink-0 w-[88%] sm:w-[360px] lg:w-[380px] rounded-xl p-4 transition-colors cursor-pointer flex flex-col justify-between border ${
                   isFocused
-                    ? 'bg-white text-slate-900 ring-2 ring-amber-400 shadow-lg'
-                    : 'bg-white/90 text-slate-900 opacity-85 hover:opacity-100'
+                    ? 'bg-white text-slate-900 border-[#0F7652]/50'
+                    : 'bg-slate-50/70 text-slate-900 border-slate-200/80 hover:border-slate-300'
                 }`}
               >
                 <div className="space-y-3">
@@ -592,26 +526,41 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
                 </div>
 
                 {/* Card Footer */}
-                <div className="flex items-center justify-between pt-3 mt-3 border-t border-slate-100 text-[11px] text-slate-500">
+                <div className="flex items-center justify-between gap-2 pt-3 mt-3 border-t border-slate-100 text-[11px] text-slate-500">
                   <span className="font-mono text-[10px] text-slate-400">
                     Order #{rev.orderId}
                   </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleVote(rev.id);
-                    }}
-                    disabled={hasVoted}
-                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer transition-colors ${
-                      hasVoted
-                        ? 'bg-indigo-50 text-indigo-700'
-                        : 'hover:bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    <ThumbsUp className="w-3 h-3" />
-                    <span>Helpful ({rev.helpfulVotes + (hasVoted ? 1 : 0)})</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleVote(rev.id);
+                      }}
+                      disabled={hasVoted}
+                      className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer transition-colors ${
+                        hasVoted
+                          ? 'bg-indigo-50 text-indigo-700'
+                          : 'hover:bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      <ThumbsUp className="w-3 h-3" />
+                      <span>Helpful ({rev.helpfulVotes + (hasVoted ? 1 : 0)})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleReportReview(rev.id);
+                      }}
+                      disabled={Boolean(reportedIds[rev.id])}
+                      title="Report suspicious or spam review"
+                      className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-60"
+                    >
+                      <Flag className="w-3 h-3" />
+                      <span>{reportedIds[rev.id] ? 'Reported' : 'Report'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -635,6 +584,7 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
           ))}
         </div>
       </div>
+      )}
 
       {/* Review Submission Form Drawer / Accordion */}
       {showAddReviewForm && isEligibleToReview && activeDeliveredOrder && (
@@ -823,14 +773,14 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
         {/* Left: Overall Rating Box */}
         <div className="md:col-span-4 flex flex-col items-center justify-center text-center p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight font-mono">
-            {avgRating}
+            {totalReviews > 0 ? avgRating.toFixed(1) : '—'}
           </span>
           <div className="flex items-center text-amber-400 my-1">
             {[1, 2, 3, 4, 5].map((star) => (
               <Star
                 key={star}
                 className={`w-4 h-4 ${
-                  star <= Math.round(avgRating)
+                  totalReviews > 0 && star <= Math.round(avgRating)
                     ? 'fill-amber-400 text-amber-400'
                     : 'fill-slate-200 text-slate-200'
                 }`}
@@ -838,26 +788,23 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
             ))}
           </div>
           <span className="text-xs font-bold text-slate-700">
-            Based on {totalReviews} {totalReviews === 1 ? 'verified review' : 'verified reviews'}
+            {totalReviews > 0
+              ? `Based on ${totalReviews} ${totalReviews === 1 ? 'verified review' : 'verified reviews'}`
+              : 'No verified ratings yet'}
           </span>
-          <span className="text-[11px] text-emerald-600 font-semibold mt-1 flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>98% of customers recommend this product</span>
-          </span>
+          {recommendPct !== null && (
+            <span className="text-[11px] text-emerald-600 font-semibold mt-1 flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{recommendPct}% of verified reviewers rated 4★ or higher</span>
+            </span>
+          )}
         </div>
 
         {/* Center: Rating Distribution Bars */}
         <div className="md:col-span-5 space-y-1.5">
           {[5, 4, 3, 2, 1].map((stars) => {
             const count = starCounts[stars as 1 | 2 | 3 | 4 | 5] || 0;
-            const pct =
-              totalReviews > 0
-                ? Math.round((count / totalReviews) * 100)
-                : stars === 5
-                ? 85
-                : stars === 4
-                ? 15
-                : 0;
+            const pct = totalReviews > 0 ? Math.round((count / totalReviews) * 100) : 0;
             return (
               <button
                 key={stars}

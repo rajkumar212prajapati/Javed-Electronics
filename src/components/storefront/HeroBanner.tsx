@@ -19,35 +19,48 @@ export const HeroBanner: React.FC = () => {
   const [copiedCoupon, setCopiedCoupon] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
 
-  const activeCampaign = campaigns.find((c) => c.isActive) || campaigns[0];
+  const activeCampaign = campaigns.find((c) => {
+    if (!c.isActive) return false;
+    const now = Date.now();
+    const startMs = c.startDate ? new Date(c.startDate).getTime() : 0;
+    const endMs = c.endDate ? new Date(c.endDate).getTime() : Number.POSITIVE_INFINITY;
+    return (!Number.isFinite(startMs) || now >= startMs) && (!Number.isFinite(endMs) || now < endMs);
+  });
 
-  // Live countdown timer state (Hrs : Min : Sec)
+  // Real campaign countdown strictly derived from backend/campaign endDate (never fake or looping)
   const [timeLeft, setTimeLeft] = useState<{
     hours: number;
     minutes: number;
     seconds: number;
-  }>({ hours: 8, minutes: 21, seconds: 37 });
+  } | null>(null);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setTimeLeft((prev) => {
-        let { hours, minutes, seconds } = prev;
-        if (seconds > 0) {
-          seconds -= 1;
-        } else {
-          seconds = 59;
-          if (minutes > 0) {
-            minutes -= 1;
-          } else {
-            minutes = 59;
-            hours = hours > 0 ? hours - 1 : 11;
-          }
-        }
-        return { hours, minutes, seconds };
-      });
-    }, 1000);
+    if (!activeCampaign?.endDate) {
+      setTimeLeft(null);
+      return;
+    }
+    const targetMs = new Date(activeCampaign.endDate).getTime();
+    if (!Number.isFinite(targetMs)) {
+      setTimeLeft(null);
+      return;
+    }
+
+    const computeRemaining = () => {
+      const diff = targetMs - Date.now();
+      if (diff <= 0) {
+        setTimeLeft(null);
+        return;
+      }
+      const hours = Math.floor(diff / (1000 * 60 * 60));
+      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
+      setTimeLeft({ hours, minutes, seconds });
+    };
+
+    computeRemaining();
+    const interval = setInterval(computeRemaining, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [activeCampaign?.endDate]);
 
   // Spotlight carousel items from store products (prioritizes JE Verified products with video banners)
   const spotlightSlides = React.useMemo(() => {
@@ -61,10 +74,10 @@ export const HeroBanner: React.FC = () => {
     return featured.map((p, index) => {
       const price = p.dealPrice || p.regularPrice;
       const subtitles = [
-        "Segment's best flagship performance",
-        'Crystal clear signature soundstage',
-        'Ultra-fast GaN charging protection',
-        'Bright AMOLED display & Bluetooth calling',
+        'Official GST invoice & manufacturer warranty',
+        'Tested audio & accessories lineup',
+        'Fast charging & power accessories',
+        'Smart wearables with Bluetooth calling',
         '4K Ultra HD smart entertainment',
       ];
       const videoUrl = isJeVerifiedWithVideo(p) ? p.mainVideoUrl!.trim() : undefined;
@@ -72,7 +85,7 @@ export const HeroBanner: React.FC = () => {
         product: p,
         brand: p.brand.toUpperCase(),
         headline: p.name,
-        priceText: `Just ${formatINR(price)}*`,
+        priceText: `${formatINR(price)} (Incl. GST)`,
         subtitle: subtitles[index % subtitles.length],
         videoUrl,
         useVideoAsBanner: Boolean(p.useVideoAsBanner && videoUrl),
@@ -161,40 +174,51 @@ export const HeroBanner: React.FC = () => {
             </span>
           </div>
 
-          {/* Center Countdown Boxes (Hrs : Min : Sec) */}
-          <div className="flex flex-col items-center">
-            <span className="text-[11px] sm:text-xs font-bold text-white/95 mb-1">
-              Sale ends in
-            </span>
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              <div className="bg-[#be123c] border border-amber-300/80 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 text-center min-w-[42px] sm:min-w-[52px] shadow-xs">
-                <span className="block text-xs sm:text-base font-extrabold font-mono text-white leading-none">
-                  {String(timeLeft.hours).padStart(2, '0')}
-                </span>
-                <span className="block text-[9px] sm:text-[10px] text-amber-200 font-semibold mt-0.5">
-                  Hrs
-                </span>
-              </div>
-              <span className="font-bold text-amber-200 text-xs">:</span>
-              <div className="bg-[#be123c] border border-amber-300/80 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 text-center min-w-[42px] sm:min-w-[52px] shadow-xs">
-                <span className="block text-xs sm:text-base font-extrabold font-mono text-white leading-none">
-                  {String(timeLeft.minutes).padStart(2, '0')}
-                </span>
-                <span className="block text-[9px] sm:text-[10px] text-amber-200 font-semibold mt-0.5">
-                  Min
-                </span>
-              </div>
-              <span className="font-bold text-amber-200 text-xs">:</span>
-              <div className="bg-[#be123c] border border-amber-300/80 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 text-center min-w-[42px] sm:min-w-[52px] shadow-xs">
-                <span className="block text-xs sm:text-base font-extrabold font-mono text-white leading-none">
-                  {String(timeLeft.seconds).padStart(2, '0')}
-                </span>
-                <span className="block text-[9px] sm:text-[10px] text-amber-200 font-semibold mt-0.5">
-                  Sec
-                </span>
+          {/* Center Countdown Boxes (Rendered ONLY when a real active campaign has a valid future endDate) */}
+          {timeLeft ? (
+            <div className="flex flex-col items-center">
+              <span className="text-[11px] sm:text-xs font-bold text-white/95 mb-1">
+                {activeCampaign?.name || 'Campaign'} ends in
+              </span>
+              <div className="flex items-center gap-1 sm:gap-1.5">
+                <div className="bg-[#be123c] border border-amber-300/80 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 text-center min-w-[42px] sm:min-w-[52px] shadow-xs">
+                  <span className="block text-xs sm:text-base font-extrabold font-mono text-white leading-none">
+                    {String(timeLeft.hours).padStart(2, '0')}
+                  </span>
+                  <span className="block text-[9px] sm:text-[10px] text-amber-200 font-semibold mt-0.5">
+                    Hrs
+                  </span>
+                </div>
+                <span className="font-bold text-amber-200 text-xs">:</span>
+                <div className="bg-[#be123c] border border-amber-300/80 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 text-center min-w-[42px] sm:min-w-[52px] shadow-xs">
+                  <span className="block text-xs sm:text-base font-extrabold font-mono text-white leading-none">
+                    {String(timeLeft.minutes).padStart(2, '0')}
+                  </span>
+                  <span className="block text-[9px] sm:text-[10px] text-amber-200 font-semibold mt-0.5">
+                    Min
+                  </span>
+                </div>
+                <span className="font-bold text-amber-200 text-xs">:</span>
+                <div className="bg-[#be123c] border border-amber-300/80 rounded-xl px-2 py-1 sm:px-3 sm:py-1.5 text-center min-w-[42px] sm:min-w-[52px] shadow-xs">
+                  <span className="block text-xs sm:text-base font-extrabold font-mono text-white leading-none">
+                    {String(timeLeft.seconds).padStart(2, '0')}
+                  </span>
+                  <span className="block text-[9px] sm:text-[10px] text-amber-200 font-semibold mt-0.5">
+                    Sec
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="text-center px-2">
+              <span className="text-xs sm:text-sm font-extrabold text-white block">
+                Transparent GST-Inclusive Electronics Pricing
+              </span>
+              <span className="text-[10px] sm:text-xs text-amber-100 block">
+                Local delivery across serviceable Mumbai MMR PIN codes
+              </span>
+            </div>
+          )}
 
           {/* Right Golden Coupon / Action Button */}
           {activeCampaign?.couponCode ? (
