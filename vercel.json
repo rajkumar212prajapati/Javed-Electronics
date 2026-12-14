@@ -53,10 +53,10 @@
       "has": [
         {
           "type": "host",
-          "value": "javedelectronics.in"
+          "value": "jemart.co.in"
         }
       ],
-      "destination": "https://www.javedelectronics.in/:path*",
+      "destination": "https://www.jemart.co.in/:path*",
       "permanent": true
     }
   ]

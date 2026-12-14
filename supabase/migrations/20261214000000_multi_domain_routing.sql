@@ -65,14 +65,14 @@ INSERT INTO public.domain_routing_configs (
   dns_record_type, dns_target, verification_status, ssl_enabled
 ) VALUES
   (
-    'dom-storefront', 'www.javedelectronics.in', ARRAY['javedelectronics.in'], 'storefront',
+    'dom-storefront', 'www.jemart.co.in', ARRAY['jemart.co.in'], 'storefront',
     'Customer Storefront', 'Public quick-commerce storefront, catalog, cart, checkout, and customer account.',
     'all', TRUE, FALSE, TRUE, FALSE, 'customer_auth',
     ARRAY[]::TEXT[], ARRAY['customer', 'super_admin'], NULL,
     'CNAME', 'cname.vercel-dns.com', 'verified', TRUE
   ),
   (
-    'dom-admin', 'admin.javedelectronics.in', ARRAY[]::TEXT[], 'admin',
+    'dom-admin', 'admin.jemart.co.in', ARRAY[]::TEXT[], 'admin',
     'Admin Dashboard', 'Master executive console, RBAC governance, branches, legal compliance, and system settings.',
     'all', TRUE, FALSE, TRUE, TRUE, 'operational_auth',
     ARRAY['admin_overview', 'rbac_security', 'system_settings', 'catalogue', 'marketing_studio', 'influencer_affiliate'],
@@ -80,7 +80,7 @@ INSERT INTO public.domain_routing_configs (
     'overview', 'CNAME', 'cname.vercel-dns.com', 'verified', TRUE
   ),
   (
-    'dom-warehouse', 'warehouse.javedelectronics.in', ARRAY[]::TEXT[], 'warehouse',
+    'dom-warehouse', 'warehouse.jemart.co.in', ARRAY[]::TEXT[], 'warehouse',
     'Warehouse Management System', 'FullfilmentOS (WMS), bin floor map, picklists, packer desk OTP login, inbound GRN, and Mother Hub FBA.',
     'all', TRUE, FALSE, TRUE, TRUE, 'warehouse_packer_or_operational',
     ARRAY['warehouse_wms'],
@@ -88,7 +88,7 @@ INSERT INTO public.domain_routing_configs (
     'wms_coco', 'CNAME', 'cname.vercel-dns.com', 'verified', TRUE
   ),
   (
-    'dom-store', 'store.javedelectronics.in', ARRAY[]::TEXT[], 'store',
+    'dom-store', 'store.jemart.co.in', ARRAY[]::TEXT[], 'store',
     'Store Operations', 'Branch orders, POS counter checkout terminal, store inventory, counter pickup, and service store operations.',
     'all', TRUE, FALSE, TRUE, TRUE, 'operational_auth',
     ARRAY['orders', 'pos', 'inventory', 'returns_refunds', 'service_store'],
@@ -96,7 +96,7 @@ INSERT INTO public.domain_routing_configs (
     'orders', 'CNAME', 'cname.vercel-dns.com', 'verified', TRUE
   ),
   (
-    'dom-rider', 'rider.javedelectronics.in', ARRAY[]::TEXT[], 'rider',
+    'dom-rider', 'rider.jemart.co.in', ARRAY[]::TEXT[], 'rider',
     'Delivery Rider Application', 'Delivery partner portal, assigned orders, route navigation, POD capture, dynamic QR COD, and earnings.',
     'all', TRUE, FALSE, TRUE, TRUE, 'operational_auth',
     ARRAY['rider_portal'],
@@ -104,7 +104,7 @@ INSERT INTO public.domain_routing_configs (
     NULL, 'CNAME', 'cname.vercel-dns.com', 'verified', TRUE
   ),
   (
-    'dom-ops', 'ops.javedelectronics.in', ARRAY[]::TEXT[], 'ops',
+    'dom-ops', 'ops.jemart.co.in', ARRAY[]::TEXT[], 'ops',
     'Operations Dashboard', 'Live dispatch control tower, courier fleet, Shiprocket express AWB, RTO exceptions, and SLA monitoring.',
     'all', TRUE, FALSE, TRUE, TRUE, 'operational_auth',
     ARRAY['dispatch', 'orders'],
@@ -112,7 +112,7 @@ INSERT INTO public.domain_routing_configs (
     'sop_sla', 'CNAME', 'cname.vercel-dns.com', 'verified', TRUE
   ),
   (
-    'dom-finance', 'finance.javedelectronics.in', ARRAY[]::TEXT[], 'finance',
+    'dom-finance', 'finance.jemart.co.in', ARRAY[]::TEXT[], 'finance',
     'Finance Dashboard', 'COD reconciliation, dynamic UPI verification, rider remittances, GST taxation, payouts, and treasury ledger.',
     'all', TRUE, FALSE, TRUE, TRUE, 'operational_auth',
     ARRAY['finance', 'gst_taxation'],

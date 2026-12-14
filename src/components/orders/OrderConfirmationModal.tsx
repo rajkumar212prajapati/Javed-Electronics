@@ -24,6 +24,8 @@ export const OrderConfirmationModal: React.FC = () => {
   const {
     activeModal,
     setActiveModal,
+    isAuthenticated,
+    canAccessOrder,
     selectedOrderForModal,
     orders,
     settings,
@@ -36,7 +38,12 @@ export const OrderConfirmationModal: React.FC = () => {
   const [utrSuccess, setUtrSuccess] = useState<string | null>(null);
   const [copiedVpa, setCopiedVpa] = useState(false);
 
-  if (activeModal !== 'order_confirmation' || !selectedOrderForModal) {
+  if (
+    activeModal !== 'order_confirmation' ||
+    !isAuthenticated ||
+    !selectedOrderForModal ||
+    !canAccessOrder(selectedOrderForModal)
+  ) {
     return null;
   }
 

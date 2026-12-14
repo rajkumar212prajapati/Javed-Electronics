@@ -5,7 +5,7 @@ import type {
   DomainRuntimeConfig,
 } from '../types/domainRouting.ts';
 
-export const PRIMARY_ROOT_DOMAIN = 'javedelectronics.in';
+export const PRIMARY_ROOT_DOMAIN = 'jemart.co.in';
 export const VERCEL_APEX_IP = '76.76.21.21';
 export const VERCEL_CNAME_TARGET = 'cname.vercel-dns.com';
 
@@ -18,8 +18,8 @@ const DEFAULT_TIMESTAMP = '2026-12-13T00:00:00.000Z';
 export const DEFAULT_DOMAIN_MAPPINGS: DomainMappingRecord[] = [
   {
     id: 'dom-storefront',
-    hostname: 'www.javedelectronics.in',
-    aliases: ['javedelectronics.in'],
+    hostname: 'www.jemart.co.in',
+    aliases: ['jemart.co.in'],
     module: 'storefront',
     label: 'Customer Storefront',
     description: 'Public quick-commerce storefront, product catalog, cart, checkout, and customer account.',
@@ -52,8 +52,8 @@ export const DEFAULT_DOMAIN_MAPPINGS: DomainMappingRecord[] = [
   },
   {
     id: 'dom-admin',
-    hostname: 'admin.javedelectronics.in',
-    aliases: ['admin.jemart.co.in'],
+    hostname: 'admin.jemart.co.in',
+    aliases: [],
     module: 'admin',
     label: 'Admin Dashboard',
     description: 'Master executive console, RBAC governance, branches, legal compliance, dark store planning, and settings.',
@@ -87,8 +87,8 @@ export const DEFAULT_DOMAIN_MAPPINGS: DomainMappingRecord[] = [
   },
   {
     id: 'dom-warehouse',
-    hostname: 'warehouse.javedelectronics.in',
-    aliases: ['warehouse.jemart.co.in'],
+    hostname: 'warehouse.jemart.co.in',
+    aliases: [],
     module: 'warehouse',
     label: 'Warehouse Management System',
     description: 'FullfilmentOS (WMS), bin floor map, picklists, packer desk OTP login, inbound GRN, and Mother Hub FBA.',
@@ -117,8 +117,8 @@ export const DEFAULT_DOMAIN_MAPPINGS: DomainMappingRecord[] = [
   },
   {
     id: 'dom-store',
-    hostname: 'store.javedelectronics.in',
-    aliases: ['store.jemart.co.in'],
+    hostname: 'store.jemart.co.in',
+    aliases: [],
     module: 'store',
     label: 'Store Operations',
     description: 'Branch orders, POS counter checkout terminal, store inventory, counter pickup, and service store operations.',
@@ -152,8 +152,8 @@ export const DEFAULT_DOMAIN_MAPPINGS: DomainMappingRecord[] = [
   },
   {
     id: 'dom-rider',
-    hostname: 'rider.javedelectronics.in',
-    aliases: ['rider.jemart.co.in'],
+    hostname: 'rider.jemart.co.in',
+    aliases: [],
     module: 'rider',
     label: 'Delivery Rider Application',
     description: 'Delivery partner portal, assigned orders, live route navigation, POD capture, dynamic QR COD, and earnings.',
@@ -174,8 +174,8 @@ export const DEFAULT_DOMAIN_MAPPINGS: DomainMappingRecord[] = [
   },
   {
     id: 'dom-ops',
-    hostname: 'ops.javedelectronics.in',
-    aliases: ['ops.jemart.co.in'],
+    hostname: 'ops.jemart.co.in',
+    aliases: [],
     module: 'ops',
     label: 'Operations Dashboard',
     description: 'Live dispatch control tower, courier fleet, Shiprocket express AWB, RTO exceptions, and SLA monitoring.',
@@ -204,8 +204,8 @@ export const DEFAULT_DOMAIN_MAPPINGS: DomainMappingRecord[] = [
   },
   {
     id: 'dom-finance',
-    hostname: 'finance.javedelectronics.in',
-    aliases: ['finance.jemart.co.in'],
+    hostname: 'finance.jemart.co.in',
+    aliases: [],
     module: 'finance',
     label: 'Finance Dashboard',
     description: 'COD reconciliation, dynamic UPI verification, rider remittances, GST taxation, payouts, and treasury ledger.',
@@ -234,8 +234,6 @@ export const DEV_PASSTHROUGH_HOST_SUFFIXES: string[] = [
   '.local',
   '.run.app',
   '.vercel.app',
-  'jemart.co.in',
-  'www.jemart.co.in',
 ];
 
 export const HOSTNAME_REGEX =
@@ -355,6 +353,7 @@ export const API_PREFIX_ALLOWED_DOMAIN_MODULES: Array<{
   modules: DomainModuleId[];
 }> = [
   { prefix: '/api/domains', modules: ['storefront', 'admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
+  { prefix: '/api/orders', modules: ['storefront', 'admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
   { prefix: '/api/health', modules: ['storefront', 'admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
   { prefix: '/api/admin/auth', modules: ['admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
   { prefix: '/api/rbac', modules: ['admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },

@@ -139,6 +139,41 @@ function loadStateFromDisk(): PersistedDomainState {
     ) {
       const parsed = JSON.parse(fs.readFileSync(DOMAIN_CONFIG_FILE, 'utf-8')) as Partial<PersistedDomainState>;
       if (Array.isArray(parsed.mappings) && parsed.mappings.length > 0) {
+        const expectedRoot =
+          normalizeHostname(process.env.PRIMARY_ROOT_DOMAIN || PRIMARY_ROOT_DOMAIN) || PRIMARY_ROOT_DOMAIN;
+        // If persisted file was from an older root domain, migrate system defaults cleanly while keeping non-conflicting custom domains
+        const isLegacyRoot =
+          parsed.primaryRootDomain &&
+          normalizeHostname(parsed.primaryRootDomain) !== expectedRoot;
+
+        if (isLegacyRoot) {
+          const defaultHosts = new Set<string>();
+          for (const def of DEFAULT_DOMAIN_MAPPINGS) {
+            defaultHosts.add(normalizeHostname(def.hostname));
+            for (const a of def.aliases || []) defaultHosts.add(normalizeHostname(a));
+          }
+          const preservedCustom = parsed.mappings.filter(
+            (m) =>
+              m.isCustomDomain &&
+              !m.isSystemDefault &&
+              !defaultHosts.has(normalizeHostname(m.hostname))
+          );
+          return {
+            primaryRootDomain: expectedRoot,
+            strictUnknownDomain404: parsed.strictUnknownDomain404 !== false,
+            mappings: [
+              ...DEFAULT_DOMAIN_MAPPINGS.map((m) => ({
+                ...m,
+                aliases: m.aliases ? [...m.aliases] : [],
+                requiredRbacModules: [...m.requiredRbacModules],
+                allowedRoles: [...m.allowedRoles],
+              })),
+              ...preservedCustom,
+            ],
+            updatedAt: new Date().toISOString(),
+          };
+        }
+
         // Ensure all 7 default mappings exist even if config file is older
         const merged = [...parsed.mappings];
         for (const def of DEFAULT_DOMAIN_MAPPINGS) {
@@ -521,7 +556,7 @@ export function getVercelDnsBlueprint() {
         fqdn: root,
         value: VERCEL_APEX_IP,
         ttl: 'Auto / 300',
-        purpose: 'Apex redirect to www.javedelectronics.in (Customer Storefront)',
+        purpose: `Apex redirect to www.${root} (Customer Storefront)`,
       },
       ...domainState.mappings.map((m) => {
         const sub = m.hostname.endsWith(`.${root}`)

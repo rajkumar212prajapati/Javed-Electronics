@@ -70,7 +70,7 @@ async function run() {
         DEVICE_TEST_ISOLATED: '1',
         WHATSAPP_TEST_ISOLATED: '1',
         ADMIN_API_PASSCODE: ADMIN_PASSCODE,
-        PRIMARY_ROOT_DOMAIN: 'javedelectronics.in',
+        PRIMARY_ROOT_DOMAIN: 'jemart.co.in',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
@@ -82,14 +82,14 @@ async function run() {
 
     // 1. All 7 canonical domains + apex alias resolve cleanly
     const expectedPairs: Array<[string, string]> = [
-      ['www.javedelectronics.in', 'storefront'],
-      ['javedelectronics.in', 'storefront'],
-      ['admin.javedelectronics.in', 'admin'],
-      ['warehouse.javedelectronics.in', 'warehouse'],
-      ['store.javedelectronics.in', 'store'],
-      ['rider.javedelectronics.in', 'rider'],
-      ['ops.javedelectronics.in', 'ops'],
-      ['finance.javedelectronics.in', 'finance'],
+      ['www.jemart.co.in', 'storefront'],
+      ['jemart.co.in', 'storefront'],
+      ['admin.jemart.co.in', 'admin'],
+      ['warehouse.jemart.co.in', 'warehouse'],
+      ['store.jemart.co.in', 'store'],
+      ['rider.jemart.co.in', 'rider'],
+      ['ops.jemart.co.in', 'ops'],
+      ['finance.jemart.co.in', 'finance'],
     ];
     for (const [host, expectedModule] of expectedPairs) {
       const r = await req('/api/domains/resolve', { host });
@@ -101,7 +101,7 @@ async function run() {
     console.log('  [PASS] 1. All 7 production domains + apex alias resolve to exact modules');
 
     // 2. Unknown domain returns HTTP 404 on /api/domains/resolve and protected /api/*
-    const unknownResolve = await req('/api/domains/resolve', { host: 'rogue.javedelectronics.in' });
+    const unknownResolve = await req('/api/domains/resolve', { host: 'rogue.jemart.co.in' });
     assert.equal(unknownResolve.res.status, 404);
     assert.equal(unknownResolve.json?.domainContext?.resolutionStatus, 'unknown_domain');
 
@@ -118,16 +118,16 @@ async function run() {
     // 4. Strict allowlisted CORS policy
     const allowedCors = await req('/api/domains/resolve', {
       method: 'OPTIONS',
-      host: 'admin.javedelectronics.in',
-      origin: 'https://finance.javedelectronics.in',
+      host: 'admin.jemart.co.in',
+      origin: 'https://finance.jemart.co.in',
     });
     assert.equal(allowedCors.res.status, 204);
-    assert.equal(allowedCors.res.headers.get('access-control-allow-origin'), 'https://finance.javedelectronics.in');
+    assert.equal(allowedCors.res.headers.get('access-control-allow-origin'), 'https://finance.jemart.co.in');
     assert.equal(allowedCors.res.headers.get('access-control-allow-credentials'), 'true');
 
     const blockedCors = await req('/api/domains/resolve', {
       method: 'OPTIONS',
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       origin: 'https://evil-attacker.example.org',
     });
     assert.equal(blockedCors.res.status, 403);
@@ -136,7 +136,7 @@ async function run() {
 
     // 5. Backend API module isolation: storefront cannot invoke admin-only endpoints
     const storefrontBlocked = await req('/api/admin/auth/status', {
-      host: 'www.javedelectronics.in',
+      host: 'www.jemart.co.in',
     });
     assert.equal(storefrontBlocked.res.status, 403);
     assert.equal(storefrontBlocked.json?.code, 'DOMAIN_MODULE_FORBIDDEN');
@@ -145,8 +145,8 @@ async function run() {
     // 6. Super Admin login issues Bearer token + Cross-Subdomain HttpOnly Cookie
     const loginRes = await req('/api/admin/auth/login', {
       method: 'POST',
-      host: 'admin.javedelectronics.in',
-      origin: 'https://admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
+      origin: 'https://admin.jemart.co.in',
       xRequestedWith: true,
       body: { passcode: ADMIN_PASSCODE },
     });
@@ -157,15 +157,15 @@ async function run() {
     assert.ok(setCookieHeader.includes('HttpOnly'), 'Expected HttpOnly cookie');
     assert.ok(setCookieHeader.includes('Secure'), 'Expected Secure cookie');
     assert.ok(setCookieHeader.includes('SameSite=None'), 'Expected SameSite=None cookie');
-    assert.ok(setCookieHeader.includes('Domain=.javedelectronics.in'), 'Expected cross-subdomain root Domain=.javedelectronics.in');
+    assert.ok(setCookieHeader.includes('Domain=.jemart.co.in'), 'Expected cross-subdomain root Domain=.jemart.co.in');
 
     const cookiePair = setCookieHeader.split(';')[0];
     const adminToken = loginRes.json.token as string;
     console.log('  [PASS] 6. Login emits cross-subdomain HttpOnly/Secure/SameSite=None cookie');
 
-    // 7. Cross-subdomain cookie authenticates requests on finance.javedelectronics.in + CSRF guard
+    // 7. Cross-subdomain cookie authenticates requests on finance.jemart.co.in + CSRF guard
     const crossDomainRead = await req('/api/rbac/me', {
-      host: 'finance.javedelectronics.in',
+      host: 'finance.jemart.co.in',
       cookie: cookiePair,
     });
     assert.equal(crossDomainRead.res.status, 200);
@@ -174,7 +174,7 @@ async function run() {
     // Cookie-authenticated mutation WITHOUT allowed Origin or X-Requested-With is rejected
     const csrfBlocked = await req('/api/domains/custom', {
       method: 'POST',
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       cookie: cookiePair,
       body: { hostname: 'csrf-test.example.in', module: 'store' },
     });
@@ -184,21 +184,21 @@ async function run() {
     // 8. RBAC role-to-domain isolation: delivery_staff blocked on admin & finance subdomains
     const riderSession = await req('/api/rbac/session/issue', {
       method: 'POST',
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       token: adminToken,
-      body: { id: 'rider-test-1', name: 'Test Rider', email: 'rider@javedelectronics.in', role: 'delivery_staff' },
+      body: { id: 'rider-test-1', name: 'Test Rider', email: 'rider@jemart.co.in', role: 'delivery_staff' },
     });
     assert.equal(riderSession.res.status, 200);
     const riderToken = riderSession.json.token as string;
 
     const riderOnAdminConfig = await req('/api/domains/config', {
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       token: riderToken,
     });
     assert.equal(riderOnAdminConfig.res.status, 403);
 
     const riderOnFinance = await req('/api/affiliate/dashboard', {
-      host: 'finance.javedelectronics.in',
+      host: 'finance.jemart.co.in',
       token: riderToken,
     });
     assert.equal(riderOnFinance.res.status, 403);
@@ -207,7 +207,7 @@ async function run() {
     // 9. Custom domain full CRUD lifecycle + system domain deletion protection
     const addCustom = await req('/api/domains/custom', {
       method: 'POST',
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       token: adminToken,
       body: {
         hostname: 'b2b.partner-electronics.in',
@@ -228,7 +228,7 @@ async function run() {
     // Disable custom domain -> resolves as 404
     const disableCustom = await req(`/api/domains/${customId}`, {
       method: 'PATCH',
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       token: adminToken,
       body: { isActive: false },
     });
@@ -241,7 +241,7 @@ async function run() {
     // Core domain cannot be deleted
     const deleteCore = await req('/api/domains/dom-storefront', {
       method: 'DELETE',
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       token: adminToken,
     });
     assert.equal(deleteCore.res.status, 400);
@@ -249,7 +249,7 @@ async function run() {
     // Delete custom domain cleanly
     const deleteCustom = await req(`/api/domains/${customId}`, {
       method: 'DELETE',
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       token: adminToken,
     });
     assert.equal(deleteCustom.res.status, 200);
@@ -258,16 +258,16 @@ async function run() {
     // 10. Logout invalidates session token & clears cross-subdomain cookie
     const logoutRes = await req('/api/domains/session/logout', {
       method: 'POST',
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       cookie: cookiePair,
-      origin: 'https://admin.javedelectronics.in',
+      origin: 'https://admin.jemart.co.in',
     });
     assert.equal(logoutRes.res.status, 200);
     const clearCookie = logoutRes.res.headers.get('set-cookie') || '';
     assert.ok(clearCookie.includes('Max-Age=0'), 'Expected Max-Age=0 cookie clearance');
 
     const postLogoutMe = await req('/api/rbac/me', {
-      host: 'admin.javedelectronics.in',
+      host: 'admin.jemart.co.in',
       cookie: cookiePair,
     });
     assert.equal(postLogoutMe.res.status, 401);

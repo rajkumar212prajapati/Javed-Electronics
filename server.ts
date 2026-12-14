@@ -55,6 +55,10 @@ import { domainService } from './src/server/domainService.ts';
 import { isValidHostname, normalizeHostname } from './src/config/domains.ts';
 import { evaluateDomainModuleAccess } from './src/utils/domainRouter.ts';
 import type { ResolvedDomainContext } from './src/types/domainRouting.ts';
+import { orderSecurityService } from './src/server/orderSecurityService.ts';
+import type { ServerOrderSubject } from './src/server/orderSecurityService.ts';
+import { INITIAL_ACCOUNTS } from './src/data/mockData.ts';
+import { ORDER_ACCESS_DENIED_MESSAGE } from './src/utils/orderSecurity.ts';
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -744,11 +748,13 @@ app.post('/api/admin/auth/logout', (req, res) => {
     const token = authHeader.slice(7).trim();
     activeAdminSessions.delete(token);
     activeRbacSessions.delete(token);
+    orderSecurityService.revokeTokensForSession(token);
   }
   const cookies = parseCookiesFromHeader(req.get('cookie'));
   if (cookies[SESSION_COOKIE_NAME]) {
     activeAdminSessions.delete(cookies[SESSION_COOKIE_NAME]);
     activeRbacSessions.delete(cookies[SESSION_COOKIE_NAME]);
+    orderSecurityService.revokeTokensForSession(cookies[SESSION_COOKIE_NAME]);
   }
   clearCrossSubdomainSessionCookie(req, res);
   appendServerAuditLog({
@@ -784,10 +790,11 @@ app.post('/api/rbac/session/issue', adminAuthLimiter, requireRbacPermission('rba
   if (!roleExists) {
     return res.status(400).json({ ok: false, error: 'Requested role does not exist or is inactive.' });
   }
-  const subject: RbacSubject = {
+  const subject: ServerOrderSubject = {
     id: String(body.id || `usr-${crypto.randomBytes(4).toString('hex')}`).slice(0, 80),
     name: String(body.name || role).slice(0, 120),
     email: String(body.email || `${role}@javed-electronics.in`).slice(0, 150),
+    phone: body.phone ? String(body.phone).slice(0, 32) : undefined,
     role,
     additionalRoles: Array.isArray(body.additionalRoles)
       ? body.additionalRoles.map((r: unknown) => String(r)).slice(0, 10)
@@ -7020,14 +7027,259 @@ app.post('/api/domains/session/logout', (req, res) => {
     const token = authHeader.slice(7).trim();
     activeAdminSessions.delete(token);
     activeRbacSessions.delete(token);
+    orderSecurityService.revokeTokensForSession(token);
   }
   const cookies = parseCookiesFromHeader(req.get('cookie'));
   if (cookies[SESSION_COOKIE_NAME]) {
     activeAdminSessions.delete(cookies[SESSION_COOKIE_NAME]);
     activeRbacSessions.delete(cookies[SESSION_COOKIE_NAME]);
+    orderSecurityService.revokeTokensForSession(cookies[SESSION_COOKIE_NAME]);
   }
   clearCrossSubdomainSessionCookie(req, res);
   return res.json({ ok: true });
+});
+
+// ============================================================================
+// HARDENED CUSTOMER ORDER SECURITY, ISOLATION & OPAQUE ACCESS TOKEN APIs
+// - Strictly blocks unauthenticated access (401)
+// - Enforces per-customer data isolation (zero cross-customer IDOR / metadata leak)
+// - Issues session-bound opaque access tokens instead of guessable order IDs in URLs
+// ============================================================================
+
+const orderLookupLimiter = createRateLimiter(45, 5 * 60 * 1000);
+
+function extractRawSessionToken(req: express.Request): string {
+  const authHeader = req.get('authorization') || '';
+  if (authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  const cookies = parseCookiesFromHeader(req.get('cookie'));
+  return cookies[SESSION_COOKIE_NAME] || '';
+}
+
+function requireAuthenticatedOrderSubject(
+  req: express.Request,
+  res: express.Response
+): { subject: ServerOrderSubject; rawToken: string } | null {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+
+  const subject = resolveServerRbacSubject(req) as ServerOrderSubject | null;
+  const rawToken = extractRawSessionToken(req);
+
+  if (!subject || !subject.isAuthenticated || subject.isActive === false || !rawToken) {
+    appendServerAuditLog({
+      userId: 'anonymous',
+      userName: 'Unauthenticated Visitor',
+      role: 'anonymous',
+      eventType: 'unauthorized_access',
+      action: 'orders.unauthenticated_access_blocked',
+      module: 'orders',
+      recordRef: `${req.method} ${req.originalUrl}`,
+      ipAddress: getClientIp(req),
+      status: 'denied',
+      detail: `Blocked unauthenticated access to ${req.method} ${req.path}.`,
+    });
+    res.status(401).json({
+      ok: false,
+      code: 'AUTH_REQUIRED',
+      error: 'Authentication required. Please sign in to access your orders.',
+    });
+    return null;
+  }
+
+  return { subject, rawToken };
+}
+
+// Customer password login -> server-signed customer-only RBAC session (never elevates role)
+app.post('/api/orders/session/customer', adminAuthLimiter, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const identifier = String(req.body?.identifier || '').trim().toLowerCase();
+  const password = String(req.body?.password || '').trim();
+  if (!identifier || !password) {
+    return res.status(400).json({ ok: false, error: 'Identifier and password are required.' });
+  }
+
+  const cleanDigits = identifier.replace(/\D/g, '');
+  const matched = INITIAL_ACCOUNTS.find((acc) => {
+    if (acc.role !== 'customer') return false;
+    const emailMatch = acc.email.toLowerCase() === identifier;
+    const phoneDigits = acc.phone.replace(/\D/g, '');
+    const phoneMatch =
+      cleanDigits.length >= 10 &&
+      phoneDigits.length >= 10 &&
+      phoneDigits.slice(-10) === cleanDigits.slice(-10);
+    return emailMatch || phoneMatch;
+  });
+
+  if (!matched || !matched.password) {
+    return res.status(401).json({ ok: false, error: 'Invalid customer credentials.' });
+  }
+
+  const expectedHash = crypto.createHash('sha256').update(matched.password).digest();
+  const providedHash = crypto.createHash('sha256').update(password).digest();
+  if (!crypto.timingSafeEqual(expectedHash, providedHash)) {
+    return res.status(401).json({ ok: false, error: 'Invalid customer credentials.' });
+  }
+
+  if (matched.isActive === false || (matched.accountStatus && matched.accountStatus !== 'active')) {
+    return res.status(403).json({ ok: false, error: 'Customer account is not active.' });
+  }
+
+  const subject: ServerOrderSubject = {
+    id: matched.id,
+    name: matched.name,
+    email: matched.email,
+    phone: matched.phone,
+    role: 'customer',
+    isAuthenticated: true,
+    isActive: true,
+    adminApprovalStatus: 'approved',
+  };
+
+  const token = issueRbacBearerToken(subject);
+  setCrossSubdomainSessionCookie(req, res, token);
+  appendServerAuditLog({
+    userId: subject.id,
+    userName: subject.name,
+    role: 'customer',
+    eventType: 'auth_login',
+    action: 'customer_order_session_login',
+    module: 'auth',
+    ipAddress: getClientIp(req),
+    status: 'success',
+    detail: 'Issued server-signed customer session for isolated order access.',
+  });
+  return res.json({ ok: true, token, subject });
+});
+
+// List strictly authenticated & owner-isolated orders (separated into active vs past buckets)
+app.get('/api/orders/my', async (req, res) => {
+  const auth = requireAuthenticatedOrderSubject(req, res);
+  if (!auth) return;
+
+  const bucketRaw = String(req.query?.bucket || 'all').trim().toLowerCase();
+  const bucket: 'all' | 'active' | 'past' =
+    bucketRaw === 'active' || bucketRaw === 'past' ? bucketRaw : 'all';
+
+  const views = await orderSecurityService.listOrdersForSubject(auth.subject, auth.rawToken, bucket);
+  const activeOrders = views.filter((v) => v.bucket === 'active');
+  const pastOrders = views.filter((v) => v.bucket === 'past');
+
+  return res.json({
+    ok: true,
+    bucket,
+    total: views.length,
+    activeCount: activeOrders.length,
+    pastCount: pastOrders.length,
+    orders: views,
+    activeOrders,
+    pastOrders,
+  });
+});
+
+// Resolve an order strictly via opaque, session-bound non-guessable token
+app.get('/api/orders/access/:token', orderLookupLimiter, (req, res) => {
+  const auth = requireAuthenticatedOrderSubject(req, res);
+  if (!auth) return;
+
+  const opaqueToken = String(req.params.token || '').trim();
+  const result = orderSecurityService.resolveOrderByOpaqueToken(
+    opaqueToken,
+    auth.subject,
+    auth.rawToken
+  );
+
+  if (!result.ok) {
+    if (result.reason === 'cross_customer') {
+      appendServerAuditLog({
+        userId: auth.subject.id,
+        userName: auth.subject.name,
+        role: auth.subject.role,
+        eventType: 'unauthorized_access',
+        action: 'orders.cross_customer_token_blocked',
+        module: 'orders',
+        recordRef: opaqueToken.slice(0, 16),
+        ipAddress: getClientIp(req),
+        status: 'denied',
+        detail: 'Blocked attempt to access another customer order via opaque session token.',
+      });
+    }
+    return res.status(404).json({ ok: false, error: ORDER_ACCESS_DENIED_MESSAGE });
+  }
+
+  return res.json({ ok: true, accessToken: result.view.accessToken, bucket: result.view.bucket, order: result.view.order });
+});
+
+// Owner-scoped manual Order ID lookup (uniform 404 on missing OR cross-customer IDs)
+app.post('/api/orders/lookup', orderLookupLimiter, (req, res) => {
+  const auth = requireAuthenticatedOrderSubject(req, res);
+  if (!auth) return;
+
+  const orderId = String(req.body?.orderId || '').trim();
+  const result = orderSecurityService.lookupOrderByIdForSubject(
+    orderId,
+    auth.subject,
+    auth.rawToken
+  );
+
+  if (!result.ok) {
+    if (result.isCrossCustomerAttempt) {
+      appendServerAuditLog({
+        userId: auth.subject.id,
+        userName: auth.subject.name,
+        role: auth.subject.role,
+        eventType: 'unauthorized_access',
+        action: 'orders.cross_customer_idor_blocked',
+        module: 'orders',
+        recordRef: orderId.slice(0, 64),
+        ipAddress: getClientIp(req),
+        status: 'denied',
+        detail: `Blocked cross-customer Order ID lookup attempt by ${auth.subject.id}.`,
+      });
+    }
+    return res.status(404).json({ ok: false, error: ORDER_ACCESS_DENIED_MESSAGE });
+  }
+
+  return res.json({ ok: true, accessToken: result.view.accessToken, bucket: result.view.bucket, order: result.view.order });
+});
+
+// Sync newly placed order bound strictly to the authenticated session userId
+app.post('/api/orders/sync', orderLookupLimiter, (req, res) => {
+  const auth = requireAuthenticatedOrderSubject(req, res);
+  if (!auth) return;
+
+  const payload = req.body?.order && typeof req.body.order === 'object' ? req.body.order : req.body;
+  const result = orderSecurityService.upsertOrderForSubject(payload || {}, auth.subject, auth.rawToken);
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.status(201).json({
+    ok: true,
+    accessToken: result.view.accessToken,
+    bucket: result.view.bucket,
+    order: result.view.order,
+  });
+});
+
+// Block direct sequential/guessable URL enumeration on /api/orders/:orderId
+app.get('/api/orders/:orderId', orderLookupLimiter, (req, res) => {
+  const auth = requireAuthenticatedOrderSubject(req, res);
+  if (!auth) return;
+
+  appendServerAuditLog({
+    userId: auth.subject.id,
+    userName: auth.subject.name,
+    role: auth.subject.role,
+    eventType: 'unauthorized_access',
+    action: 'orders.direct_id_url_blocked',
+    module: 'orders',
+    recordRef: String(req.params.orderId || '').slice(0, 64),
+    ipAddress: getClientIp(req),
+    status: 'denied',
+    detail: 'Blocked direct predictable Order ID URL request; opaque session token is required.',
+  });
+  return res.status(404).json({ ok: false, error: ORDER_ACCESS_DENIED_MESSAGE });
 });
 
 async function startServer() {

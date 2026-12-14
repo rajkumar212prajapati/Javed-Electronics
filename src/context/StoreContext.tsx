@@ -19,6 +19,20 @@ import {
   evaluateAccess,
 } from '../utils/rbacEngine';
 import {
+  GUEST_USER_PROFILE,
+  ORDER_ACCESS_DENIED_MESSAGE,
+  canUserAccessOrder,
+  clearOpaqueOrderTokens,
+  clearSensitiveOrderCaches,
+  filterOrdersForUser,
+  getOrCreateOpaqueOrderToken,
+  inspectOrderUrlAttempt,
+  isActiveOrderStatus,
+  isPastOrderStatus,
+  resolveOpaqueOrderToken,
+  sanitizeOrderUrlInBrowser,
+} from '../utils/orderSecurity';
+import {
   generateTemporaryOperationalPassword,
   hashAccountPassword,
   verifyAccountPassword,
@@ -407,6 +421,17 @@ interface StoreContextType {
   categories: CategoryItem[];
   cart: CartItem[];
   orders: Order[];
+  authorizedOrders: Order[];
+  activeCustomerOrders: Order[];
+  pastCustomerOrders: Order[];
+  canAccessOrder: (order: Order | null | undefined) => boolean;
+  lookupOrderByIdSecure: (
+    orderId: string
+  ) => { ok: true; order: Order; accessToken: string } | { ok: false; error: string };
+  postLoginRedirectTarget: string | null;
+  setPostLoginRedirectTarget: (target: string | null) => void;
+  orderSecurityNotice: string | null;
+  setOrderSecurityNotice: (notice: string | null) => void;
   stockMovements: StockMovement[];
   campaigns: FestiveCampaign[];
   coupons: Coupon[];
@@ -2858,11 +2883,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => {
+    const savedAuth = localStorage.getItem(`${STORAGE_KEY_PREFIX}isAuthenticated`);
+    let isAuth = false;
+    try {
+      isAuth = savedAuth !== null ? Boolean(JSON.parse(savedAuth)) : false;
+    } catch {
+      isAuth = false;
+    }
+    if (!isAuth) {
+      return GUEST_USER_PROFILE;
+    }
     const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}user`);
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        const rawAddresses: Address[] = Array.isArray(parsed.savedAddresses) ? parsed.savedAddresses : INITIAL_USER.savedAddresses;
+        if (!parsed || !parsed.id || parsed.id === 'guest') {
+          return GUEST_USER_PROFILE;
+        }
+        const rawAddresses: Address[] = Array.isArray(parsed.savedAddresses) ? parsed.savedAddresses : [];
         const sanitizedAddresses: Address[] = rawAddresses.map((addr, idx) => {
           const isLegacyLucknow =
             isLegacyOrInvalidCoord(addr.coordinates) ||
@@ -2875,13 +2913,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             return idx === 0
               ? {
                   ...INITIAL_USER.savedAddresses[0],
-                  fullName: cleanCustomerName(parsed.name) || INITIAL_USER.name,
-                  phone: parsed.phone || INITIAL_USER.phone,
+                  fullName: cleanCustomerName(parsed.name) || parsed.name || '',
+                  phone: parsed.phone || '',
                 }
               : {
                   ...(INITIAL_USER.savedAddresses[1] || INITIAL_USER.savedAddresses[0]),
-                  fullName: cleanCustomerName(parsed.name) || INITIAL_USER.name,
-                  phone: parsed.phone || INITIAL_USER.phone,
+                  fullName: cleanCustomerName(parsed.name) || parsed.name || '',
+                  phone: parsed.phone || '',
                 };
           }
           return addr;
@@ -2890,13 +2928,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return {
           ...parsed,
           name: cleanCustomerName(parsed.name),
-          savedAddresses: sanitizedAddresses.length > 0 ? sanitizedAddresses : INITIAL_USER.savedAddresses,
+          savedAddresses: sanitizedAddresses,
         };
       } catch {
-        return INITIAL_USER;
+        return GUEST_USER_PROFILE;
       }
     }
-    return INITIAL_USER;
+    return GUEST_USER_PROFILE;
   });
 
   const [currentRole, setCurrentRoleState] = useState<Role>(() => {
@@ -3962,6 +4000,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Modals state & Storefront-first home view state
   const [activeModal, setActiveModal] = useState<string | null>(null);
+  const [postLoginRedirectTarget, setPostLoginRedirectTarget] = useState<string | null>(null);
+  const [orderSecurityNotice, setOrderSecurityNotice] = useState<string | null>(null);
   const [isOperationalView, setIsOperationalView] = useState<boolean>(false);
   const [isPartnerPortalOpen, setIsPartnerPortalOpen] = useState<boolean>(false);
   const [authInitialMode, setAuthInitialMode] = useState<'customer_login' | 'customer_register' | 'staff_login'>('customer_login');
@@ -4560,8 +4600,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [cart]);
 
   useEffect(() => {
-    safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}orders`, JSON.stringify(orders));
-  }, [orders]);
+    // Never cache unfiltered order data in localStorage for unauthenticated visitors
+    if (!isAuthenticated || !currentUser?.id || currentUser.id === 'guest') {
+      try {
+        localStorage.removeItem(`${STORAGE_KEY_PREFIX}orders`);
+      } catch {}
+      return;
+    }
+    // For customer sessions, persist ONLY the authenticated customer's own orders
+    const ordersToPersist =
+      currentRole === 'customer'
+        ? filterOrdersForUser({
+            orders,
+            user: currentUser,
+            role: currentRole,
+            isAuthenticated,
+          })
+        : orders;
+    safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}orders`, JSON.stringify(ordersToPersist));
+  }, [orders, isAuthenticated, currentUser, currentRole]);
 
   useEffect(() => {
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}stockMovements`, JSON.stringify(stockMovements));
@@ -4604,8 +4661,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [settings]);
 
   useEffect(() => {
+    if (!isAuthenticated || !currentUser?.id || currentUser.id === 'guest') {
+      try {
+        localStorage.removeItem(`${STORAGE_KEY_PREFIX}user`);
+      } catch {}
+      return;
+    }
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}user`, JSON.stringify(currentUser));
-  }, [currentUser]);
+  }, [currentUser, isAuthenticated]);
 
   useEffect(() => {
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}currentRole`, currentRole);
@@ -4677,20 +4740,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}brandingHistory`, JSON.stringify(brandingHistory));
   }, [brandingHistory]);
 
-  // Check URL query parameters for deep linking (e.g. ?trackOrder=JE-2026-000101)
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const trackId = params.get('trackOrder');
-      if (trackId) {
-        const found = orders.find((o) => o.id === trackId);
-        if (found) {
-          setSelectedOrderForModal(found);
-          setActiveModal('order_tracking');
-        }
-      }
-    }
-  }, [orders]);
+  // Removed insecure unauthenticated ?trackOrder= deep-link bypass.
+  // Order URL inspection, sanitization, and authentication gating are enforced below
+  // once RBAC permissions and strict customer isolation helpers are initialized.
 
   // Cart financial calculations
   const cartSubtotal = useMemo(() => {
@@ -5990,6 +6042,210 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return evaluateAccess(currentRbacSubject, module, action, rbacRoles, resource);
   };
 
+  // ============================================================================
+  // STRICT ORDER AUTHENTICATION, CUSTOMER ISOLATION & OPAQUE URL ENFORCEMENT
+  // ============================================================================
+  const canAccessOrder = (order: Order | null | undefined): boolean => {
+    return canUserAccessOrder({
+      order,
+      user: currentUser,
+      role: currentRole,
+      isAuthenticated,
+      checkPermission: (m, a) => checkPermission(m, a).allowed,
+    });
+  };
+
+  const scopedOrders: Order[] = useMemo(() => {
+    return filterOrdersForUser({
+      orders,
+      user: currentUser,
+      role: currentRole,
+      isAuthenticated,
+      checkPermission: (m, a) => checkPermission(m, a).allowed,
+    });
+  }, [orders, currentUser, currentRole, isAuthenticated, currentRbacSubject, rbacRoles]);
+
+  const activeCustomerOrders: Order[] = useMemo(
+    () => scopedOrders.filter((o) => isActiveOrderStatus(o.orderStatus)),
+    [scopedOrders]
+  );
+
+  const pastCustomerOrders: Order[] = useMemo(
+    () => scopedOrders.filter((o) => isPastOrderStatus(o.orderStatus)),
+    [scopedOrders]
+  );
+
+  const lookupOrderByIdSecure = (
+    orderIdInput: string
+  ): { ok: true; order: Order; accessToken: string } | { ok: false; error: string } => {
+    if (!isAuthenticated || !currentUser?.id || currentUser.id === 'guest') {
+      return { ok: false, error: ORDER_ACCESS_DENIED_MESSAGE };
+    }
+    const clean = String(orderIdInput || '').trim();
+    if (!clean) {
+      return { ok: false, error: ORDER_ACCESS_DENIED_MESSAGE };
+    }
+
+    // 1. Check only within strictly authorized orders
+    const ownedMatch = scopedOrders.find(
+      (o) =>
+        o.id.toLowerCase() === clean.toLowerCase() ||
+        o.invoiceNumber.toLowerCase() === clean.toLowerCase()
+    );
+    if (ownedMatch) {
+      const accessToken = getOrCreateOpaqueOrderToken(ownedMatch.id, currentUser.id);
+      return { ok: true, order: ownedMatch, accessToken };
+    }
+
+    // 2. If the Order ID exists for ANOTHER customer, log a denied IDOR audit event
+    // without leaking any existence or metadata back to the caller
+    const crossCustomerExists = orders.some(
+      (o) =>
+        o.id.toLowerCase() === clean.toLowerCase() ||
+        o.invoiceNumber.toLowerCase() === clean.toLowerCase()
+    );
+    if (crossCustomerExists) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'orders.cross_customer_lookup_blocked',
+        module: 'orders',
+        recordRef: clean.slice(0, 64),
+        status: 'denied',
+        detail: `Blocked cross-customer order lookup attempt by user ${currentUser.id} (${currentRole}).`,
+      });
+    }
+
+    return { ok: false, error: ORDER_ACCESS_DENIED_MESSAGE };
+  };
+
+  const setSelectedOrderForModalSafe = (order: Order | null) => {
+    if (!order) {
+      setSelectedOrderForModal(null);
+      return;
+    }
+    if (!canAccessOrder(order)) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'orders.unauthorized_selection_blocked',
+        module: 'orders',
+        recordRef: order.id,
+        status: 'denied',
+        detail: 'Blocked unauthorized order selection in modal state.',
+      });
+      setSelectedOrderForModal(null);
+      setOrderSecurityNotice(ORDER_ACCESS_DENIED_MESSAGE);
+      return;
+    }
+    setOrderSecurityNotice(null);
+    setSelectedOrderForModal(order);
+  };
+
+  const PROTECTED_ORDER_MODALS = new Set([
+    'order_tracking',
+    'customer_account',
+    'invoice',
+    'order_confirmation',
+  ]);
+
+  const setActiveModalSafe = (modal: string | null) => {
+    if (modal && PROTECTED_ORDER_MODALS.has(modal) && !isAuthenticated) {
+      clearSensitiveOrderCaches();
+      setSelectedOrderForModal(null);
+      setPostLoginRedirectTarget(modal === 'order_tracking' ? 'order_tracking' : 'customer_account');
+      setOrderSecurityNotice('Please sign in to your customer account to view and track your orders.');
+      setAuthInitialMode('customer_login');
+      setActiveModal('auth');
+      sanitizeOrderUrlInBrowser('/');
+      return;
+    }
+    if (modal === 'order_tracking' || modal === 'customer_account') {
+      sanitizeOrderUrlInBrowser('/orders');
+    } else if (modal === null && typeof window !== 'undefined' && window.location.pathname.startsWith('/orders')) {
+      sanitizeOrderUrlInBrowser('/');
+    }
+    setActiveModal(modal);
+  };
+
+  // Clear selected order immediately if user signs out or loses ownership
+  useEffect(() => {
+    if (!isAuthenticated) {
+      if (selectedOrderForModal) {
+        setSelectedOrderForModal(null);
+      }
+      if (activeModal && PROTECTED_ORDER_MODALS.has(activeModal)) {
+        setPostLoginRedirectTarget(activeModal === 'order_tracking' ? 'order_tracking' : 'customer_account');
+        setOrderSecurityNotice('Please sign in to your customer account to view your orders.');
+        setAuthInitialMode('customer_login');
+        setActiveModal('auth');
+      }
+    } else if (selectedOrderForModal && !canAccessOrder(selectedOrderForModal)) {
+      setSelectedOrderForModal(null);
+    }
+  }, [isAuthenticated, currentUser, currentRole]);
+
+  // Hardened Order URL interceptor:
+  // - Strips dynamic sequential order IDs, phone numbers & customer IDs from browser URL
+  // - Redirects unauthenticated visitors straight to Customer Login and clears cached state
+  // - Accepts ONLY session-bound opaque order tokens belonging to the logged-in user
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const inspection = inspectOrderUrlAttempt(window.location.pathname, window.location.search);
+    if (
+      !inspection.isOrdersPath &&
+      !inspection.hadDynamicOrderSegment &&
+      !inspection.hadSensitiveQueryParams
+    ) {
+      return;
+    }
+
+    if (!isAuthenticated) {
+      clearSensitiveOrderCaches();
+      setSelectedOrderForModal(null);
+      sanitizeOrderUrlInBrowser('/');
+      setPostLoginRedirectTarget(inspection.isTrackingShortcut ? 'order_tracking' : 'customer_account');
+      setOrderSecurityNotice('Sign in to your account to securely view and track your orders.');
+      setAuthInitialMode('customer_login');
+      setActiveModal('auth');
+      return;
+    }
+
+    if (inspection.hadDynamicOrderSegment || inspection.hadSensitiveQueryParams) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'orders.unsafe_url_param_stripped',
+        module: 'routing',
+        recordRef: inspection.blockedRawValues.join(', ').slice(0, 120),
+        status: 'denied',
+        detail: 'Stripped direct/predictable order identifier or customer query parameter from URL.',
+      });
+      sanitizeOrderUrlInBrowser('/orders');
+      setSelectedOrderForModal(null);
+      setOrderSecurityNotice(ORDER_ACCESS_DENIED_MESSAGE);
+      setActiveModal(inspection.isTrackingShortcut ? 'order_tracking' : 'customer_account');
+      return;
+    }
+
+    if (inspection.opaqueTokenFromPath) {
+      const resolvedId = resolveOpaqueOrderToken(inspection.opaqueTokenFromPath, currentUser.id);
+      const matched = resolvedId ? scopedOrders.find((o) => o.id === resolvedId) : undefined;
+      sanitizeOrderUrlInBrowser('/orders');
+      if (matched) {
+        setSelectedOrderForModal(matched);
+        setOrderSecurityNotice(null);
+        setActiveModal('order_tracking');
+      } else {
+        setSelectedOrderForModal(null);
+        setOrderSecurityNotice(ORDER_ACCESS_DENIED_MESSAGE);
+        setActiveModal('order_tracking');
+      }
+      return;
+    }
+
+    // Clean authenticated /orders or /track visit
+    sanitizeOrderUrlInBrowser('/orders');
+    setActiveModal(inspection.isTrackingShortcut ? 'order_tracking' : 'customer_account');
+  }, [isAuthenticated, currentUser.id, scopedOrders]);
+
   const securityHealthReport: RbacSecurityHealthReport = useMemo(() => {
     return computeSecurityHealthReport({
       accounts,
@@ -6489,9 +6745,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       upiAppSelected?: string;
     }
   ) => {
+    if (!isAuthenticated) {
+      return { success: false, message: 'Authentication required to submit payment proof.' };
+    }
     const targetOrder = orders.find((o) => o.id === orderId);
-    if (!targetOrder) {
-      return { success: false, message: `Order ${orderId} not found.` };
+    if (!targetOrder || !canAccessOrder(targetOrder)) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'orders.utr_submit_blocked',
+        module: 'orders',
+        recordRef: orderId,
+        status: 'denied',
+        detail: 'Blocked unauthorized UPI UTR submission attempt.',
+      });
+      return { success: false, message: ORDER_ACCESS_DENIED_MESSAGE };
     }
     const normalizedUtr = normalizeUtr(proof.utrNumber);
     if (!isValidUtrFormat(normalizedUtr)) {
@@ -7784,6 +8051,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const requestOrderCancellation = (orderId: string, reason: string) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (!isAuthenticated || !targetOrder || !canAccessOrder(targetOrder)) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'orders.cancel_blocked',
+        module: 'orders',
+        recordRef: orderId,
+        status: 'denied',
+        detail: 'Blocked unauthorized order cancellation attempt.',
+      });
+      return;
+    }
     updateOrderStatus(orderId, 'cancelled', reason, 'Customer Request');
   };
 
@@ -8138,6 +8417,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ) => {
     const nowIso = new Date().toISOString();
     const targetOrder = orders.find((o) => o.id === orderId);
+    if (!isAuthenticated || !targetOrder || !canAccessOrder(targetOrder)) {
+      logRbacAudit({
+        eventType: 'unauthorized_access',
+        action: 'orders.return_request_blocked',
+        module: 'orders',
+        recordRef: orderId,
+        status: 'denied',
+        detail: 'Blocked unauthorized order return request attempt.',
+      });
+      return;
+    }
 
     const summaryParts: string[] = [reason];
     if (details?.sku || details?.serialNumber) {
@@ -10140,6 +10430,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       prev.map((a) => (a.id === account.id ? { ...a, lastLoginAt: nowIso } : a))
     );
 
+    clearOpaqueOrderTokens();
+    setSelectedOrderForModal(null);
+
+    const isSeededInitialUser =
+      account.email.toLowerCase() === INITIAL_USER.email.toLowerCase();
+
     const profile: UserProfile = {
       id: account.id,
       name: account.name,
@@ -10151,8 +10447,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       storeId: account.outletId,
       posCounterCode: account.posCounterCode,
       referralCode: account.referralCode || `JAVED-${account.name.slice(0, 3).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
-      savedAddresses: currentUser.savedAddresses || [],
-      rewardBalance: currentUser.rewardBalance || 350,
+      // Never inherit a previous user's savedAddresses or rewardBalance
+      savedAddresses: isSeededInitialUser ? INITIAL_USER.savedAddresses : [],
+      rewardBalance: account.rewardBalance ?? (isSeededInitialUser ? INITIAL_USER.rewardBalance : 0),
+      jeCashBalance: isSeededInitialUser ? INITIAL_USER.jeCashBalance : 0,
       additionalRoles: account.additionalRoles,
       department: account.department,
       allowedDepartments: account.allowedDepartments,
@@ -10168,9 +10466,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setActiveOutletId(account.outletId);
     }
     setIsAuthenticated(true);
+    setOrderSecurityNotice(null);
     if (account.role !== 'customer') {
       setIsOperationalView(true);
       setIsPartnerPortalOpen(false);
+    } else if (typeof window !== 'undefined') {
+      // Establish server-signed customer order session cookie/token (non-blocking)
+      void fetch('/api/orders/session/customer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        credentials: 'include',
+        body: JSON.stringify({ identifier: account.email, password: cleanPass }),
+      }).catch(() => {
+        // Non-blocking fallback for client-only registered demo accounts
+      });
     }
 
     logRbacAudit({
@@ -11135,10 +11447,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       void recordDeviceLogout({ userId: currentUser.id });
     }
+    // Clear all cached order/customer PII, opaque tokens, and active modals immediately
+    clearSensitiveOrderCaches();
+    setSelectedOrderForModal(null);
+    setPostLoginRedirectTarget(null);
+    setOrderSecurityNotice(null);
+    if (activeModal && PROTECTED_ORDER_MODALS.has(activeModal)) {
+      setActiveModal(null);
+    }
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname.startsWith('/orders') || window.location.pathname.startsWith('/track')) {
+        sanitizeOrderUrlInBrowser('/');
+      }
+      void fetch('/api/domains/session/logout', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'include',
+      }).catch(() => {
+        // Ignore network errors during logout
+      });
+    }
     setIsAuthenticated(false);
     setIsOperationalView(false);
     setCurrentRoleState('customer');
-    setCurrentUser(INITIAL_USER);
+    setCurrentUser(GUEST_USER_PROFILE);
   };
 
   // Throttled server device session heartbeat & revocation monitor (never runs on mouse move)
@@ -11154,10 +11486,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           res.revocationReason ||
             'Your session on this device was ended or expired. Please sign in again to continue.'
         );
+        clearSensitiveOrderCaches();
+        setSelectedOrderForModal(null);
+        setPostLoginRedirectTarget(null);
+        if (activeModal && PROTECTED_ORDER_MODALS.has(activeModal)) {
+          setActiveModal(null);
+        }
         setIsAuthenticated(false);
         setIsOperationalView(false);
         setCurrentRoleState('customer');
-        setCurrentUser(INITIAL_USER);
+        setCurrentUser(GUEST_USER_PROFILE);
       }
     };
 
@@ -24783,7 +25121,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         products,
         categories,
         cart,
-        orders,
+        orders: scopedOrders,
+        authorizedOrders: scopedOrders,
+        activeCustomerOrders,
+        pastCustomerOrders,
+        canAccessOrder,
+        lookupOrderByIdSecure,
+        postLoginRedirectTarget,
+        setPostLoginRedirectTarget,
+        orderSecurityNotice,
+        setOrderSecurityNotice,
         stockMovements,
         campaigns,
         coupons,
@@ -24974,7 +25321,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         redeemReferralCode,
 
         activeModal,
-        setActiveModal,
+        setActiveModal: setActiveModalSafe,
         isOperationalView,
         setIsOperationalView,
         isPartnerPortalOpen,
@@ -24984,7 +25331,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         selectedProductForDetail,
         setSelectedProductForDetail,
         selectedOrderForModal,
-        setSelectedOrderForModal,
+        setSelectedOrderForModal: setSelectedOrderForModalSafe,
         qrModalData,
         openQrModal,
         closeQrModal,

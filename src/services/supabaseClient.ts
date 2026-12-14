@@ -58,14 +58,12 @@ let currentClientKey = '';
 function getCrossSubdomainCookieDomain(): string | null {
   if (typeof window === 'undefined') return null;
   const host = String(window.location.hostname || '').toLowerCase();
-  const rootDomain = String(env.VITE_PRIMARY_ROOT_DOMAIN || 'javedelectronics.in')
+  const rootDomain = String(env.VITE_PRIMARY_ROOT_DOMAIN || 'jemart.co.in')
     .trim()
     .toLowerCase();
-  const supportedRoots = Array.from(new Set([rootDomain, 'jemart.co.in'].filter(Boolean)));
-  for (const root of supportedRoots) {
-    if (host === root || host.endsWith(`.${root}`)) {
-      return `.${root}`;
-    }
+  if (!rootDomain) return null;
+  if (host === rootDomain || host.endsWith(`.${rootDomain}`)) {
+    return `.${rootDomain}`;
   }
   return null;
 }

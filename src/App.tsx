@@ -288,11 +288,15 @@ const AppContent: React.FC = () => {
     if (policyParam && validPolicies.includes(policyParam)) {
       openPolicyModal(policyParam);
     } else if (shortcutAction === 'track') {
-      setActiveModal('order_tracking');
+      if (isAuthenticated) {
+        setActiveModal('order_tracking');
+      } else {
+        setActiveModal('order_tracking'); // StoreContext gate clears cache, sanitizes URL & redirects to Customer Login
+      }
     } else if (shortcutAction === 'deals') {
       setActiveModal('maha_sale');
     }
-  }, [setActiveModal, openPolicyModal, currentRbacSubject, rbacRoles]);
+  }, [setActiveModal, openPolicyModal, currentRbacSubject, rbacRoles, isAuthenticated]);
 
   // 1. Unknown domain -> Dedicated HTTP 404 Unknown Domain Page
   if (domainContext.resolutionStatus === 'unknown_domain') {

@@ -4,16 +4,42 @@ import { formatINR, numberToIndianWords } from '../../utils/currency';
 import { Printer, X, Building2, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { loadGstCreditNotes, resolveSupplierStateFromSettings } from '../../utils/statutoryCompliance';
 
+import { ORDER_ACCESS_DENIED_MESSAGE } from '../../utils/orderSecurity';
+
 export const PrintableInvoice: React.FC = () => {
   const {
     activeModal,
     setActiveModal,
+    isAuthenticated,
+    canAccessOrder,
     selectedOrderForModal,
     settings,
   } = useStore();
 
-  if (activeModal !== 'invoice' || !selectedOrderForModal) {
+  if (activeModal !== 'invoice') {
     return null;
+  }
+
+  if (!isAuthenticated || !selectedOrderForModal || !canAccessOrder(selectedOrderForModal)) {
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl max-w-md w-full p-6 border border-slate-200 shadow-2xl text-center space-y-4">
+          <h3 className="text-base font-extrabold text-slate-900">Invoice Access Restricted</h3>
+          <p className="text-xs text-slate-600">
+            {isAuthenticated
+              ? ORDER_ACCESS_DENIED_MESSAGE
+              : 'Please sign in to your account to view or print your order invoice.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => setActiveModal(isAuthenticated ? null : 'auth')}
+            className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+          >
+            {isAuthenticated ? 'Close' : 'Sign In'}
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const order = selectedOrderForModal;

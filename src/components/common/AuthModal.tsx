@@ -43,6 +43,10 @@ export const AuthModal: React.FC = () => {
     resendCustomerSignupOtp,
     verifyCustomerSignupOtp,
     accounts,
+    postLoginRedirectTarget,
+    setPostLoginRedirectTarget,
+    orderSecurityNotice,
+    setOrderSecurityNotice,
   } = useStore();
 
   const [authMode, setAuthMode] = useState<'customer_login' | 'customer_register'>(
@@ -151,9 +155,16 @@ export const AuthModal: React.FC = () => {
     const res = loginUser(loginIdentifier, loginPassword);
     if (res.success) {
       setStatusMessage({ type: 'success', text: res.message });
+      const redirectAfterLogin = postLoginRedirectTarget;
+      setPostLoginRedirectTarget(null);
+      setOrderSecurityNotice(null);
       setTimeout(() => {
-        handleClose();
-      }, 1000);
+        if (redirectAfterLogin === 'order_tracking' || redirectAfterLogin === 'customer_account') {
+          setActiveModal(redirectAfterLogin);
+        } else {
+          handleClose();
+        }
+      }, 650);
     } else {
       setStatusMessage({ type: 'error', text: res.message });
     }
@@ -416,6 +427,14 @@ export const AuthModal: React.FC = () => {
             <span>Customer Register</span>
           </button>
         </div>
+
+        {/* Redirect Notice when gated from Orders / Tracking */}
+        {orderSecurityNotice && !statusMessage && (
+          <div className="mx-4 sm:mx-6 mt-4 p-3 rounded-xl text-xs font-semibold flex items-center gap-2 bg-blue-50 text-blue-800 border border-blue-200">
+            <Lock className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>{orderSecurityNotice}</span>
+          </div>
+        )}
 
         {/* Status Alert Notification */}
         {statusMessage && (

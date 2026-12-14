@@ -47,12 +47,25 @@ import {
   formatWarrantyClaimTypeLabel,
 } from '../../utils/warrantyPolicy';
 import { cleanCustomerName } from '../../utils/cleaners';
+import {
+  ORDER_ACCESS_DENIED_MESSAGE,
+  isActiveOrderStatus,
+  isPastOrderStatus,
+} from '../../utils/orderSecurity';
 
 export const OrderTrackingModal: React.FC = () => {
   const {
     activeModal,
     setActiveModal,
+    isAuthenticated,
+    setAuthInitialMode,
     orders,
+    activeCustomerOrders,
+    pastCustomerOrders,
+    canAccessOrder,
+    lookupOrderByIdSecure,
+    orderSecurityNotice,
+    setOrderSecurityNotice,
     selectedOrderForModal,
     setSelectedOrderForModal,
     settings,
@@ -65,6 +78,8 @@ export const OrderTrackingModal: React.FC = () => {
   } = useStore();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [orderListBucket, setOrderListBucket] = useState<'active' | 'past'>('active');
   const [cancelReason, setCancelReason] = useState('');
   const [returnReason, setReturnReason] = useState('');
   const [returnIssueType, setReturnIssueType] = useState<string>('damaged_in_transit');
@@ -86,9 +101,55 @@ export const OrderTrackingModal: React.FC = () => {
 
   if (activeModal !== 'order_tracking') return null;
 
-  const activeOrder = selectedOrderForModal
-    ? orders.find((o) => o.id === selectedOrderForModal.id) || selectedOrderForModal
-    : orders[0];
+  // Strict authentication gate: never render any order data to logged-out visitors
+  if (!isAuthenticated) {
+    return (
+      <div className="fixed inset-0 z-[70] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl max-w-md w-full p-6 border border-slate-200 shadow-2xl text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto border border-blue-100">
+            <Lock className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-extrabold text-slate-900">Sign In Required</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Order tracking, delivery updates, and invoices are protected. Please sign in to your customer account to view your orders.
+            </p>
+          </div>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setActiveModal(null)}
+              className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthInitialMode('customer_login');
+                setActiveModal('auth');
+              }}
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+            >
+              Sign In to View Orders
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const verifiedSelectedOrder =
+    selectedOrderForModal && canAccessOrder(selectedOrderForModal)
+      ? orders.find((o) => o.id === selectedOrderForModal.id) || selectedOrderForModal
+      : null;
+
+  const bucketOrders = orderListBucket === 'active' ? activeCustomerOrders : pastCustomerOrders;
+  const activeOrder =
+    verifiedSelectedOrder ||
+    bucketOrders[0] ||
+    orders[0] ||
+    null;
 
   const selectedReturnItem =
     activeOrder?.items.find((i) => i.productId === returnProductId) || activeOrder?.items[0];
@@ -150,19 +211,20 @@ export const OrderTrackingModal: React.FC = () => {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    setSearchError(null);
+    setOrderSecurityNotice(null);
     if (!searchQuery.trim()) return;
 
-    const query = searchQuery.trim().toLowerCase();
-    const found = orders.find(
-      (o) =>
-        o.id.toLowerCase() === query ||
-        o.customer.phone.replace(/\D/g, '').includes(query.replace(/\D/g, ''))
-    );
-
-    if (found) {
-      setSelectedOrderForModal(found);
+    const lookup = lookupOrderByIdSecure(searchQuery.trim());
+    if (lookup.ok) {
+      setSelectedOrderForModal(lookup.order);
+      setOrderListBucket(isPastOrderStatus(lookup.order.orderStatus) ? 'past' : 'active');
       setShowCancelBox(false);
       setShowReturnBox(false);
+      setSearchError(null);
+    } else {
+      // Uniform error message: never leaks whether Order ID belongs to another customer
+      setSearchError(ORDER_ACCESS_DENIED_MESSAGE);
     }
   };
 
@@ -361,28 +423,110 @@ export const OrderTrackingModal: React.FC = () => {
       {/* Scrollable Main Content */}
       <main className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 py-5 pb-24 sm:pb-12 space-y-4">
-          {/* Search Bar */}
-          <form
-            onSubmit={handleSearch}
-            className="bg-white p-3 rounded-xl border border-slate-200 flex gap-2"
-          >
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Order ID or Mobile Number"
-                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 font-mono"
-              />
+          {/* Authenticated Present / Active vs Past Orders Switcher (State-bound, zero URL params) */}
+          <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex bg-slate-100 p-1 rounded-lg gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderListBucket('active');
+                    setSearchError(null);
+                    if (activeCustomerOrders.length > 0 && (!activeOrder || !isActiveOrderStatus(activeOrder.orderStatus))) {
+                      setSelectedOrderForModal(activeCustomerOrders[0]);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                    orderListBucket === 'active'
+                      ? 'bg-white text-blue-700 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Present / Active ({activeCustomerOrders.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderListBucket('past');
+                    setSearchError(null);
+                    if (pastCustomerOrders.length > 0 && (!activeOrder || !isPastOrderStatus(activeOrder.orderStatus))) {
+                      setSelectedOrderForModal(pastCustomerOrders[0]);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                    orderListBucket === 'past'
+                      ? 'bg-white text-blue-700 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Past Orders ({pastCustomerOrders.length})
+                </button>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Account-isolated view
+              </span>
             </div>
-            <button
-              type="submit"
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer shrink-0"
-            >
-              Search
-            </button>
-          </form>
+
+            {bucketOrders.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {bucketOrders.slice(0, 8).map((ord) => {
+                  const isSelected = activeOrder?.id === ord.id;
+                  return (
+                    <button
+                      key={ord.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedOrderForModal(ord);
+                        setSearchError(null);
+                        setOrderSecurityNotice(null);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {ord.id}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Owner-Scoped Order ID Lookup */}
+            <form onSubmit={handleSearch} className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    if (searchError) setSearchError(null);
+                  }}
+                  placeholder="Enter your Order ID (e.g. JE-2026-000101)"
+                  className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 font-mono"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer shrink-0"
+              >
+                Find Order
+              </button>
+            </form>
+
+            {(searchError || orderSecurityNotice) && (
+              <div
+                role="alert"
+                className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2"
+              >
+                <ShieldOff className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{searchError || orderSecurityNotice}</span>
+              </div>
+            )}
+          </div>
 
           {activeOrder ? (
             <div className="space-y-4">

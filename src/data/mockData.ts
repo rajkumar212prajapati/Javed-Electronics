@@ -1,4 +1,4 @@
-import { CategoryItem, Coupon, FestiveCampaign, Order, Product, StockMovement, StoreSettings, UserProfile, UserAccount, DeliveryPincodeZone, BulkDiscountRule, ReferralProgramConfig, ReferralRecord, JeCashTransaction, PickupCounter } from '../types';
+import type { CategoryItem, Coupon, FestiveCampaign, Order, Product, StockMovement, StoreSettings, UserProfile, UserAccount, DeliveryPincodeZone, BulkDiscountRule, ReferralProgramConfig, ReferralRecord, JeCashTransaction, PickupCounter } from '../types/index.ts';
 
 export const INITIAL_CATEGORIES: CategoryItem[] = [
   {

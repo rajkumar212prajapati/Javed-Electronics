@@ -50,6 +50,10 @@ export const CustomerSupportChatbot: React.FC = () => {
   const {
     settings,
     orders,
+    isAuthenticated,
+    lookupOrderByIdSecure,
+    canAccessOrder,
+    setAuthInitialMode,
     cart,
     bulkDiscountRules,
     outlets,
@@ -139,6 +143,25 @@ export const CustomerSupportChatbot: React.FC = () => {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Clear cached chatbot messages & live session ID whenever user signs out
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setActiveLiveSessionId(null);
+      setMessages([
+        {
+          id: 'msg_welcome',
+          sender: 'bot',
+          text: defaultGreetingText,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+      try {
+        localStorage.removeItem('je_support_chat_history');
+        localStorage.removeItem('je_active_exec_session_id');
+      } catch {}
+    }
+  }, [isAuthenticated, defaultGreetingText]);
 
   const [escalationCountdownSec, setEscalationCountdownSec] = useState<number | null>(null);
 
@@ -355,13 +378,32 @@ export const CustomerSupportChatbot: React.FC = () => {
     try {
       const lowerText = textToSend.toLowerCase();
 
-      // 1. Direct Order Tracking Intelligence
-      // Check if user entered an Order ID pattern like JE-2026-XXXXXX or asked for their order
+      // 1. Direct Order Tracking Intelligence (Strictly Authenticated & Owner-Isolated)
       const orderIdMatch = textToSend.match(/JE-\d{4}-\d{6}/i);
       if (orderIdMatch) {
+        if (!isAuthenticated) {
+          const botMsg: ChatMessage = {
+            id: `msg_b_${Date.now()}`,
+            sender: 'bot',
+            text: 'For your privacy and account security, please sign in to your customer account first to view or track your orders.',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            actionButtons: [
+              {
+                label: 'Sign In to View Orders',
+                actionType: 'order_tracking',
+                iconType: 'package',
+              },
+            ],
+          };
+          setMessages((prev) => [...prev, botMsg]);
+          setIsLoading(false);
+          return;
+        }
+
         const targetId = orderIdMatch[0].toUpperCase();
-        const matchedOrder = orders.find((o) => o.id.toUpperCase() === targetId);
-        if (matchedOrder) {
+        const lookup = lookupOrderByIdSecure(targetId);
+        if (lookup.ok) {
+          const matchedOrder = lookup.order;
           const statusLabel = matchedOrder.orderStatus.replace(/_/g, ' ').toUpperCase();
           const itemCount = matchedOrder.items.reduce((s, i) => s + i.quantity, 0);
           const reply = `I found your Order **#${matchedOrder.id}**!\n\n• **Status:** ${statusLabel}\n• **Items:** ${itemCount} items (${matchedOrder.items.map((i) => i.productName).slice(0, 2).join(', ')}${itemCount > 2 ? '...' : ''})\n• **Order Total:** ${formatINR(matchedOrder.finalTotal)}\n• **Delivery Slot:** ${matchedOrder.deliverySlot || 'Express Hyperlocal'}\n${matchedOrder.deliveryStaffName ? `• **Delivery Rider:** ${matchedOrder.deliveryStaffName}` : ''}\n\nClick below to view live road tracking or download your tax invoice.`;
@@ -379,6 +421,17 @@ export const CustomerSupportChatbot: React.FC = () => {
                 iconType: 'package',
               },
             ],
+          };
+          setMessages((prev) => [...prev, botMsg]);
+          setIsLoading(false);
+          return;
+        } else {
+          // Uniform error message: never reveal whether the Order ID belongs to another customer
+          const botMsg: ChatMessage = {
+            id: `msg_b_${Date.now()}`,
+            sender: 'bot',
+            text: 'Order not found or access denied. You can only view orders placed from your signed-in account.',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           };
           setMessages((prev) => [...prev, botMsg]);
           setIsLoading(false);
@@ -584,9 +637,18 @@ export const CustomerSupportChatbot: React.FC = () => {
 
   const handleActionClick = (btn: ChatMessageAction) => {
     if (btn.actionType === 'order_tracking') {
-      const orderToTrack = orders.find((o) => o.id === btn.orderId) || orders[0];
-      if (orderToTrack) {
+      if (!isAuthenticated) {
+        setAuthInitialMode('customer_login');
+        setActiveModal('auth');
+        return;
+      }
+      const orderToTrack = btn.orderId
+        ? orders.find((o) => o.id === btn.orderId && canAccessOrder(o))
+        : orders[0];
+      if (orderToTrack && canAccessOrder(orderToTrack)) {
         setSelectedOrderForModal(orderToTrack);
+      } else {
+        setSelectedOrderForModal(null);
       }
       setActiveModal('order_tracking');
     } else if (btn.actionType === 'pincode_check') {

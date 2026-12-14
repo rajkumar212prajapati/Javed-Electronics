@@ -68,13 +68,22 @@ import type {
   UserGranularConsentRecord,
 } from '../../types/compliance';
 import { MyDevicesPanel } from './MyDevicesPanel';
+import {
+  doesOrderBelongToCustomer,
+  isActiveOrderStatus,
+  isPastOrderStatus,
+} from '../../utils/orderSecurity';
 
 export const CustomerAccountModal: React.FC = () => {
   const {
     activeModal,
     setActiveModal,
+    isAuthenticated,
+    setAuthInitialMode,
     currentUser,
     orders,
+    orderSecurityNotice,
+    setOrderSecurityNotice,
     wishlist,
     toggleWishlist,
     products,
@@ -100,6 +109,7 @@ export const CustomerAccountModal: React.FC = () => {
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<'orders' | 'jecash' | 'referrals' | 'wishlist' | 'coupons' | 'profile' | 'security' | 'privacy'>('orders');
+  const [ordersSubTab, setOrdersSubTab] = useState<'active' | 'past' | 'all'>('all');
   const [privacyPrefs, setPrivacyPrefs] = useState<PrivacyConsentPreferences>(() => loadPrivacyPreferences());
   const [deletionRequests, setDeletionRequests] = useState<AccountDeletionRequestRecord[]>(() =>
     loadAccountDeletionRequests()
@@ -163,38 +173,28 @@ export const CustomerAccountModal: React.FC = () => {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  // Strict Customer Privacy: Customer can only see their own placed orders
+  // Strict Customer Isolation: ONLY orders belonging to the authenticated customer's
+  // verified userId / phone / email — NEVER matches by customer name (prevents IDOR).
   const myOrders = useMemo(() => {
-    if (!currentUser) return [];
-    const curPhone = (currentUser.phone || '').replace(/\D/g, '').slice(-10);
-    const curEmail = (currentUser.email || '').trim().toLowerCase();
-    const curId = currentUser.id;
-    const curName = (currentUser.name || '').trim().toLowerCase();
+    if (!isAuthenticated || !currentUser || currentUser.id === 'guest') return [];
+    return orders.filter((o) => doesOrderBelongToCustomer(o, currentUser));
+  }, [orders, currentUser, isAuthenticated]);
 
-    return orders.filter((o) => {
-      // 1. Direct userId on order
-      if (o.userId && o.userId === curId) return true;
-      if (o.customer?.id && o.customer.id === curId) return true;
+  const myActiveOrders = useMemo(
+    () => myOrders.filter((o) => isActiveOrderStatus(o.orderStatus)),
+    [myOrders]
+  );
 
-      // 2. Phone match (exact last 10 digits)
-      if (curPhone && o.customer?.phone) {
-        const orderPhone = o.customer.phone.replace(/\D/g, '').slice(-10);
-        if (orderPhone && orderPhone === curPhone) return true;
-      }
+  const myPastOrders = useMemo(
+    () => myOrders.filter((o) => isPastOrderStatus(o.orderStatus)),
+    [myOrders]
+  );
 
-      // 3. Email match (case-insensitive)
-      if (curEmail && o.customer?.email) {
-        if (o.customer.email.trim().toLowerCase() === curEmail) return true;
-      }
-
-      // 4. Exact customer full name match
-      if (curName && o.customer?.name) {
-        if (o.customer.name.trim().toLowerCase() === curName) return true;
-      }
-
-      return false;
-    });
-  }, [orders, currentUser]);
+  const visibleOrders = useMemo(() => {
+    if (ordersSubTab === 'active') return myActiveOrders;
+    if (ordersSubTab === 'past') return myPastOrders;
+    return myOrders;
+  }, [ordersSubTab, myActiveOrders, myPastOrders, myOrders]);
   const wishlistProducts = products.filter((p) => wishlist.includes(p.id));
   const activeCoupons = coupons.filter((c) => c.isActive);
 
@@ -355,6 +355,43 @@ export const CustomerAccountModal: React.FC = () => {
   };
 
   if (activeModal !== 'customer_account') return null;
+
+  if (!isAuthenticated || !currentUser || currentUser.id === 'guest') {
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl max-w-md w-full p-6 border border-slate-200 shadow-2xl text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto border border-blue-100">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-extrabold text-slate-900">Sign In Required</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Your orders, invoices, saved addresses, and account details are private. Sign in to access your customer account.
+            </p>
+          </div>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setActiveModal(null)}
+              className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthInitialMode('customer_login');
+                setActiveModal('auth');
+              }}
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+            >
+              Customer Sign In
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-50 flex flex-col w-screen h-screen pb-14 overflow-hidden animate-in fade-in duration-200">
@@ -556,35 +593,103 @@ export const CustomerAccountModal: React.FC = () => {
           {/* ========================================================= */}
           {activeTab === 'orders' && (
             <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
                 <div>
                   <h3 className="text-sm sm:text-base font-black text-slate-900">
-                    Order History & Live Shipment Tracking
+                    Order History &amp; Live Shipment Tracking
                   </h3>
                   <p className="text-xs text-slate-500">
                     Track doorstep rider deliveries, download GST tax invoices, or view delivery PIN codes
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveModal(null)}
-                  className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold cursor-pointer self-start sm:self-center shadow-2xs"
-                >
-                  + Continue Shopping
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrdersSubTab('active');
+                        setOrderSecurityNotice(null);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        ordersSubTab === 'active'
+                          ? 'bg-white text-blue-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Present / Active ({myActiveOrders.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrdersSubTab('past');
+                        setOrderSecurityNotice(null);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        ordersSubTab === 'past'
+                          ? 'bg-white text-blue-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Past Orders ({myPastOrders.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrdersSubTab('all');
+                        setOrderSecurityNotice(null);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        ordersSubTab === 'all'
+                          ? 'bg-white text-blue-700 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      All ({myOrders.length})
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal(null)}
+                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold cursor-pointer shadow-2xs"
+                  >
+                    + Continue Shopping
+                  </button>
+                </div>
               </div>
 
-              {myOrders.length === 0 ? (
+              {orderSecurityNotice && (
+                <div
+                  role="alert"
+                  className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-3 text-xs font-semibold flex items-center justify-between gap-2"
+                >
+                  <span>{orderSecurityNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setOrderSecurityNotice(null)}
+                    className="text-rose-500 hover:text-rose-800 font-bold cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              {visibleOrders.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
                   <Package className="w-10 h-10 text-slate-300 mx-auto" />
-                  <h4 className="text-sm font-bold text-slate-800">No orders placed yet</h4>
+                  <h4 className="text-sm font-bold text-slate-800">
+                    {ordersSubTab === 'active'
+                      ? 'No active orders right now'
+                      : ordersSubTab === 'past'
+                      ? 'No past orders found'
+                      : 'No orders placed yet'}
+                  </h4>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto">
                     Explore smartphones, true wireless earbuds, smartwatches, and fast chargers with express local delivery.
                   </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {myOrders.map((order) => {
+                  {visibleOrders.map((order) => {
                     const isCod = order.paymentMethod === 'cod';
                     const dispatch = order.dispatchDetails;
 

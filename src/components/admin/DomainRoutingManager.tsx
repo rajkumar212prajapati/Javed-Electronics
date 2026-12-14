@@ -445,7 +445,7 @@ export const DomainRoutingManager: React.FC = () => {
                 required
                 value={newHostname}
                 onChange={(e) => setNewHostname(e.target.value)}
-                placeholder="e.g. b2b.javedelectronics.in"
+                placeholder="e.g. b2b.jemart.co.in"
                 className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F7652]"
               />
             </div>

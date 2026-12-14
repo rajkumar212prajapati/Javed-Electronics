@@ -575,7 +575,12 @@ export const Header: React.FC = () => {
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => {
-                setActiveModal('order_tracking');
+                if (isAuthenticated) {
+                  setActiveModal('order_tracking');
+                } else {
+                  setAuthInitialMode('customer_login');
+                  setActiveModal('auth');
+                }
                 setMobileMenuOpen(false);
               }}
               className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800 flex items-center gap-2 cursor-pointer"

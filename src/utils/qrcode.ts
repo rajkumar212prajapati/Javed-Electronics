@@ -68,11 +68,16 @@ export function isSafeUpiLaunchUri(uri: string): boolean {
 }
 
 /**
- * Build tracking / verification URL for an order
+ * Build a secure, authenticated Orders URL without exposing sequential Order IDs,
+ * customer IDs, or phone numbers in the URL.
+ * If an opaque session-bound token (`ord_<32 hex>`) is passed, it is used;
+ * otherwise returns the clean `/orders` route requiring authenticated login.
  */
-export function buildOrderTrackingUrl(orderId: string): string {
-  if (typeof window !== 'undefined') {
-    return `${window.location.origin}?trackOrder=${encodeURIComponent(orderId)}`;
+export function buildOrderTrackingUrl(_orderId: string, opaqueSessionToken?: string): string {
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://www.jemart.co.in';
+  if (opaqueSessionToken && /^ord_[a-f0-9]{32}$/i.test(opaqueSessionToken)) {
+    return `${origin}/orders/${opaqueSessionToken}`;
   }
-  return `https://javed-electronics.in/track?orderId=${orderId}`;
+  return `${origin}/orders`;
 }
