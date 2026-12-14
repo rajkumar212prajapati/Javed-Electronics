@@ -1,4 +1,5 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense } from 'react';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { RoleSwitcherBanner } from './components/common/RoleSwitcherBanner';
 import { Header } from './components/common/Header';
@@ -22,87 +23,117 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { CookieConsentManager } from './components/common/CookieConsentManager';
 import { evaluatePortalRouteAccess } from './utils/rbacEngine';
 import { captureStorefrontReferralFromUrl } from './services/affiliateService';
+import { DomainRoutingProvider, useDomainRouting } from './context/DomainRoutingContext';
+import { evaluateDomainModuleAccess } from './utils/domainRouter';
+import { DomainUnknown404Page } from './components/common/DomainUnknown404Page';
+import { DomainAuthGate } from './components/common/DomainAuthGate';
 
-// Lazy-loaded heavy storefront modals & dialogs (fetched on demand when opened)
-const FullScreenCategoryModal = lazy(() =>
-  import('./components/storefront/FullScreenCategoryModal').then((m) => ({ default: m.FullScreenCategoryModal }))
+// Lazy-loaded heavy storefront modals & dialogs (with stale-chunk recovery)
+const FullScreenCategoryModal = lazyWithRetry(() =>
+  import('./components/storefront/FullScreenCategoryModal').then((m) => ({ default: m.FullScreenCategoryModal })),
+  'FullScreenCategoryModal'
 );
-const ProductDetailModal = lazy(() =>
-  import('./components/storefront/ProductDetailModal').then((m) => ({ default: m.ProductDetailModal }))
+const ProductDetailModal = lazyWithRetry(() =>
+  import('./components/storefront/ProductDetailModal').then((m) => ({ default: m.ProductDetailModal })),
+  'ProductDetailModal'
 );
-const MahaSaleModal = lazy(() =>
-  import('./components/storefront/MahaSaleModal').then((m) => ({ default: m.MahaSaleModal }))
+const MahaSaleModal = lazyWithRetry(() =>
+  import('./components/storefront/MahaSaleModal').then((m) => ({ default: m.MahaSaleModal })),
+  'MahaSaleModal'
 );
-const CheckoutModal = lazy(() =>
-  import('./components/checkout/CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
+const CheckoutModal = lazyWithRetry(() =>
+  import('./components/checkout/CheckoutModal').then((m) => ({ default: m.CheckoutModal })),
+  'CheckoutModal'
 );
-const OrderTrackingModal = lazy(() =>
-  import('./components/orders/OrderTrackingModal').then((m) => ({ default: m.OrderTrackingModal }))
+const OrderTrackingModal = lazyWithRetry(() =>
+  import('./components/orders/OrderTrackingModal').then((m) => ({ default: m.OrderTrackingModal })),
+  'OrderTrackingModal'
 );
-const PrintableInvoice = lazy(() =>
-  import('./components/orders/PrintableInvoice').then((m) => ({ default: m.PrintableInvoice }))
+const PrintableInvoice = lazyWithRetry(() =>
+  import('./components/orders/PrintableInvoice').then((m) => ({ default: m.PrintableInvoice })),
+  'PrintableInvoice'
 );
-const CustomerAccountModal = lazy(() =>
-  import('./components/customer/CustomerAccountModal').then((m) => ({ default: m.CustomerAccountModal }))
+const CustomerAccountModal = lazyWithRetry(() =>
+  import('./components/customer/CustomerAccountModal').then((m) => ({ default: m.CustomerAccountModal })),
+  'CustomerAccountModal'
 );
-const PincodeCheckModal = lazy(() =>
-  import('./components/common/PincodeCheckModal').then((m) => ({ default: m.PincodeCheckModal }))
+const PincodeCheckModal = lazyWithRetry(() =>
+  import('./components/common/PincodeCheckModal').then((m) => ({ default: m.PincodeCheckModal })),
+  'PincodeCheckModal'
 );
-const PolicyModal = lazy(() =>
-  import('./components/common/PolicyModal').then((m) => ({ default: m.PolicyModal }))
+const PolicyModal = lazyWithRetry(() =>
+  import('./components/common/PolicyModal').then((m) => ({ default: m.PolicyModal })),
+  'PolicyModal'
 );
-const AuthModal = lazy(() =>
-  import('./components/common/AuthModal').then((m) => ({ default: m.AuthModal }))
+const AuthModal = lazyWithRetry(() =>
+  import('./components/common/AuthModal').then((m) => ({ default: m.AuthModal })),
+  'AuthModal'
 );
-const OperationalAuthPage = lazy(() =>
-  import('./components/common/OperationalAuthPage').then((m) => ({ default: m.OperationalAuthPage }))
+const OperationalAuthPage = lazyWithRetry(() =>
+  import('./components/common/OperationalAuthPage').then((m) => ({ default: m.OperationalAuthPage })),
+  'OperationalAuthPage'
 );
-const PromotionalLandingPageModal = lazy(() =>
-  import('./components/storefront/PromotionalLandingPageModal').then((m) => ({ default: m.PromotionalLandingPageModal }))
+const PromotionalLandingPageModal = lazyWithRetry(() =>
+  import('./components/storefront/PromotionalLandingPageModal').then((m) => ({ default: m.PromotionalLandingPageModal })),
+  'PromotionalLandingPageModal'
 );
-const LegalConsentGateModal = lazy(() =>
-  import('./components/common/LegalConsentGateModal').then((m) => ({ default: m.LegalConsentGateModal }))
+const LegalConsentGateModal = lazyWithRetry(() =>
+  import('./components/common/LegalConsentGateModal').then((m) => ({ default: m.LegalConsentGateModal })),
+  'LegalConsentGateModal'
 );
-const CustomerSupportChatbot = lazy(() =>
-  import('./components/common/CustomerSupportChatbot').then((m) => ({ default: m.CustomerSupportChatbot }))
+const CustomerSupportChatbot = lazyWithRetry(() =>
+  import('./components/common/CustomerSupportChatbot').then((m) => ({ default: m.CustomerSupportChatbot })),
+  'CustomerSupportChatbot'
 );
 
-// Lazy-loaded operational portals & alternate views to keep storefront initial bundle fast
-const AdminDashboard = lazy(() =>
-  import('./components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+// Lazy-loaded operational portals & alternate views (with stale-chunk recovery)
+const AdminDashboard = lazyWithRetry(() =>
+  import('./components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
+  'AdminDashboard'
 );
-const DeliveryStaffPortal = lazy(() =>
-  import('./components/delivery/DeliveryStaffPortal').then((m) => ({ default: m.DeliveryStaffPortal }))
+const DeliveryStaffPortal = lazyWithRetry(() =>
+  import('./components/delivery/DeliveryStaffPortal').then((m) => ({ default: m.DeliveryStaffPortal })),
+  'DeliveryStaffPortal'
 );
-const FestivalHomepage = lazy(() =>
-  import('./components/storefront/festival/FestivalHomepage').then((m) => ({ default: m.FestivalHomepage }))
+const FestivalHomepage = lazyWithRetry(() =>
+  import('./components/storefront/festival/FestivalHomepage').then((m) => ({ default: m.FestivalHomepage })),
+  'FestivalHomepage'
 );
-const POSTerminal = lazy(() =>
-  import('./components/admin/pos/POSTerminal').then((m) => ({ default: m.POSTerminal }))
+const POSTerminal = lazyWithRetry(() =>
+  import('./components/admin/pos/POSTerminal').then((m) => ({ default: m.POSTerminal })),
+  'POSTerminal'
 );
-const WmsStation = lazy(() =>
-  import('./components/wms/WmsStation').then((m) => ({ default: m.WmsStation }))
+const WmsStation = lazyWithRetry(() =>
+  import('./components/wms/WmsStation').then((m) => ({ default: m.WmsStation })),
+  'WmsStation'
 );
-const DbSapPartnerPortal = lazy(() =>
-  import('./components/common/DbSapPartnerPortal').then((m) => ({ default: m.DbSapPartnerPortal }))
+const DbSapPartnerPortal = lazyWithRetry(() =>
+  import('./components/common/DbSapPartnerPortal').then((m) => ({ default: m.DbSapPartnerPortal })),
+  'DbSapPartnerPortal'
 );
-const ServiceStoreView = lazy(() =>
-  import('./components/storefront/ServiceStoreView').then((m) => ({ default: m.ServiceStoreView }))
+const ServiceStoreView = lazyWithRetry(() =>
+  import('./components/storefront/ServiceStoreView').then((m) => ({ default: m.ServiceStoreView })),
+  'ServiceStoreView'
 );
-const ServiceProviderHub = lazy(() =>
-  import('./components/admin/ServiceProviderHub').then((m) => ({ default: m.ServiceProviderHub }))
+const ServiceProviderHub = lazyWithRetry(() =>
+  import('./components/admin/ServiceProviderHub').then((m) => ({ default: m.ServiceProviderHub })),
+  'ServiceProviderHub'
 );
-const DispatchDashboard = lazy(() =>
-  import('./components/dispatch/DispatchDashboard').then((m) => ({ default: m.DispatchDashboard }))
+const DispatchDashboard = lazyWithRetry(() =>
+  import('./components/dispatch/DispatchDashboard').then((m) => ({ default: m.DispatchDashboard })),
+  'DispatchDashboard'
 );
-const FinanceDashboard = lazy(() =>
-  import('./components/finance/FinanceDashboard').then((m) => ({ default: m.FinanceDashboard }))
+const FinanceDashboard = lazyWithRetry(() =>
+  import('./components/finance/FinanceDashboard').then((m) => ({ default: m.FinanceDashboard })),
+  'FinanceDashboard'
 );
-const VendorPortalView = lazy(() =>
-  import('./components/vendor/VendorPortalView').then((m) => ({ default: m.VendorPortalView }))
+const VendorPortalView = lazyWithRetry(() =>
+  import('./components/vendor/VendorPortalView').then((m) => ({ default: m.VendorPortalView })),
+  'VendorPortalView'
 );
-const InfluencerAffiliateHub = lazy(() =>
-  import('./components/affiliate/InfluencerAffiliateHub').then((m) => ({ default: m.InfluencerAffiliateHub }))
+const InfluencerAffiliateHub = lazyWithRetry(() =>
+  import('./components/affiliate/InfluencerAffiliateHub').then((m) => ({ default: m.InfluencerAffiliateHub })),
+  'InfluencerAffiliateHub'
 );
 
 const PortalLoadingFallback: React.FC = () => (
@@ -138,13 +169,79 @@ const AppContent: React.FC = () => {
     dismissSessionRevocationNotice,
   } = useStore();
 
+  const {
+    domainContext,
+    mappings: domainMappings,
+    primaryRootDomain,
+    simulateDomain,
+    navigateToDomain,
+  } = useDomainRouting();
+
   const [blockedRouteState, setBlockedRouteState] = React.useState<{
     target: string;
     reason: string;
     requiredPermission: string;
   } | null>(null);
 
-  const isDashboardView = isOperationalView && isAuthenticated && currentRole !== 'customer';
+  const isHostnameMatched = domainContext.resolutionStatus === 'matched' && Boolean(domainContext.mapping);
+  const activeDomainModule = isHostnameMatched ? domainContext.module : null;
+  const isOperationalSubdomain = Boolean(
+    isHostnameMatched && activeDomainModule && activeDomainModule !== 'storefront'
+  );
+
+  const domainAccessDecision = React.useMemo(
+    () =>
+      evaluateDomainModuleAccess({
+        domainContext,
+        subject: currentRbacSubject,
+        isAuthenticated,
+        rolesRegistry: rbacRoles,
+        mappings: domainMappings,
+      }),
+    [domainContext, currentRbacSubject, isAuthenticated, rbacRoles, domainMappings]
+  );
+
+  // Audit unauthorized cross-subdomain access attempts once per hostname/role pair
+  const lastDeniedDomainKeyRef = React.useRef<string>('');
+  React.useEffect(() => {
+    if (
+      isOperationalSubdomain &&
+      isAuthenticated &&
+      !domainAccessDecision.allowed &&
+      !domainAccessDecision.requiresLogin
+    ) {
+      const key = `${domainContext.effectiveHostname}|${currentUser.id}|${currentRole}`;
+      if (lastDeniedDomainKeyRef.current !== key) {
+        lastDeniedDomainKeyRef.current = key;
+        logRbacAudit({
+          eventType: 'unauthorized_access',
+          action: `domain.${activeDomainModule}`,
+          module: 'routing',
+          recordRef: domainContext.effectiveHostname,
+          status: 'denied',
+          detail: domainAccessDecision.reason,
+        });
+      }
+    }
+  }, [
+    isOperationalSubdomain,
+    isAuthenticated,
+    domainAccessDecision.allowed,
+    domainAccessDecision.requiresLogin,
+    domainAccessDecision.reason,
+    domainContext.effectiveHostname,
+    activeDomainModule,
+    currentUser.id,
+    currentRole,
+    logRbacAudit,
+  ]);
+
+  // On www.javedelectronics.in (storefront domain), always render Customer Storefront;
+  // on operational subdomains, always render the domain-locked operational module once authorized.
+  const isDashboardView = isHostnameMatched
+    ? isOperationalSubdomain && domainAccessDecision.allowed
+    : isOperationalView && isAuthenticated && currentRole !== 'customer';
+
   const showHeroBanner =
     !searchQuery.trim() && selectedCategory === 'all' && activeBudgetFilter === null;
 
@@ -197,8 +294,193 @@ const AppContent: React.FC = () => {
     }
   }, [setActiveModal, openPolicyModal, currentRbacSubject, rbacRoles]);
 
+  // 1. Unknown domain -> Dedicated HTTP 404 Unknown Domain Page
+  if (domainContext.resolutionStatus === 'unknown_domain') {
+    return (
+      <DomainUnknown404Page
+        hostname={domainContext.effectiveHostname}
+        isSimulated={domainContext.isSimulated}
+        primaryRootDomain={primaryRootDomain}
+        onExitSimulation={domainContext.isSimulated ? () => simulateDomain(null) : undefined}
+      />
+    );
+  }
+
+  // 2. Unauthenticated user on an operational subdomain -> Dedicated Operational Login Gate
+  if (isOperationalSubdomain && domainContext.mapping && domainAccessDecision.requiresLogin) {
+    return (
+      <>
+        <DomainAuthGate
+          mapping={domainContext.mapping}
+          isSimulated={domainContext.isSimulated}
+          primaryRootDomain={primaryRootDomain}
+          onOpenOperationalLogin={() => setActiveModal('operational_login')}
+          onOpenPackerLogin={
+            activeDomainModule === 'warehouse'
+              ? () => setActiveModal('wms_packer_login')
+              : undefined
+          }
+          onOpenStorefront={() => navigateToDomain(`www.${primaryRootDomain}`)}
+          onExitSimulation={domainContext.isSimulated ? () => simulateDomain(null) : undefined}
+        />
+        {activeModal === 'operational_login' && (
+          <Suspense fallback={null}>
+            <OperationalAuthPage />
+          </Suspense>
+        )}
+        {activeModal === 'wms_packer_login' && (
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-50">
+            <Suspense fallback={<PortalLoadingFallback />}>
+              <WmsStation
+                initialOpenPackerLogin={true}
+                onBackToAdmin={() => setActiveModal(null)}
+                onBackToStore={() => setActiveModal(null)}
+              />
+            </Suspense>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  // 3. Authenticated user without RBAC permission for the current operational subdomain -> Isolated Access Denied
+  if (isOperationalSubdomain && !domainAccessDecision.allowed) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        {domainContext.isSimulated && (
+          <div className="bg-slate-900 text-white px-4 py-2 text-xs flex items-center justify-between gap-3">
+            <span>
+              Simulated domain preview: <strong className="font-mono">{domainContext.effectiveHostname}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => simulateDomain(null)}
+              className="underline hover:text-emerald-300 cursor-pointer"
+            >
+              Exit simulation
+            </button>
+          </div>
+        )}
+        <div className="flex-1 flex items-center justify-center p-4">
+          <AccessDeniedView
+            title={`${domainAccessDecision.requiredModuleLabel} Restricted`}
+            reason={domainAccessDecision.reason}
+            requiredPermission={`${activeDomainModule || 'domain'}.view`}
+            targetResource={domainContext.effectiveHostname}
+            userName={currentUser.name}
+            userRole={currentRole}
+            onGoBack={() => {
+              if (domainAccessDecision.recommendedHostname) {
+                navigateToDomain(domainAccessDecision.recommendedHostname);
+              } else if (domainContext.isSimulated) {
+                simulateDomain(null);
+              }
+            }}
+            onLogout={logoutUser}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const renderDomainOperationalModule = () => {
+    switch (activeDomainModule) {
+      case 'warehouse':
+        return (
+          <WmsStation
+            onBackToAdmin={() => navigateToDomain(`admin.${primaryRootDomain}`)}
+            onBackToStore={() => navigateToDomain(`store.${primaryRootDomain}`)}
+          />
+        );
+      case 'rider':
+        return <DeliveryStaffPortal />;
+      case 'finance':
+        return <FinanceDashboard />;
+      case 'ops':
+        if (currentRole === 'dispatch_manager' || currentRole === 'dispatch_staff') {
+          return <DispatchDashboard />;
+        }
+        return <AdminDashboard />;
+      case 'store':
+        if (currentRole === 'pos_user') {
+          return <POSTerminal onClose={() => logoutUser()} isFullScreenMode={true} />;
+        }
+        if (currentRole === 'vendor' || currentRole === 'supplier') {
+          return <VendorPortalView />;
+        }
+        if (currentRole === 'service_man') {
+          return <ServiceProviderHub isStandaloneServiceManPortal={true} />;
+        }
+        if (currentRole === 'service_provider') {
+          return (
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5">
+              <ServiceProviderHub />
+            </div>
+          );
+        }
+        return <AdminDashboard />;
+      case 'admin':
+        if (currentRole === 'influencer') {
+          return (
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-5">
+              <InfluencerAffiliateHub forcedMode="influencer" />
+            </div>
+          );
+        }
+        if (currentRole === 'influencer_manager') {
+          return (
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-5">
+              <InfluencerAffiliateHub forcedMode="manager" />
+            </div>
+          );
+        }
+        return <AdminDashboard />;
+      default:
+        return <AdminDashboard />;
+    }
+  };
+
+  const usesAdminOwnShell =
+    isDashboardView &&
+    !blockedRouteState &&
+    (isOperationalSubdomain
+      ? activeDomainModule === 'admin' ||
+        (activeDomainModule === 'store' &&
+          !['pos_user', 'vendor', 'supplier', 'service_man', 'service_provider'].includes(currentRole)) ||
+        (activeDomainModule === 'ops' &&
+          !['dispatch_manager', 'dispatch_staff'].includes(currentRole))
+      : currentRole !== 'delivery_staff' &&
+        currentRole !== 'vendor' &&
+        currentRole !== 'supplier' &&
+        currentRole !== 'service_man' &&
+        currentRole !== 'service_provider' &&
+        currentRole !== 'pos_user' &&
+        currentRole !== 'dispatch_manager' &&
+        currentRole !== 'dispatch_staff' &&
+        currentRole !== 'finance_admin' &&
+        currentRole !== 'finance_manager' &&
+        currentRole !== 'finance_staff' &&
+        currentRole !== 'influencer' &&
+        currentRole !== 'influencer_manager');
+
   return (
     <div className={`min-h-screen flex flex-col bg-white text-slate-900 font-sans w-full max-w-full overflow-x-clip ${isDashboardView || isPartnerPortalOpen ? 'pb-0' : 'pb-16 md:pb-0'}`}>
+      {domainContext.isSimulated && domainContext.mapping && (
+        <div className="bg-slate-900 text-white px-4 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 z-50">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-mono text-emerald-300 truncate">{domainContext.effectiveHostname}</span>
+            <span className="text-slate-400">·</span>
+            <span className="text-slate-200 truncate">{domainContext.mapping.label}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => simulateDomain(null)}
+            className="text-xs font-medium text-emerald-300 hover:text-white underline cursor-pointer whitespace-nowrap"
+          >
+            Exit Domain Preview
+          </button>
+        </div>
+      )}
       {isPartnerPortalOpen && !isDashboardView ? (
         <ErrorBoundary sectionName="Partner Portal">
           <Suspense fallback={<PortalLoadingFallback />}>
@@ -208,34 +490,18 @@ const AppContent: React.FC = () => {
       ) : (
         <>
           {/* Role Preview Switcher Banner - Strictly for Super Admin in operational mode */}
-          {isOperationalView && isAuthenticated && currentUser.role === 'super_admin' && <RoleSwitcherBanner />}
+          {isDashboardView && isAuthenticated && currentUser.role === 'super_admin' && <RoleSwitcherBanner />}
 
           {/* Install App Banner - Shown only on customer storefront when not already installed or inside Android TWA */}
           {!isDashboardView && <PWAInstallBanner />}
 
-          {/* Main Global Header (Omitted when AdminDashboard renders its own full sidebar + topbar shell) */}
-          {!(
-            isDashboardView &&
-            !blockedRouteState &&
-            currentRole !== 'delivery_staff' &&
-            currentRole !== 'vendor' &&
-            currentRole !== 'supplier' &&
-            currentRole !== 'service_man' &&
-            currentRole !== 'service_provider' &&
-            currentRole !== 'pos_user' &&
-            currentRole !== 'dispatch_manager' &&
-            currentRole !== 'dispatch_staff' &&
-            currentRole !== 'finance_admin' &&
-            currentRole !== 'finance_manager' &&
-            currentRole !== 'finance_staff' &&
-            currentRole !== 'influencer' &&
-            currentRole !== 'influencer_manager'
-          ) && <Header />}
+          {/* Main Global Header (Omitted when AdminDashboard or Warehouse full-screen renders its own shell) */}
+          {!usesAdminOwnShell && activeDomainModule !== 'warehouse' && <Header />}
 
           {/* High Volume Surge Protection Storefront Alert Banner */}
-          <StorefrontSurgeBanner />
+          {!isOperationalSubdomain && <StorefrontSurgeBanner />}
 
-          {/* Main View Router based on Active User Role */}
+          {/* Main View Router based on Hostname Domain Module or Active User Role */}
           <main
             className={`flex-1 w-full max-w-full min-w-0 ${
               isDashboardView ? '' : 'pb-8'
@@ -258,9 +524,14 @@ const AppContent: React.FC = () => {
                 onLogout={isAuthenticated ? logoutUser : undefined}
               />
             ) : isDashboardView ? (
-              <ErrorBoundary sectionName="Operational Portal">
+              <ErrorBoundary
+                key={`portal-${activeDomainModule || currentRole}`}
+                sectionName="Operational Portal"
+              >
                 <Suspense fallback={<PortalLoadingFallback />}>
-                  {currentRole === 'delivery_staff' ? (
+                  {isOperationalSubdomain ? (
+                    renderDomainOperationalModule()
+                  ) : currentRole === 'delivery_staff' ? (
                     <DeliveryStaffPortal />
                   ) : currentRole === 'vendor' || currentRole === 'supplier' ? (
                     <VendorPortalView />
@@ -502,11 +773,13 @@ const AppContent: React.FC = () => {
 export default function App() {
   return (
     <ErrorBoundary sectionName="Javed Electronics">
-      <StoreProvider>
-        <MapplsMapsProvider>
-          <AppContent />
-        </MapplsMapsProvider>
-      </StoreProvider>
+      <DomainRoutingProvider>
+        <StoreProvider>
+          <MapplsMapsProvider>
+            <AppContent />
+          </MapplsMapsProvider>
+        </StoreProvider>
+      </DomainRoutingProvider>
     </ErrorBoundary>
   );
 }

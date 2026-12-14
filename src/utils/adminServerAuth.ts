@@ -26,6 +26,7 @@ export async function fetchAdminServerAuthStatus(): Promise<{
 }> {
   const res = await fetch('/api/admin/auth/status', {
     cache: 'no-store',
+    credentials: 'include',
     headers: getAdminAuthHeaders(),
   });
   const data = await res.json();
@@ -43,6 +44,7 @@ export async function claimOrLoginAdminServer(
   const endpoint = mode === 'claim' ? '/api/admin/auth/claim' : '/api/admin/auth/login';
   const res = await fetch(endpoint, {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       'X-Requested-With': 'XMLHttpRequest',
@@ -58,15 +60,17 @@ export async function claimOrLoginAdminServer(
 }
 
 export async function logoutAdminServer(): Promise<void> {
-  if (inMemoryAdminToken) {
-    try {
-      await fetch('/api/admin/auth/logout', {
-        method: 'POST',
-        headers: getAdminAuthHeaders(),
-      });
-    } catch {
-      // Ignore network errors during logout
-    }
+  try {
+    await fetch('/api/admin/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        ...getAdminAuthHeaders(),
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+    });
+  } catch {
+    // Ignore network errors during logout
   }
   setAdminServerToken(null);
 }

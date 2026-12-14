@@ -969,6 +969,7 @@ export const ADMIN_TAB_TO_MODULE: Record<string, RbacModuleId> = {
   whatsapp_crm: 'whatsapp_crm',
   business_expansion: 'business_expansion',
   influencer_affiliate: 'influencer_affiliate',
+  domain_routing: 'system_settings',
   settings: 'system_settings',
 };
 

@@ -55,6 +55,134 @@ let activeClient: SupabaseClient | null = null;
 let currentClientUrl = '';
 let currentClientKey = '';
 
+function getCrossSubdomainCookieDomain(): string | null {
+  if (typeof window === 'undefined') return null;
+  const host = String(window.location.hostname || '').toLowerCase();
+  const rootDomain = String(env.VITE_PRIMARY_ROOT_DOMAIN || 'javedelectronics.in')
+    .trim()
+    .toLowerCase();
+  const supportedRoots = Array.from(new Set([rootDomain, 'jemart.co.in'].filter(Boolean)));
+  for (const root of supportedRoots) {
+    if (host === root || host.endsWith(`.${root}`)) {
+      return `.${root}`;
+    }
+  }
+  return null;
+}
+
+function readCookieValue(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const prefix = `${encodeURIComponent(name)}=`;
+  const parts = document.cookie ? document.cookie.split('; ') : [];
+  for (const part of parts) {
+    if (part.startsWith(prefix)) {
+      try {
+        return decodeURIComponent(part.slice(prefix.length));
+      } catch {
+        return part.slice(prefix.length);
+      }
+    }
+  }
+  return null;
+}
+
+function writeCookieValue(name: string, value: string, cookieDomain: string, maxAgeSec: number): void {
+  if (typeof document === 'undefined') return;
+  const secureFlag = typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; Path=/; Domain=${cookieDomain}; Max-Age=${maxAgeSec}; SameSite=Lax${secureFlag}`;
+}
+
+function deleteCookieValue(name: string, cookieDomain: string): void {
+  if (typeof document === 'undefined') return;
+  const secureFlag = typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${encodeURIComponent(name)}=; Path=/; Domain=${cookieDomain}; Max-Age=0; SameSite=Lax${secureFlag}`;
+}
+
+/**
+ * Cross-subdomain Supabase auth storage adapter:
+ * - On *.javedelectronics.in, mirrors auth keys across subdomains via Secure SameSite=Lax cookies
+ *   (chunked if >3500 bytes) + localStorage cache so users stay logged in across admin/store/warehouse/finance/ops/rider.
+ * - On localhost / preview (.run.app / .vercel.app), uses standard localStorage with zero disruption.
+ */
+function createDomainAwareSupabaseStorage() {
+  const CHUNK_SIZE = 3200;
+  return {
+    getItem(key: string): string | null {
+      const cookieDomain = getCrossSubdomainCookieDomain();
+      if (cookieDomain) {
+        const chunkCountRaw = readCookieValue(`${key}.chunks`);
+        if (chunkCountRaw) {
+          const count = Number(chunkCountRaw);
+          if (Number.isInteger(count) && count > 0 && count <= 10) {
+            let combined = '';
+            for (let i = 0; i < count; i++) {
+              const part = readCookieValue(`${key}.${i}`);
+              if (part === null) return null;
+              combined += part;
+            }
+            return combined;
+          }
+        }
+        const single = readCookieValue(key);
+        if (single !== null) return single;
+      }
+      try {
+        return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+      } catch {
+        return null;
+      }
+    },
+    setItem(key: string, value: string): void {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(key, value);
+        }
+      } catch {
+        // Ignore quota errors
+      }
+      const cookieDomain = getCrossSubdomainCookieDomain();
+      if (cookieDomain) {
+        const ttlSec = 60 * 60 * 24 * 7; // 7 days
+        if (value.length <= CHUNK_SIZE) {
+          deleteCookieValue(`${key}.chunks`, cookieDomain);
+          writeCookieValue(key, value, cookieDomain, ttlSec);
+        } else {
+          deleteCookieValue(key, cookieDomain);
+          const chunks = Math.ceil(value.length / CHUNK_SIZE);
+          writeCookieValue(`${key}.chunks`, String(chunks), cookieDomain, ttlSec);
+          for (let i = 0; i < chunks; i++) {
+            writeCookieValue(
+              `${key}.${i}`,
+              value.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE),
+              cookieDomain,
+              ttlSec
+            );
+          }
+        }
+      }
+    },
+    removeItem(key: string): void {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(key);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      const cookieDomain = getCrossSubdomainCookieDomain();
+      if (cookieDomain) {
+        deleteCookieValue(key, cookieDomain);
+        const chunkCountRaw = readCookieValue(`${key}.chunks`);
+        const count = Number(chunkCountRaw || 0);
+        for (let i = 0; i < Math.min(count, 10); i++) {
+          deleteCookieValue(`${key}.${i}`, cookieDomain);
+        }
+        deleteCookieValue(`${key}.chunks`, cookieDomain);
+      }
+    },
+  };
+}
+
 export function getSupabaseClient(): SupabaseClient | null {
   const { url, anonKey } = getStoredSupabaseConfig();
 
@@ -72,6 +200,7 @@ export function getSupabaseClient(): SupabaseClient | null {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
+        storage: createDomainAwareSupabaseStorage(),
       },
       db: {
         schema: 'public',

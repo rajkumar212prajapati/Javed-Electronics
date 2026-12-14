@@ -31,6 +31,7 @@ import {
 import {
   checkServerDatabaseHealth,
   fetchAuthoritativeProductPrices,
+  getServerSupabaseAdmin,
   syncAuditLogToPostgres,
   syncUpiIntentToPostgres,
 } from './src/server/supabaseAdmin.ts';
@@ -50,6 +51,10 @@ import { affiliateService } from './src/server/affiliateService.ts';
 import type { AffiliateActor } from './src/server/affiliateService.ts';
 import { generateAffiliateReport } from './src/server/affiliateExports.ts';
 import type { AffiliateReportType } from './src/types/influencerAffiliate.ts';
+import { domainService } from './src/server/domainService.ts';
+import { isValidHostname, normalizeHostname } from './src/config/domains.ts';
+import { evaluateDomainModuleAccess } from './src/utils/domainRouter.ts';
+import type { ResolvedDomainContext } from './src/types/domainRouting.ts';
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -63,12 +68,31 @@ const portArgIdx = process.argv.indexOf('--port');
 const portFromArg = portArgIdx !== -1 && process.argv[portArgIdx + 1] ? Number(process.argv[portArgIdx + 1]) : null;
 const PORT = portFromArg || Number(process.env.DEFAULT_APP_PORT) || 3000;
 
-// Security response headers (preserving iframe compatibility for AI Studio preview)
-app.use((_req, res, next) => {
+// Security response headers + strict allowlisted CORS (zero wildcard on authenticated routes)
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
-  next();
+
+  const origin = req.get('origin');
+  if (origin) {
+    if (domainService.isAllowedCorsOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin, Host');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Requested-With, X-Simulated-Host, X-Affiliate-Preview-Role'
+      );
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    } else if (req.method === 'OPTIONS') {
+      return res.status(403).json({ ok: false, error: 'Origin not permitted by multi-domain CORS policy.' });
+    }
+  }
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  return next();
 });
 
 app.use(
@@ -80,6 +104,132 @@ app.use(
   })
 );
 app.use(express.urlencoded({ extended: true, limit: '4mb' }));
+
+// ============================================================================
+// MULTI-DOMAIN HOST RESOLUTION & CROSS-SUBDOMAIN COOKIE HELPERS
+// ============================================================================
+const SESSION_COOKIE_NAME = 'je_rbac_session';
+
+interface RequestWithDomain extends express.Request {
+  domainContext?: ResolvedDomainContext;
+  rbacSubject?: RbacSubject;
+}
+
+function parseCookiesFromHeader(cookieHeader: string | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) return result;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (!key) continue;
+    try {
+      result[decodeURIComponent(key)] = decodeURIComponent(val);
+    } catch {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+function buildSessionCookieAttributes(req: express.Request, maxAgeSec: number): string[] {
+  const host = normalizeHostname(req.get('x-forwarded-host') || req.get('host') || '');
+  const runtimeCfg = domainService.getRuntimeConfig(host);
+  const attrs = [
+    'Path=/',
+    'HttpOnly',
+    'Secure',
+    'SameSite=None',
+    'Partitioned',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (
+    runtimeCfg.cookieDomain &&
+    (host === runtimeCfg.primaryRootDomain || host.endsWith(`.${runtimeCfg.primaryRootDomain}`))
+  ) {
+    attrs.push(`Domain=${runtimeCfg.cookieDomain}`);
+  } else if (host === 'jemart.co.in' || host.endsWith('.jemart.co.in')) {
+    attrs.push('Domain=.jemart.co.in');
+  }
+  return attrs;
+}
+
+function setCrossSubdomainSessionCookie(req: express.Request, res: express.Response, token: string): void {
+  const ttlSec = Math.floor(ADMIN_SESSION_TTL_MS / 1000);
+  const attrs = buildSessionCookieAttributes(req, ttlSec);
+  res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${attrs.join('; ')}`);
+}
+
+function clearCrossSubdomainSessionCookie(req: express.Request, res: express.Response): void {
+  const attrs = buildSessionCookieAttributes(req, 0);
+  res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${attrs.join('; ')}`);
+}
+
+function verifyCookieCsrfProtection(req: express.Request): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  const origin = req.get('origin');
+  if (origin && domainService.isAllowedCorsOrigin(origin)) return true;
+  if (req.get('x-requested-with')) return true;
+  const referer = req.get('referer');
+  if (referer) {
+    try {
+      const refOrigin = new URL(referer).origin;
+      if (domainService.isAllowedCorsOrigin(refOrigin)) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+app.use((req: RequestWithDomain, res, next) => {
+  const rawHostHeader = String(req.get('x-forwarded-host') || req.get('host') || '').trim();
+  const normalizedHost = normalizeHostname(rawHostHeader);
+
+  if (normalizedHost && !isValidHostname(normalizedHost)) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Malformed Host header rejected by domain routing policy.',
+    });
+  }
+
+  const simulatedHeader = req.get('x-simulated-host') || (typeof req.query?.__domain === 'string' ? req.query.__domain : null);
+  const ctx = domainService.resolveRequestHost(normalizedHost, simulatedHeader);
+  req.domainContext = ctx;
+  res.setHeader('X-Domain-Module', ctx.module || ctx.resolutionStatus);
+
+  // Unknown domain handling on API routes: return proper 404 JSON (except /api/domains/resolve & /api/health)
+  if (
+    ctx.resolutionStatus === 'unknown_domain' &&
+    req.path.startsWith('/api/') &&
+    req.path !== '/api/domains/resolve' &&
+    req.path !== '/api/health'
+  ) {
+    return res.status(404).json({
+      ok: false,
+      code: 'UNKNOWN_DOMAIN',
+      error: `Domain "${ctx.effectiveHostname || 'unknown'}" is not registered for this application.`,
+    });
+  }
+
+  // Enforce domain-to-API-module isolation for matched domains on /api/* routes
+  if (ctx.resolutionStatus === 'matched' && ctx.module && req.path.startsWith('/api/')) {
+    const apiCheck = domainService.isApiPathAllowedForModule(req.path, ctx.module);
+    if (!apiCheck.allowed) {
+      return res.status(403).json({
+        ok: false,
+        code: 'DOMAIN_MODULE_FORBIDDEN',
+        error: `Endpoint "${req.path}" is not accessible from the "${ctx.mapping?.label || ctx.module}" domain (${ctx.effectiveHostname}).`,
+        currentDomainModule: ctx.module,
+        allowedDomainModules: apiCheck.allowedModules,
+      });
+    }
+  }
+
+  return next();
+});
 
 // ============================================================================
 // SECURITY HELPERS: RATE LIMITER & SERVER-SIDE ADMIN SESSION AUTH
@@ -288,8 +438,23 @@ function issueRbacBearerToken(subject: RbacSubject): string {
 
 function resolveServerRbacSubject(req: express.Request): RbacSubject | null {
   const authHeader = req.get('authorization') || '';
-  if (!authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.slice(7).trim();
+  let token = '';
+  let fromCookie = false;
+
+  if (authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice(7).trim();
+  } else {
+    const cookies = parseCookiesFromHeader(req.get('cookie'));
+    const cookieTok = cookies[SESSION_COOKIE_NAME];
+    if (cookieTok) {
+      if (!verifyCookieCsrfProtection(req)) {
+        return null;
+      }
+      token = cookieTok;
+      fromCookie = true;
+    }
+  }
+
   if (!token) return null;
 
   // 1. Check legacy/super-admin server session tokens (backward-compatible)
@@ -301,7 +466,9 @@ function resolveServerRbacSubject(req: express.Request): RbacSubject | null {
     }
     return {
       id: 'server-super-admin',
-      name: 'Super Admin (Verified Server Session)',
+      name: fromCookie
+        ? 'Super Admin (Verified Cross-Subdomain Cookie)'
+        : 'Super Admin (Verified Server Session)',
       email: 'admin@javed-electronics.in',
       role: 'super_admin',
       department: 'executive',
@@ -412,7 +579,45 @@ function requireRbacPermission(
       });
     }
 
-    (req as express.Request & { rbacSubject?: RbacSubject }).rbacSubject = subject;
+    const domainCtx = (req as RequestWithDomain).domainContext;
+    if (
+      domainCtx &&
+      domainCtx.resolutionStatus === 'matched' &&
+      domainCtx.mapping &&
+      domainCtx.mapping.requiresAuth
+    ) {
+      const domainDecision = evaluateDomainModuleAccess({
+        domainContext: domainCtx,
+        subject,
+        isAuthenticated: true,
+        rolesRegistry: serverRbacRoles,
+        mappings: domainService.getRuntimeConfig(domainCtx.normalizedHostname).mappings,
+      });
+      if (!domainDecision.allowed) {
+        appendServerAuditLog({
+          userId: subject.id,
+          userName: subject.name,
+          role: subject.role,
+          effectiveRoles: [subject.role, ...(subject.additionalRoles || [])],
+          eventType: 'unauthorized_access',
+          action: `domain.${domainCtx.module}`,
+          module: 'routing',
+          recordRef: `${domainCtx.effectiveHostname} ${req.method} ${req.originalUrl}`,
+          department: String(subject.department || ''),
+          ipAddress,
+          status: 'denied',
+          detail: domainDecision.reason,
+        });
+        return res.status(403).json({
+          ok: false,
+          code: 'DOMAIN_ROLE_FORBIDDEN',
+          error: domainDecision.reason,
+          recommendedHostname: domainDecision.recommendedHostname,
+        });
+      }
+    }
+
+    (req as RequestWithDomain).rbacSubject = subject;
     return next();
   };
 }
@@ -473,6 +678,7 @@ app.post('/api/admin/auth/claim', adminAuthLimiter, (req, res) => {
     status: 'success',
     detail: 'Server admin passcode claimed and Super Admin session issued.',
   });
+  setCrossSubdomainSessionCookie(req, res, token);
   return res.json({
     ok: true,
     token,
@@ -517,6 +723,7 @@ app.post('/api/admin/auth/login', adminAuthLimiter, (req, res) => {
   }
 
   const token = issueAdminBearerToken();
+  setCrossSubdomainSessionCookie(req, res, token);
   appendServerAuditLog({
     userId: 'server-super-admin',
     userName: 'Super Admin',
@@ -538,6 +745,12 @@ app.post('/api/admin/auth/logout', (req, res) => {
     activeAdminSessions.delete(token);
     activeRbacSessions.delete(token);
   }
+  const cookies = parseCookiesFromHeader(req.get('cookie'));
+  if (cookies[SESSION_COOKIE_NAME]) {
+    activeAdminSessions.delete(cookies[SESSION_COOKIE_NAME]);
+    activeRbacSessions.delete(cookies[SESSION_COOKIE_NAME]);
+  }
+  clearCrossSubdomainSessionCookie(req, res);
   appendServerAuditLog({
     userId: 'server-super-admin',
     userName: 'Session Logout',
@@ -547,7 +760,7 @@ app.post('/api/admin/auth/logout', (req, res) => {
     module: 'auth',
     ipAddress: getClientIp(req),
     status: 'success',
-    detail: 'Server Bearer session invalidated.',
+    detail: 'Server Bearer & cross-subdomain cookie session invalidated.',
   });
   return res.json({ ok: true });
 });
@@ -590,6 +803,9 @@ app.post('/api/rbac/session/issue', adminAuthLimiter, requireRbacPermission('rba
     linkedRiderId: body.linkedRiderId ? String(body.linkedRiderId) : undefined,
   };
   const token = issueRbacBearerToken(subject);
+  if (body.setCookie === true) {
+    setCrossSubdomainSessionCookie(req, res, token);
+  }
   appendServerAuditLog({
     userId: (req as express.Request & { rbacSubject?: RbacSubject }).rbacSubject?.id || 'server-super-admin',
     userName: (req as express.Request & { rbacSubject?: RbacSubject }).rbacSubject?.name || 'Super Admin',
@@ -6589,6 +6805,231 @@ app.get('/api/affiliate/reports/export', requireRbacPermission('influencer_affil
   }
 });
 
+// ============================================================================
+// MULTI-DOMAIN ROUTING CONFIGURATION, RESOLUTION & SUPABASE SESSION EXCHANGE
+// ============================================================================
+app.get('/api/domains/resolve', (req: RequestWithDomain, res) => {
+  const ctx = req.domainContext || domainService.resolveRequestHost(String(req.get('host') || ''));
+  const runtimeConfig = domainService.getRuntimeConfig(ctx.normalizedHostname);
+  const publicMappings = runtimeConfig.mappings
+    .filter((m) => m.isActive)
+    .map((m) => ({
+      id: m.id,
+      hostname: m.hostname,
+      aliases: m.aliases || [],
+      module: m.module,
+      label: m.label,
+      description: m.description,
+      isSystemDefault: m.isSystemDefault,
+      isCustomDomain: m.isCustomDomain,
+      isActive: m.isActive,
+      requiresAuth: m.requiresAuth,
+      loginMode: m.loginMode,
+      requiredRbacModules: m.requiredRbacModules,
+      allowedRoles: m.allowedRoles,
+      defaultAdminTab: m.defaultAdminTab,
+      dnsRecordType: m.dnsRecordType,
+      dnsTarget: m.dnsTarget,
+      verificationStatus: m.verificationStatus,
+      sslEnabled: m.sslEnabled,
+      environment: m.environment,
+      createdAt: m.createdAt,
+      updatedAt: m.updatedAt,
+    }));
+
+  const statusCode = ctx.resolutionStatus === 'unknown_domain' ? 404 : 200;
+  return res.status(statusCode).json({
+    ok: ctx.resolutionStatus !== 'unknown_domain',
+    domainContext: ctx,
+    environment: runtimeConfig.environment,
+    primaryRootDomain: runtimeConfig.primaryRootDomain,
+    cookieDomain: runtimeConfig.cookieDomain,
+    mappings: publicMappings,
+  });
+});
+
+app.get('/api/domains/config', requireRbacPermission('system_settings', 'view'), (req: RequestWithDomain, res) => {
+  const host = req.domainContext?.normalizedHostname || '';
+  const runtimeConfig = domainService.getRuntimeConfig(host);
+  return res.json({
+    ok: true,
+    config: runtimeConfig,
+    dnsBlueprint: domainService.getVercelDnsBlueprint(),
+    currentDomainContext: req.domainContext,
+  });
+});
+
+app.post('/api/domains/custom', requireRbacPermission('system_settings', 'configure'), (req: RequestWithDomain, res) => {
+  const body = req.body || {};
+  const result = domainService.upsertCustomDomain({
+    hostname: String(body.hostname || ''),
+    module: body.module,
+    label: body.label,
+    description: body.description,
+    aliases: Array.isArray(body.aliases) ? body.aliases : [],
+    isActive: body.isActive,
+    dnsRecordType: body.dnsRecordType,
+    dnsTarget: body.dnsTarget,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  appendServerAuditLog({
+    userId: req.rbacSubject?.id || 'server-super-admin',
+    userName: req.rbacSubject?.name || 'Super Admin',
+    role: req.rbacSubject?.role || 'super_admin',
+    eventType: 'config_change',
+    action: 'upsert_custom_domain',
+    module: 'system_settings',
+    recordRef: `${result.record.hostname} -> ${result.record.module}`,
+    ipAddress: getClientIp(req),
+    status: 'success',
+    detail: `Configured custom domain ${result.record.hostname} mapped to module ${result.record.module}.`,
+  });
+  return res.status(201).json({
+    ok: true,
+    record: result.record,
+    dnsBlueprint: domainService.getVercelDnsBlueprint(),
+  });
+});
+
+app.patch('/api/domains/:id', requireRbacPermission('system_settings', 'configure'), (req: RequestWithDomain, res) => {
+  const body = req.body || {};
+  const result = domainService.updateDomainMappingById(String(req.params.id || ''), {
+    module: body.module,
+    label: body.label,
+    description: body.description,
+    isActive: typeof body.isActive === 'boolean' ? body.isActive : undefined,
+    verificationStatus: body.verificationStatus,
+    aliases: Array.isArray(body.aliases) ? body.aliases : undefined,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  appendServerAuditLog({
+    userId: req.rbacSubject?.id || 'server-super-admin',
+    userName: req.rbacSubject?.name || 'Super Admin',
+    role: req.rbacSubject?.role || 'super_admin',
+    eventType: 'config_change',
+    action: 'update_domain_mapping',
+    module: 'system_settings',
+    recordRef: `${result.record.hostname} (${result.record.module})`,
+    ipAddress: getClientIp(req),
+    status: 'success',
+    detail: `Updated domain mapping for ${result.record.hostname}.`,
+  });
+  return res.json({ ok: true, record: result.record });
+});
+
+app.delete('/api/domains/:id', requireRbacPermission('system_settings', 'configure'), (req: RequestWithDomain, res) => {
+  const result = domainService.deleteCustomDomainById(String(req.params.id || ''));
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  appendServerAuditLog({
+    userId: req.rbacSubject?.id || 'server-super-admin',
+    userName: req.rbacSubject?.name || 'Super Admin',
+    role: req.rbacSubject?.role || 'super_admin',
+    eventType: 'config_change',
+    action: 'delete_custom_domain',
+    module: 'system_settings',
+    recordRef: result.deletedHostname,
+    ipAddress: getClientIp(req),
+    status: 'success',
+    detail: `Removed custom domain mapping ${result.deletedHostname}.`,
+  });
+  return res.json({ ok: true, deletedHostname: result.deletedHostname });
+});
+
+// Exchange a verified Supabase JWT for a server-signed cross-subdomain RBAC session cookie + Bearer token
+app.post('/api/domains/session/supabase', adminAuthLimiter, async (req: RequestWithDomain, res) => {
+  const authHeader = req.get('authorization') || '';
+  const supabaseAccessToken =
+    authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : String(req.body?.accessToken || '').trim();
+  if (!supabaseAccessToken) {
+    return res.status(401).json({ ok: false, error: 'Supabase access token is required.' });
+  }
+  const supaAdmin = getServerSupabaseAdmin();
+  if (!supaAdmin) {
+    return res.status(503).json({
+      ok: false,
+      error: 'Supabase server verification is not configured (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).',
+    });
+  }
+  try {
+    const { data, error } = await supaAdmin.auth.getUser(supabaseAccessToken);
+    if (error || !data?.user) {
+      return res.status(401).json({ ok: false, error: 'Invalid or expired Supabase session token.' });
+    }
+    const user = data.user;
+    // Read authoritative role from Supabase app_metadata or user_profiles table (never trust client body)
+    let authoritativeRole = String(user.app_metadata?.role || 'customer').trim().toLowerCase();
+    try {
+      const { data: profileRow } = await supaAdmin
+        .from('rbac_users')
+        .select('role, is_active, department')
+        .eq('email', user.email || '')
+        .maybeSingle();
+      if (profileRow && typeof profileRow.role === 'string') {
+        if (profileRow.is_active === false) {
+          return res.status(403).json({ ok: false, error: 'Account is deactivated.' });
+        }
+        authoritativeRole = profileRow.role;
+      }
+    } catch {
+      // Optional table; rely on verified Supabase app_metadata.role
+    }
+
+    const roleExists = serverRbacRoles.some((r) => r.id === authoritativeRole && r.isActive);
+    const resolvedRole = roleExists ? authoritativeRole : 'customer';
+
+    const subject: RbacSubject = {
+      id: user.id,
+      name: String(user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'User').slice(0, 120),
+      email: String(user.email || '').slice(0, 150),
+      role: resolvedRole,
+      isAuthenticated: true,
+      isActive: true,
+      adminApprovalStatus: 'approved',
+    };
+
+    const rbacToken = issueRbacBearerToken(subject);
+    setCrossSubdomainSessionCookie(req, res, rbacToken);
+    appendServerAuditLog({
+      userId: subject.id,
+      userName: subject.name,
+      role: subject.role,
+      eventType: 'auth_login',
+      action: 'supabase_session_exchange',
+      module: 'auth',
+      recordRef: req.domainContext?.effectiveHostname || 'default',
+      ipAddress: getClientIp(req),
+      status: 'success',
+      detail: `Verified Supabase JWT and issued cross-subdomain RBAC session for role "${subject.role}".`,
+    });
+
+    return res.json({ ok: true, token: rbacToken, subject });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Supabase token verification failed.' });
+  }
+});
+
+app.post('/api/domains/session/logout', (req, res) => {
+  const authHeader = req.get('authorization') || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    activeAdminSessions.delete(token);
+    activeRbacSessions.delete(token);
+  }
+  const cookies = parseCookiesFromHeader(req.get('cookie'));
+  if (cookies[SESSION_COOKIE_NAME]) {
+    activeAdminSessions.delete(cookies[SESSION_COOKIE_NAME]);
+    activeRbacSessions.delete(cookies[SESSION_COOKIE_NAME]);
+  }
+  clearCrossSubdomainSessionCookie(req, res);
+  return res.json({ ok: true });
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -6602,7 +7043,7 @@ async function startServer() {
     app.use(vite.middlewares);
 
     // Fallback for HTML5 SPA routing in dev mode (Express 5 compatible)
-    app.use(async (req, res, next) => {
+    app.use(async (req: RequestWithDomain, res, next) => {
       if (req.method !== 'GET') return next();
       const url = req.originalUrl;
       if (url.startsWith('/api') || url.startsWith('/.well-known')) {
@@ -6612,19 +7053,42 @@ async function startServer() {
         const indexPath = path.resolve(__dirname, 'index.html');
         let template = fs.readFileSync(indexPath, 'utf-8');
         template = await vite.transformIndexHtml(url, template);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+        const statusCode = req.domainContext?.resolutionStatus === 'unknown_domain' ? 404 : 200;
+        res.status(statusCode).set({ 'Content-Type': 'text/html' }).end(template);
       } catch (e) {
         vite.ssrFixStacktrace(e as Error);
         next(e);
       }
     });
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
-    app.use((req, res, next) => {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          const baseName = path.basename(filePath).toLowerCase();
+          if (baseName === 'index.html' || baseName === 'sw.js' || baseName === 'registersw.js') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
+    app.use((req: RequestWithDomain, res, next) => {
       if (req.method !== 'GET' || req.originalUrl.startsWith('/api') || req.originalUrl.startsWith('/.well-known')) {
         return next();
       }
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+      const reqPath = req.path.toLowerCase();
+      // Never serve index.html for missing JS/CSS/map/asset files (prevents MIME-type chunk crash)
+      if (
+        reqPath.startsWith('/assets/') ||
+        /\.(js|mjs|cjs|css|map|wasm|json|png|jpg|jpeg|webp|svg|ico|woff2?)$/.test(reqPath)
+      ) {
+        return res.status(404).type('text/plain').send('Asset not found');
+      }
+      const statusCode = req.domainContext?.resolutionStatus === 'unknown_domain' ? 404 : 200;
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.status(statusCode).sendFile(path.resolve(distDir, 'index.html'));
     });
   }
 
@@ -6639,7 +7103,8 @@ async function startServer() {
     process.env.DEVICE_TEST_ISOLATED !== '1' &&
     process.env.WHATSAPP_TEST_ISOLATED !== '1' &&
     process.env.DARK_STORE_TEST_ISOLATED !== '1' &&
-    process.env.AFFILIATE_TEST_ISOLATED !== '1'
+    process.env.AFFILIATE_TEST_ISOLATED !== '1' &&
+    process.env.DOMAIN_TEST_ISOLATED !== '1'
   ) {
     const retentionInterval = setInterval(() => {
       try {
@@ -6682,6 +7147,6 @@ async function startServer() {
 
 export { app };
 
-if (process.env.RBAC_TEST_MODE !== '1') {
+if (process.env.RBAC_TEST_MODE !== '1' && process.env.VERCEL !== '1') {
   startServer();
 }

@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Home, RotateCcw } from 'lucide-react';
+import { clearStaleAppCachesAndReload, isChunkOrModuleLoadError } from '../../utils/lazyWithRetry';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -10,54 +11,40 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   errorMessage: string;
+  isChunkError: boolean;
 }
 
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, errorMessage: '' };
+    this.state = { hasError: false, errorMessage: '', isChunkError: false };
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    const message = error?.message || 'An unexpected rendering error occurred.';
     return {
       hasError: true,
-      errorMessage: error?.message || 'An unexpected rendering error occurred.',
+      errorMessage: message,
+      isChunkError: isChunkOrModuleLoadError(error),
     };
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
     console.error(`[ErrorBoundary:${this.props.sectionName || 'App'}]`, error, info.componentStack);
-    if (typeof window !== 'undefined') {
-      const msg = error?.message || '';
-      const isStaleChunkOrReactMismatch =
-        /reading '(useState|useEffect|useContext|useRef|useMemo|useCallback)'|Invalid hook call|Failed to fetch dynamically imported module|Importing a module script failed/i.test(
-          msg
-        );
-      if (isStaleChunkOrReactMismatch) {
-        try {
-          const lastReload = Number(window.sessionStorage.getItem('je_chunk_reload_ts') || '0');
-          if (Date.now() - lastReload > 15000) {
-            window.sessionStorage.setItem('je_chunk_reload_ts', String(Date.now()));
-            window.location.reload();
-          }
-        } catch {
-          // Ignore storage restrictions and keep fallback UI visible
-        }
-      }
+    if (typeof window !== 'undefined' && isChunkOrModuleLoadError(error)) {
+      void clearStaleAppCachesAndReload(false);
     }
   }
 
   handleRetry = (): void => {
-    this.setState({ hasError: false, errorMessage: '' });
+    this.setState({ hasError: false, errorMessage: '', isChunkError: false });
     if (this.props.onReset) {
       this.props.onReset();
     }
   };
 
-  handleReload = (): void => {
-    if (typeof window !== 'undefined') {
-      window.location.reload();
-    }
+  handleHardReload = (): void => {
+    void clearStaleAppCachesAndReload(true);
   };
 
   render(): React.ReactNode {
@@ -78,10 +65,22 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                   : 'Something went wrong'}
               </h2>
               <p className="text-xs text-slate-600 leading-relaxed">
-                This screen could not be rendered cleanly. Your saved data is safe — try recovering below or reload the page.
+                {this.state.isChunkError
+                  ? 'A newer version of this portal was deployed or cached assets expired. Clear cache and reload below to load the latest workspace.'
+                  : 'This screen could not be rendered cleanly. Your saved data is safe — try recovering below or reload the page.'}
               </p>
+              {this.state.errorMessage && (
+                <details className="text-left pt-1">
+                  <summary className="text-[11px] font-semibold text-slate-500 cursor-pointer select-none text-center hover:text-slate-700">
+                    Technical details
+                  </summary>
+                  <p className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-700 break-words">
+                    {this.state.errorMessage}
+                  </p>
+                </details>
+              )}
             </div>
-            <div className="flex items-center justify-center gap-2.5 pt-1">
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={this.handleRetry}
@@ -92,11 +91,15 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               </button>
               <button
                 type="button"
-                onClick={this.handleReload}
+                onClick={this.handleHardReload}
                 className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Reload Page</span>
+                {this.state.isChunkError ? (
+                  <RotateCcw className="w-3.5 h-3.5" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>{this.state.isChunkError ? 'Clear Cache & Reload' : 'Reload Page'}</span>
               </button>
             </div>
           </div>

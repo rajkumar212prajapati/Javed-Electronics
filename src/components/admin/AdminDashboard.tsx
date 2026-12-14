@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
 import { cleanCustomerName } from '../../utils/cleaners';
@@ -84,66 +85,67 @@ import { AdminSidebarNav } from './AdminSidebarNav';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 
 // Lazy-loaded heavy Admin sub-modules & modals for optimal bundle splitting
-const PwaTwaPublisherManager = lazy(() => import('./PwaTwaPublisherManager').then((m) => ({ default: m.PwaTwaPublisherManager })));
-const ServiceProviderHub = lazy(() => import('./ServiceProviderHub').then((m) => ({ default: m.ServiceProviderHub })));
-const WebsiteBackupManager = lazy(() => import('./WebsiteBackupManager').then((m) => ({ default: m.WebsiteBackupManager })));
-const FraudShieldPanel = lazy(() => import('./FraudShieldPanel').then((m) => ({ default: m.FraudShieldPanel })));
-const RbacSecurityManager = lazy(() => import('./RbacSecurityManager').then((m) => ({ default: m.RbacSecurityManager })));
-const CatalogueXlsxModal = lazy(() => import('./CatalogueXlsxModal').then((m) => ({ default: m.CatalogueXlsxModal })));
-const AdminDashboardMatrix = lazy(() => import('./AdminDashboardMatrix').then((m) => ({ default: m.AdminDashboardMatrix })));
-const CostManageEngine = lazy(() => import('./CostManageEngine').then((m) => ({ default: m.CostManageEngine })));
-const MarketingStaffManager = lazy(() => import('./MarketingStaffManager').then((m) => ({ default: m.MarketingStaffManager })));
-const StudioLiveChatManager = lazy(() => import('./StudioLiveChatManager').then((m) => ({ default: m.StudioLiveChatManager })));
-const SeoMarketingHub = lazy(() => import('./SeoMarketingHub').then((m) => ({ default: m.SeoMarketingHub })));
-const ReferralAndCouponManager = lazy(() => import('./ReferralAndCouponManager').then((m) => ({ default: m.ReferralAndCouponManager })));
-const PromotionalPagesManager = lazy(() => import('./PromotionalPagesManager').then((m) => ({ default: m.PromotionalPagesManager })));
-const ChatbotAiTrainingManager = lazy(() => import('./ChatbotAiTrainingManager').then((m) => ({ default: m.ChatbotAiTrainingManager })));
-const AdminAuthenticatorQrModal = lazy(() => import('./AdminAuthenticatorQrModal').then((m) => ({ default: m.AdminAuthenticatorQrModal })));
-const AIProductAssistantModal = lazy(() => import('./AIProductAssistantModal').then((m) => ({ default: m.AIProductAssistantModal })));
-const EanNumbersInputSection = lazy(() => import('./EanNumbersInputSection').then((m) => ({ default: m.EanNumbersInputSection })));
-const ProductApprovalsQueueModal = lazy(() => import('./ProductApprovalsQueueModal').then((m) => ({ default: m.ProductApprovalsQueueModal })));
-const MultiSellerPriceModal = lazy(() => import('./MultiSellerPriceModal').then((m) => ({ default: m.MultiSellerPriceModal })));
-const OutletsManager = lazy(() => import('./OutletsManager').then((m) => ({ default: m.OutletsManager })));
-const OwnershipModelsManager = lazy(() => import('./OwnershipModelsManager').then((m) => ({ default: m.OwnershipModelsManager })));
-const CategoryApprovalManager = lazy(() => import('./CategoryApprovalManager').then((m) => ({ default: m.CategoryApprovalManager })));
-const CategoryMasterManager = lazy(() => import('./CategoryMasterManager').then((m) => ({ default: m.CategoryMasterManager })));
-const ServiceCategoryManager = lazy(() => import('./ServiceCategoryManager').then((m) => ({ default: m.ServiceCategoryManager })));
-const CatalogueBundleAndSuggestionsManager = lazy(() => import('./CatalogueBundleAndSuggestionsManager').then((m) => ({ default: m.CatalogueBundleAndSuggestionsManager })));
-const PayoutsLedgerManager = lazy(() => import('./PayoutsLedgerManager').then((m) => ({ default: m.PayoutsLedgerManager })));
-const StorePayoutSettlementManager = lazy(() => import('./StorePayoutSettlementManager').then((m) => ({ default: m.StorePayoutSettlementManager })));
-const BarcodeCatalogManager = lazy(() => import('./BarcodeCatalogManager').then((m) => ({ default: m.BarcodeCatalogManager })));
-const StockTransfersManager = lazy(() => import('./StockTransfersManager').then((m) => ({ default: m.StockTransfersManager })));
-const MotherHubSupplyChainManager = lazy(() => import('./MotherHubSupplyChainManager').then((m) => ({ default: m.MotherHubSupplyChainManager })));
-const FranchiseAgreementsManager = lazy(() => import('./FranchiseAgreementsManager').then((m) => ({ default: m.FranchiseAgreementsManager })));
-const AdminBrandingManager = lazy(() => import('./AdminBrandingManager').then((m) => ({ default: m.AdminBrandingManager })));
-const StoreStaffAuthManager = lazy(() => import('./StoreStaffAuthManager').then((m) => ({ default: m.StoreStaffAuthManager })));
-const DeliveryZoneManager = lazy(() => import('./DeliveryZoneManager').then((m) => ({ default: m.DeliveryZoneManager })));
-const GstTaxationManager = lazy(() => import('./GstTaxationManager').then((m) => ({ default: m.GstTaxationManager })));
-const BulkDiscountManager = lazy(() => import('./BulkDiscountManager').then((m) => ({ default: m.BulkDiscountManager })));
-const StoreOrderCancellationModal = lazy(() => import('./StoreOrderCancellationModal').then((m) => ({ default: m.StoreOrderCancellationModal })));
-const HomepageLayoutManager = lazy(() => import('./HomepageLayoutManager').then((m) => ({ default: m.HomepageLayoutManager })));
-const FestivalCampaignManager = lazy(() => import('./campaigns/FestivalCampaignManager').then((m) => ({ default: m.FestivalCampaignManager })));
-const PaymentGatewaysManager = lazy(() => import('./PaymentGatewaysManager').then((m) => ({ default: m.PaymentGatewaysManager })));
-const POSTerminal = lazy(() => import('./pos/POSTerminal').then((m) => ({ default: m.POSTerminal })));
-const DarkStoreExpansionHub = lazy(() => import('./expansion/DarkStoreExpansionHub').then((m) => ({ default: m.DarkStoreExpansionHub })));
-const InfluencerAffiliateHub = lazy(() => import('../affiliate/InfluencerAffiliateHub').then((m) => ({ default: m.InfluencerAffiliateHub })));
-const SopSlaMatrixSection = lazy(() => import('./SopSlaMatrixSection').then((m) => ({ default: m.SopSlaMatrixSection })));
-const OrderDispatchModal = lazy(() => import('./OrderDispatchModal').then((m) => ({ default: m.OrderDispatchModal })));
-const CodCollectionModal = lazy(() => import('./CodCollectionModal').then((m) => ({ default: m.CodCollectionModal })));
-const DeliveryPartnerManager = lazy(() => import('./DeliveryPartnerManager').then((m) => ({ default: m.DeliveryPartnerManager })));
-const ProductVariantsAndDimensionsModal = lazy(() => import('./ProductVariantsAndDimensionsModal').then((m) => ({ default: m.ProductVariantsAndDimensionsModal })));
-const VolumetricWeightCalculatorModal = lazy(() => import('../common/VolumetricWeightCalculatorModal').then((m) => ({ default: m.VolumetricWeightCalculatorModal })));
-const DeliveryRadiusMap = lazy(() => import('../common/DeliveryRadiusMap').then((m) => ({ default: m.DeliveryRadiusMap })));
-const ReturnRefundManager = lazy(() => import('./ReturnRefundManager').then((m) => ({ default: m.ReturnRefundManager })));
-const MahaSaleCampaignManager = lazy(() => import('./MahaSaleCampaignManager').then((m) => ({ default: m.MahaSaleCampaignManager })));
-const OrderDetailFullScreenModal = lazy(() => import('./OrderDetailFullScreenModal').then((m) => ({ default: m.OrderDetailFullScreenModal })));
-const ProductEditFullScreenModal = lazy(() => import('./ProductEditFullScreenModal').then((m) => ({ default: m.ProductEditFullScreenModal })));
-const JeAssuredRequestFullScreenModal = lazy(() => import('./JeAssuredRequestFullScreenModal').then((m) => ({ default: m.JeAssuredRequestFullScreenModal })));
-const AdminOrderAutomationModal = lazy(() => import('./AdminOrderAutomationModal').then((m) => ({ default: m.AdminOrderAutomationModal })));
-const ExpressShipmentAwbModal = lazy(() => import('./ExpressShipmentAwbModal').then((m) => ({ default: m.ExpressShipmentAwbModal })));
-const WmsStation = lazy(() => import('../wms/WmsStation').then((m) => ({ default: m.WmsStation })));
-const LegalComplianceManager = lazy(() => import('./LegalComplianceManager').then((m) => ({ default: m.LegalComplianceManager })));
-const WhatsAppCrmWorkspace = lazy(() => import('./whatsapp/WhatsAppCrmWorkspace').then((m) => ({ default: m.WhatsAppCrmWorkspace })));
+const PwaTwaPublisherManager = lazyWithRetry(() => import('./PwaTwaPublisherManager').then((m) => ({ default: m.PwaTwaPublisherManager })));
+const ServiceProviderHub = lazyWithRetry(() => import('./ServiceProviderHub').then((m) => ({ default: m.ServiceProviderHub })));
+const WebsiteBackupManager = lazyWithRetry(() => import('./WebsiteBackupManager').then((m) => ({ default: m.WebsiteBackupManager })));
+const FraudShieldPanel = lazyWithRetry(() => import('./FraudShieldPanel').then((m) => ({ default: m.FraudShieldPanel })));
+const RbacSecurityManager = lazyWithRetry(() => import('./RbacSecurityManager').then((m) => ({ default: m.RbacSecurityManager })));
+const DomainRoutingManager = lazyWithRetry(() => import('./DomainRoutingManager').then((m) => ({ default: m.DomainRoutingManager })));
+const CatalogueXlsxModal = lazyWithRetry(() => import('./CatalogueXlsxModal').then((m) => ({ default: m.CatalogueXlsxModal })));
+const AdminDashboardMatrix = lazyWithRetry(() => import('./AdminDashboardMatrix').then((m) => ({ default: m.AdminDashboardMatrix })));
+const CostManageEngine = lazyWithRetry(() => import('./CostManageEngine').then((m) => ({ default: m.CostManageEngine })));
+const MarketingStaffManager = lazyWithRetry(() => import('./MarketingStaffManager').then((m) => ({ default: m.MarketingStaffManager })));
+const StudioLiveChatManager = lazyWithRetry(() => import('./StudioLiveChatManager').then((m) => ({ default: m.StudioLiveChatManager })));
+const SeoMarketingHub = lazyWithRetry(() => import('./SeoMarketingHub').then((m) => ({ default: m.SeoMarketingHub })));
+const ReferralAndCouponManager = lazyWithRetry(() => import('./ReferralAndCouponManager').then((m) => ({ default: m.ReferralAndCouponManager })));
+const PromotionalPagesManager = lazyWithRetry(() => import('./PromotionalPagesManager').then((m) => ({ default: m.PromotionalPagesManager })));
+const ChatbotAiTrainingManager = lazyWithRetry(() => import('./ChatbotAiTrainingManager').then((m) => ({ default: m.ChatbotAiTrainingManager })));
+const AdminAuthenticatorQrModal = lazyWithRetry(() => import('./AdminAuthenticatorQrModal').then((m) => ({ default: m.AdminAuthenticatorQrModal })));
+const AIProductAssistantModal = lazyWithRetry(() => import('./AIProductAssistantModal').then((m) => ({ default: m.AIProductAssistantModal })));
+const EanNumbersInputSection = lazyWithRetry(() => import('./EanNumbersInputSection').then((m) => ({ default: m.EanNumbersInputSection })));
+const ProductApprovalsQueueModal = lazyWithRetry(() => import('./ProductApprovalsQueueModal').then((m) => ({ default: m.ProductApprovalsQueueModal })));
+const MultiSellerPriceModal = lazyWithRetry(() => import('./MultiSellerPriceModal').then((m) => ({ default: m.MultiSellerPriceModal })));
+const OutletsManager = lazyWithRetry(() => import('./OutletsManager').then((m) => ({ default: m.OutletsManager })));
+const OwnershipModelsManager = lazyWithRetry(() => import('./OwnershipModelsManager').then((m) => ({ default: m.OwnershipModelsManager })));
+const CategoryApprovalManager = lazyWithRetry(() => import('./CategoryApprovalManager').then((m) => ({ default: m.CategoryApprovalManager })));
+const CategoryMasterManager = lazyWithRetry(() => import('./CategoryMasterManager').then((m) => ({ default: m.CategoryMasterManager })));
+const ServiceCategoryManager = lazyWithRetry(() => import('./ServiceCategoryManager').then((m) => ({ default: m.ServiceCategoryManager })));
+const CatalogueBundleAndSuggestionsManager = lazyWithRetry(() => import('./CatalogueBundleAndSuggestionsManager').then((m) => ({ default: m.CatalogueBundleAndSuggestionsManager })));
+const PayoutsLedgerManager = lazyWithRetry(() => import('./PayoutsLedgerManager').then((m) => ({ default: m.PayoutsLedgerManager })));
+const StorePayoutSettlementManager = lazyWithRetry(() => import('./StorePayoutSettlementManager').then((m) => ({ default: m.StorePayoutSettlementManager })));
+const BarcodeCatalogManager = lazyWithRetry(() => import('./BarcodeCatalogManager').then((m) => ({ default: m.BarcodeCatalogManager })));
+const StockTransfersManager = lazyWithRetry(() => import('./StockTransfersManager').then((m) => ({ default: m.StockTransfersManager })));
+const MotherHubSupplyChainManager = lazyWithRetry(() => import('./MotherHubSupplyChainManager').then((m) => ({ default: m.MotherHubSupplyChainManager })));
+const FranchiseAgreementsManager = lazyWithRetry(() => import('./FranchiseAgreementsManager').then((m) => ({ default: m.FranchiseAgreementsManager })));
+const AdminBrandingManager = lazyWithRetry(() => import('./AdminBrandingManager').then((m) => ({ default: m.AdminBrandingManager })));
+const StoreStaffAuthManager = lazyWithRetry(() => import('./StoreStaffAuthManager').then((m) => ({ default: m.StoreStaffAuthManager })));
+const DeliveryZoneManager = lazyWithRetry(() => import('./DeliveryZoneManager').then((m) => ({ default: m.DeliveryZoneManager })));
+const GstTaxationManager = lazyWithRetry(() => import('./GstTaxationManager').then((m) => ({ default: m.GstTaxationManager })));
+const BulkDiscountManager = lazyWithRetry(() => import('./BulkDiscountManager').then((m) => ({ default: m.BulkDiscountManager })));
+const StoreOrderCancellationModal = lazyWithRetry(() => import('./StoreOrderCancellationModal').then((m) => ({ default: m.StoreOrderCancellationModal })));
+const HomepageLayoutManager = lazyWithRetry(() => import('./HomepageLayoutManager').then((m) => ({ default: m.HomepageLayoutManager })));
+const FestivalCampaignManager = lazyWithRetry(() => import('./campaigns/FestivalCampaignManager').then((m) => ({ default: m.FestivalCampaignManager })));
+const PaymentGatewaysManager = lazyWithRetry(() => import('./PaymentGatewaysManager').then((m) => ({ default: m.PaymentGatewaysManager })));
+const POSTerminal = lazyWithRetry(() => import('./pos/POSTerminal').then((m) => ({ default: m.POSTerminal })));
+const DarkStoreExpansionHub = lazyWithRetry(() => import('./expansion/DarkStoreExpansionHub').then((m) => ({ default: m.DarkStoreExpansionHub })));
+const InfluencerAffiliateHub = lazyWithRetry(() => import('../affiliate/InfluencerAffiliateHub').then((m) => ({ default: m.InfluencerAffiliateHub })));
+const SopSlaMatrixSection = lazyWithRetry(() => import('./SopSlaMatrixSection').then((m) => ({ default: m.SopSlaMatrixSection })));
+const OrderDispatchModal = lazyWithRetry(() => import('./OrderDispatchModal').then((m) => ({ default: m.OrderDispatchModal })));
+const CodCollectionModal = lazyWithRetry(() => import('./CodCollectionModal').then((m) => ({ default: m.CodCollectionModal })));
+const DeliveryPartnerManager = lazyWithRetry(() => import('./DeliveryPartnerManager').then((m) => ({ default: m.DeliveryPartnerManager })));
+const ProductVariantsAndDimensionsModal = lazyWithRetry(() => import('./ProductVariantsAndDimensionsModal').then((m) => ({ default: m.ProductVariantsAndDimensionsModal })));
+const VolumetricWeightCalculatorModal = lazyWithRetry(() => import('../common/VolumetricWeightCalculatorModal').then((m) => ({ default: m.VolumetricWeightCalculatorModal })));
+const DeliveryRadiusMap = lazyWithRetry(() => import('../common/DeliveryRadiusMap').then((m) => ({ default: m.DeliveryRadiusMap })));
+const ReturnRefundManager = lazyWithRetry(() => import('./ReturnRefundManager').then((m) => ({ default: m.ReturnRefundManager })));
+const MahaSaleCampaignManager = lazyWithRetry(() => import('./MahaSaleCampaignManager').then((m) => ({ default: m.MahaSaleCampaignManager })));
+const OrderDetailFullScreenModal = lazyWithRetry(() => import('./OrderDetailFullScreenModal').then((m) => ({ default: m.OrderDetailFullScreenModal })));
+const ProductEditFullScreenModal = lazyWithRetry(() => import('./ProductEditFullScreenModal').then((m) => ({ default: m.ProductEditFullScreenModal })));
+const JeAssuredRequestFullScreenModal = lazyWithRetry(() => import('./JeAssuredRequestFullScreenModal').then((m) => ({ default: m.JeAssuredRequestFullScreenModal })));
+const AdminOrderAutomationModal = lazyWithRetry(() => import('./AdminOrderAutomationModal').then((m) => ({ default: m.AdminOrderAutomationModal })));
+const ExpressShipmentAwbModal = lazyWithRetry(() => import('./ExpressShipmentAwbModal').then((m) => ({ default: m.ExpressShipmentAwbModal })));
+const WmsStation = lazyWithRetry(() => import('../wms/WmsStation').then((m) => ({ default: m.WmsStation })));
+const LegalComplianceManager = lazyWithRetry(() => import('./LegalComplianceManager').then((m) => ({ default: m.LegalComplianceManager })));
+const WhatsAppCrmWorkspace = lazyWithRetry(() => import('./whatsapp/WhatsAppCrmWorkspace').then((m) => ({ default: m.WhatsAppCrmWorkspace })));
 
 const downloadProductsXlsx = async (...args: Parameters<typeof import('../../utils/catalogueXlsx').downloadProductsXlsx>) => {
   const mod = await import('../../utils/catalogueXlsx');
@@ -481,6 +483,7 @@ export const AdminDashboard: React.FC = () => {
     | 'whatsapp_crm'
     | 'business_expansion'
     | 'influencer_affiliate'
+    | 'domain_routing'
   >('overview');
 
   // Unified Admin & Store Search Bar + Tab Menu Group Filter
@@ -1269,6 +1272,7 @@ export const AdminDashboard: React.FC = () => {
         { id: 'rbac_security', label: `Role & Access RBAC (${securityHealthReport.healthScore}%)`, group: 'settings', icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
         { id: 'fraud_shield', label: `Fraud Shield & Risk (${fraudIncidentLogs.length})`, group: 'settings', icon: <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-600" /> },
         { id: 'backup_restore', label: 'Website Backup & Reset', group: 'settings', icon: <Database className="w-3.5 h-3.5 shrink-0 text-rose-600" /> },
+        { id: 'domain_routing', label: 'Multi-Domain Routing & DNS', group: 'settings', icon: <Globe className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'settings', label: 'Settings & Legal Compliance', group: 'settings', icon: <Settings className="w-3.5 h-3.5 shrink-0" /> },
       ]
     : [
@@ -3896,6 +3900,24 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB: FULL WEBSITE BACKUP, RESTORE & DELETE ALL DATA */}
       {activeTab === 'backup_restore' && isSuperAdmin && (
         <WebsiteBackupManager />
+      )}
+
+      {/* TAB: MULTI-DOMAIN ROUTING, SUBDOMAINS & VERCEL DNS */}
+      {activeTab === 'domain_routing' && (
+        checkPermission('system_settings', 'view').allowed ? (
+          <DomainRoutingManager />
+        ) : (
+          <AccessDeniedView
+            compact
+            title="Domain Routing Restricted"
+            reason={checkPermission('system_settings', 'view').reason}
+            requiredPermission="system_settings.view"
+            targetResource="Multi-Domain Routing & DNS"
+            userName={currentUser.name}
+            userRole={currentRole}
+            onGoBack={() => setActiveTab('overview')}
+          />
+        )
       )}
 
       {/* TAB: CENTRALIZED ROLE & ACCESS MANAGEMENT (RBAC & SECURITY CONTROL) */}

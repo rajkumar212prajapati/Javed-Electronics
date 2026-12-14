@@ -291,6 +291,7 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
         icon: Settings,
         miniMenus: [
           { id: 'my_store', label: 'My store profile', keywords: ['store', 'profile', 'details', 'hours'] },
+          { id: 'domain_routing', label: 'Domain routing', keywords: ['domain', 'subdomain', 'dns', 'vercel', 'hostname', 'custom domain', 'ssl'] },
           { id: 'settings', label: 'Settings & legal (DPDP)', keywords: ['settings', 'legal', 'privacy', 'dpdp', 'compliance', 'policy'] },
           { id: 'backup_restore', label: 'Backup & reset', keywords: ['backup', 'restore', 'reset', 'database'] },
         ],
