@@ -33,18 +33,23 @@
       ]
     }
   ],
+  "functions": {
+    "api/handler.js": {
+      "maxDuration": 30
+    }
+  },
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/index.js"
+      "source": "/api/((?!handler$).*)",
+      "destination": "/api/handler?__vpath=$1"
     },
     {
       "source": "/api",
-      "destination": "/api/index.js"
+      "destination": "/api/handler?__vpath="
     },
     {
       "source": "/.well-known/(.*)",
-      "destination": "/api/index.js"
+      "destination": "/api/handler?__wkpath=$1"
     },
     {
       "source": "/((?!api(?:/|$)|\\.well-known/|assets/|pwa-|icon|apple-touch-icon|favicon\\.ico|manifest\\.webmanifest|sw\\.js|workbox-).*)",

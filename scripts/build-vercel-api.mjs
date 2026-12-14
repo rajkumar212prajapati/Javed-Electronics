@@ -7,12 +7,14 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const entryPoint = path.resolve(rootDir, 'scripts/vercel-api-entry.ts');
-const outFile = path.resolve(rootDir, 'api/index.js');
-const legacyMjsFile = path.resolve(rootDir, 'api/index.mjs');
+const outFile = path.resolve(rootDir, 'api/handler.js');
 
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
-if (fs.existsSync(legacyMjsFile)) {
-  fs.unlinkSync(legacyMjsFile);
+for (const legacyFile of ['api/index.js', 'api/index.mjs']) {
+  const full = path.resolve(rootDir, legacyFile);
+  if (fs.existsSync(full)) {
+    fs.unlinkSync(full);
+  }
 }
 
 await esbuild.build({
@@ -35,4 +37,4 @@ await esbuild.build({
 });
 
 const stat = fs.statSync(outFile);
-console.log(`Built Vercel serverless API bundle: api/index.js (${(stat.size / 1024).toFixed(1)} KB)`);
+console.log(`Built Vercel serverless API bundle: api/handler.js (${(stat.size / 1024).toFixed(1)} KB)`);
