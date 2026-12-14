@@ -302,6 +302,7 @@ export async function fetchAdminDeviceDetail(deviceId: string): Promise<{
 }> {
   const res = await fetch(`/api/admin/devices/${encodeURIComponent(deviceId)}`, {
     cache: 'no-store',
+    credentials: 'include',
     headers: buildDeviceHeaders(true),
   });
   return parseJson(res);
@@ -319,6 +320,7 @@ export async function fetchAdminUserDevices(userId: string): Promise<{
 }> {
   const res = await fetch(`/api/admin/devices/user/${encodeURIComponent(userId)}`, {
     cache: 'no-store',
+    credentials: 'include',
     headers: buildDeviceHeaders(true),
   });
   return parseJson(res);
@@ -330,6 +332,7 @@ export async function deactivateAdminDevice(
 ): Promise<{ ok: true; revokedSessionsCount: number }> {
   const res = await fetch(`/api/admin/devices/${encodeURIComponent(deviceId)}/deactivate`, {
     method: 'POST',
+    credentials: 'include',
     headers: buildDeviceHeaders(true),
     body: JSON.stringify({ reason }),
   });
@@ -339,6 +342,7 @@ export async function deactivateAdminDevice(
 export async function reactivateAdminDevice(deviceId: string): Promise<{ ok: true }> {
   const res = await fetch(`/api/admin/devices/${encodeURIComponent(deviceId)}/reactivate`, {
     method: 'POST',
+    credentials: 'include',
     headers: buildDeviceHeaders(true),
   });
   return parseJson(res);
@@ -352,6 +356,7 @@ export async function revokeAdminDeviceSession(
     `/api/admin/devices/sessions/${encodeURIComponent(sessionId)}/revoke`,
     {
       method: 'POST',
+      credentials: 'include',
       headers: buildDeviceHeaders(true),
       body: JSON.stringify({ reason }),
     }
@@ -367,6 +372,7 @@ export async function revokeAllAdminUserSessions(
     `/api/admin/devices/users/${encodeURIComponent(userId)}/revoke-all-sessions`,
     {
       method: 'POST',
+      credentials: 'include',
       headers: buildDeviceHeaders(true),
       body: JSON.stringify({ reason }),
     }
@@ -382,6 +388,7 @@ export async function removeAdminDeviceAssociation(
     `/api/admin/devices/${encodeURIComponent(deviceId)}/associations/${encodeURIComponent(userId)}/remove`,
     {
       method: 'POST',
+      credentials: 'include',
       headers: buildDeviceHeaders(true),
     }
   );
@@ -394,6 +401,7 @@ export async function fetchAdminSuspiciousActivities(limit = 100): Promise<{
 }> {
   const res = await fetch(`/api/admin/devices/suspicious?limit=${limit}`, {
     cache: 'no-store',
+    credentials: 'include',
     headers: buildDeviceHeaders(true),
   });
   return parseJson(res);
@@ -404,6 +412,7 @@ export async function updateAdminDeviceRiskConfig(
 ): Promise<{ ok: true; riskConfig: DeviceRiskConfig }> {
   const res = await fetch('/api/admin/devices/risk-config', {
     method: 'PUT',
+    credentials: 'include',
     headers: buildDeviceHeaders(true),
     body: JSON.stringify(updates),
   });

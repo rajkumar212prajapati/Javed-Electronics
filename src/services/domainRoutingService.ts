@@ -1,4 +1,4 @@
-import { getAdminAuthHeaders } from '../utils/adminServerAuth';
+import { getAdminAuthHeaders, setAdminServerToken } from '../utils/adminServerAuth';
 import { readClientSimulatedDomain } from '../utils/domainRouter';
 import type {
   DomainMappingRecord,
@@ -151,7 +151,12 @@ export async function exchangeSupabaseTokenForDomainSession(accessToken: string)
       },
       body: JSON.stringify({}),
     });
-    return res.ok;
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => null);
+    if (data?.ok && typeof data?.token === 'string' && data.token.length > 0) {
+      setAdminServerToken(data.token);
+    }
+    return true;
   } catch {
     return false;
   }

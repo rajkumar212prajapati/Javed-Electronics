@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
 import {
   claimOrLoginAdminServer,
   fetchAdminServerAuthStatus,
   getAdminServerToken,
+  tryUnlockAdminWithActiveSession,
 } from '../../utils/adminServerAuth';
 
 interface ServerAdminSessionUnlockCardProps {
@@ -23,19 +24,38 @@ export const ServerAdminSessionUnlockCard: React.FC<ServerAdminSessionUnlockCard
   description = 'Protected backend compliance and security APIs require an active in-memory server Bearer session. Enter your server admin passcode below to unlock this workspace.',
 }) => {
   const [authMode, setAuthMode] = useState<'env_configured' | 'claimed' | 'unclaimed'>('claimed');
+  const [superAdminFallback, setSuperAdminFallback] = useState<boolean>(false);
   const [authenticated, setAuthenticated] = useState<boolean>(() => Boolean(getAdminServerToken()));
   const [passcode, setPasscode] = useState('');
   const [busy, setBusy] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
+  const onUnlockedRef = useRef(onUnlocked);
+  onUnlockedRef.current = onUnlocked;
 
   useEffect(() => {
     let active = true;
     fetchAdminServerAuthStatus()
-      .then((st) => {
+      .then(async (st) => {
         if (!active) return;
         setAuthMode(st.mode);
-        setAuthenticated(st.authenticated);
+        setSuperAdminFallback(st.superAdminFallbackAvailable);
+        if (st.authenticated) {
+          if (!getAdminServerToken()) {
+            await tryUnlockAdminWithActiveSession();
+          }
+          if (!active) return;
+          setAuthenticated(true);
+          onUnlockedRef.current();
+          return;
+        }
+        // Attempt seamless unlock if caller already holds a verified Supabase Super Admin session
+        const autoRes = await tryUnlockAdminWithActiveSession();
+        if (!active) return;
+        if (autoRes.ok) {
+          setAuthenticated(true);
+          onUnlockedRef.current();
+        }
       })
       .catch(() => {
         // Keep defaults if offline
@@ -47,7 +67,8 @@ export const ServerAdminSessionUnlockCard: React.FC<ServerAdminSessionUnlockCard
 
   if (authenticated) return null;
 
-  const isFirstRun = authMode === 'unclaimed';
+  // Only show First-Run Setup when no env passcode, no claimed hash, AND no Super Admin fallback is available
+  const isFirstRun = authMode === 'unclaimed' && !superAdminFallback;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,7 +77,7 @@ export const ServerAdminSessionUnlockCard: React.FC<ServerAdminSessionUnlockCard
       setStatusError(
         isFirstRun
           ? 'Create a strong server admin passcode (minimum 8 characters).'
-          : 'Enter your server admin passcode to unlock.'
+          : 'Enter your server admin passcode (or Super Admin password if ADMIN_API_PASSCODE is unset).'
       );
       return;
     }
@@ -118,7 +139,9 @@ export const ServerAdminSessionUnlockCard: React.FC<ServerAdminSessionUnlockCard
             placeholder={
               isFirstRun
                 ? 'Create server admin passcode (min 8 characters)...'
-                : 'Enter server admin passcode...'
+                : superAdminFallback
+                  ? 'Enter ADMIN_API_PASSCODE or Super Admin password...'
+                  : 'Enter server admin passcode...'
             }
             className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-amber-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-600"
             autoComplete="current-password"

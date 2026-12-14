@@ -781,15 +781,86 @@ const aiLimiter = createRateLimiter(25, 60 * 1000);
 const shippingLimiter = createRateLimiter(30, 60 * 1000);
 const mapplsLimiter = createRateLimiter(60, 60 * 1000);
 
+async function verifySupabaseSuperAdminJwt(accessToken: string): Promise<{
+  id: string;
+  name: string;
+  email: string;
+} | null> {
+  const token = String(accessToken || '').trim();
+  if (!token) return null;
+  const supaAdmin = getServerSupabaseAdmin();
+  if (!supaAdmin) return null;
+  try {
+    const { data, error } = await supaAdmin.auth.getUser(token);
+    if (error || !data?.user) return null;
+    const user = data.user;
+    let authoritativeRole = String(user.app_metadata?.role || 'customer').trim().toLowerCase();
+    try {
+      const { data: profileRow } = await supaAdmin
+        .from('rbac_users')
+        .select('role, is_active')
+        .eq('email', user.email || '')
+        .maybeSingle();
+      if (profileRow && typeof profileRow.role === 'string') {
+        if (profileRow.is_active === false) return null;
+        authoritativeRole = profileRow.role.trim().toLowerCase();
+      }
+    } catch {
+      // Optional rbac_users table; fall back to verified Supabase app_metadata.role
+    }
+    if (authoritativeRole !== 'super_admin') return null;
+    return {
+      id: user.id,
+      name: String(user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'Super Admin').slice(0, 120),
+      email: String(user.email || '').slice(0, 150),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function getConfiguredSuperAdminAccounts() {
+  return INITIAL_ACCOUNTS.filter(
+    (acc) =>
+      acc.role === 'super_admin' &&
+      acc.isActive !== false &&
+      acc.accountStatus !== 'suspended' &&
+      typeof acc.password === 'string' &&
+      acc.password.trim().length > 0
+  );
+}
+
+function verifyConfiguredSuperAdminCredentials(
+  passcode: string,
+  email?: string
+): { id: string; name: string; email: string } | null {
+  const provided = String(passcode || '').trim();
+  if (!provided) return null;
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const candidates = getConfiguredSuperAdminAccounts().filter((acc) =>
+    normalizedEmail ? acc.email.trim().toLowerCase() === normalizedEmail : true
+  );
+  const providedDigest = crypto.createHash('sha256').update(provided).digest();
+  for (const acc of candidates) {
+    const expectedDigest = crypto.createHash('sha256').update(String(acc.password).trim()).digest();
+    if (crypto.timingSafeEqual(expectedDigest, providedDigest)) {
+      return { id: acc.id, name: acc.name, email: acc.email };
+    }
+  }
+  return null;
+}
+
 const handleAdminAuthStatus = (req: express.Request, res: express.Response) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   const envConfigured = getEnvAdminPasscode().length > 0;
-  const isClaimed = envConfigured || Boolean(claimedAdminHash);
+  const superAdminFallbackAvailable = !envConfigured && getConfiguredSuperAdminAccounts().length > 0;
+  const isClaimed = envConfigured || Boolean(claimedAdminHash) || superAdminFallbackAvailable;
   return res.json({
     ok: true,
     mode: envConfigured ? 'env_configured' : claimedAdminHash ? 'claimed' : 'unclaimed',
     envConfigured,
     isClaimed,
+    superAdminFallbackAvailable,
     authenticated: verifyAdminBearerToken(req),
   });
 };
@@ -843,26 +914,118 @@ const handleAdminAuthClaim = (req: express.Request, res: express.Response) => {
   });
 };
 
-const handleAdminAuthLogin = (req: express.Request, res: express.Response) => {
+const handleAdminAuthLogin = async (req: express.Request, res: express.Response) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   const passcode = String(req.body?.passcode || '').trim();
+  const email = String(req.body?.email || '').trim();
+  const useActiveSession = Boolean(req.body?.useActiveSession);
+  const supabaseAccessToken = String(req.body?.supabaseAccessToken || '').trim();
+
+  // 1. Check already-verified server Super Admin session (cross-subdomain cookie or valid Bearer token)
+  const existingSubject = resolveServerRbacSubject(req);
+  if (existingSubject && existingSubject.role === 'super_admin' && (useActiveSession || !passcode)) {
+    const token = issueAdminBearerToken();
+    setCrossSubdomainSessionCookie(req, res, token);
+    appendServerAuditLog({
+      userId: existingSubject.id,
+      userName: existingSubject.name,
+      role: 'super_admin',
+      eventType: 'auth_login',
+      action: 'admin_session_refresh',
+      module: 'auth',
+      ipAddress: getClientIp(req),
+      status: 'success',
+      detail: 'Server admin Bearer session unlocked from existing verified Super Admin session.',
+    });
+    return res.json({
+      ok: true,
+      token,
+      authSource: 'super_admin_session',
+      message: 'Admin session verified from active Super Admin session.',
+    });
+  }
+
+  // 2. Check verified Supabase Super Admin JWT (when Supabase server verification is configured)
+  if (supabaseAccessToken && (useActiveSession || !passcode)) {
+    const verifiedSupabaseAdmin = await verifySupabaseSuperAdminJwt(supabaseAccessToken);
+    if (verifiedSupabaseAdmin) {
+      const token = issueAdminBearerToken();
+      setCrossSubdomainSessionCookie(req, res, token);
+      appendServerAuditLog({
+        userId: verifiedSupabaseAdmin.id,
+        userName: verifiedSupabaseAdmin.name,
+        role: 'super_admin',
+        eventType: 'auth_login',
+        action: 'admin_login_supabase_super_admin',
+        module: 'auth',
+        ipAddress: getClientIp(req),
+        status: 'success',
+        detail: 'Super Admin server session unlocked via verified Supabase Auth Super Admin JWT.',
+      });
+      return res.json({
+        ok: true,
+        token,
+        authSource: 'supabase_super_admin',
+        message: 'Admin session verified via Super Admin account.',
+      });
+    }
+    if (useActiveSession && !passcode) {
+      return res.status(401).json({
+        ok: false,
+        error: 'No active verified Super Admin server session found. Enter your server admin passcode.',
+      });
+    }
+  } else if (useActiveSession && !passcode) {
+    return res.status(401).json({
+      ok: false,
+      error: 'No active verified Super Admin server session found. Enter your server admin passcode.',
+    });
+  }
+
   if (!passcode) {
     return res.status(400).json({ ok: false, error: 'Admin passcode is required.' });
   }
+
   const envPass = getEnvAdminPasscode();
   let matched = false;
+  let authSource: 'env_passcode' | 'claimed_hash' | 'super_admin_credentials_fallback' | 'supabase_super_admin' =
+    'env_passcode';
+  let matchedActor = {
+    id: 'server-super-admin',
+    name: 'Super Admin',
+  };
+
   if (envPass.length > 0) {
+    // When ADMIN_API_PASSCODE is configured, verify strictly against it (timing-safe)
     const expectedHash = crypto.createHash('sha256').update(envPass).digest();
     const providedHash = crypto.createHash('sha256').update(passcode).digest();
     matched = crypto.timingSafeEqual(expectedHash, providedHash);
-  } else if (claimedAdminHash) {
-    const derived = hashPasscodeScrypt(passcode, claimedAdminHash.salt);
-    matched = timingSafeCompareHex(derived.hash, claimedAdminHash.hash);
+    authSource = 'env_passcode';
   } else {
-    return res.status(400).json({
-      ok: false,
-      error: 'No admin passcode configured yet. Complete first-run admin setup first.',
-    });
+    // ADMIN_API_PASSCODE is missing: check claimed scrypt hash first, then fall back to verified Super Admin credentials
+    if (claimedAdminHash) {
+      const derived = hashPasscodeScrypt(passcode, claimedAdminHash.salt);
+      if (timingSafeCompareHex(derived.hash, claimedAdminHash.hash)) {
+        matched = true;
+        authSource = 'claimed_hash';
+      }
+    }
+    if (!matched) {
+      const fallbackAdmin = verifyConfiguredSuperAdminCredentials(passcode, email || undefined);
+      if (fallbackAdmin) {
+        matched = true;
+        authSource = 'super_admin_credentials_fallback';
+        matchedActor = { id: fallbackAdmin.id, name: fallbackAdmin.name };
+      }
+    }
+    if (!matched && supabaseAccessToken) {
+      const verifiedSupabaseAdmin = await verifySupabaseSuperAdminJwt(supabaseAccessToken);
+      if (verifiedSupabaseAdmin) {
+        matched = true;
+        authSource = 'supabase_super_admin';
+        matchedActor = { id: verifiedSupabaseAdmin.id, name: verifiedSupabaseAdmin.name };
+      }
+    }
   }
 
   if (!matched) {
@@ -875,25 +1038,41 @@ const handleAdminAuthLogin = (req: express.Request, res: express.Response) => {
       module: 'auth',
       ipAddress: getClientIp(req),
       status: 'denied',
-      detail: 'Invalid server admin passcode submitted.',
+      detail: envPass.length > 0
+        ? 'Invalid ADMIN_API_PASSCODE submitted.'
+        : 'Invalid server admin passcode / Super Admin credentials submitted.',
     });
-    return res.status(401).json({ ok: false, error: 'Invalid admin passcode.' });
+    return res.status(401).json({
+      ok: false,
+      error:
+        envPass.length > 0
+          ? 'Invalid server admin passcode. Enter the exact ADMIN_API_PASSCODE configured in your server environment.'
+          : 'Invalid admin passcode. Set ADMIN_API_PASSCODE in server environment variables or enter your configured Super Admin password.',
+    });
   }
 
   const token = issueAdminBearerToken();
   setCrossSubdomainSessionCookie(req, res, token);
   appendServerAuditLog({
-    userId: 'server-super-admin',
-    userName: 'Super Admin',
+    userId: matchedActor.id,
+    userName: matchedActor.name,
     role: 'super_admin',
     eventType: 'auth_login',
     action: 'admin_login',
     module: 'auth',
     ipAddress: getClientIp(req),
     status: 'success',
-    detail: 'Super Admin server session verified.',
+    detail: `Super Admin server session verified (${authSource}).`,
   });
-  return res.json({ ok: true, token, message: 'Admin session verified.' });
+  return res.json({
+    ok: true,
+    token,
+    authSource,
+    message:
+      authSource === 'super_admin_credentials_fallback'
+        ? 'Admin session unlocked via Super Admin credentials fallback.'
+        : 'Admin session verified.',
+  });
 };
 
 const handleAdminAuthLogout = (req: express.Request, res: express.Response) => {
