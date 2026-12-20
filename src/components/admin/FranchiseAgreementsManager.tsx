@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   FranchiseAgreement,
   OutletOwnershipModelType,
@@ -69,6 +70,7 @@ export const FranchiseAgreementsManager: React.FC = () => {
     updateOutlet,
     currentRole,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin';
 
@@ -419,46 +421,56 @@ export const FranchiseAgreementsManager: React.FC = () => {
         outletCode || editingAgreement?.documentNumber || `UP-LKO-2026-FRAN-889`,
     };
 
-    const saveRes = editingAgreement
-      ? updateAgreement(agreementPayload)
-      : createAgreement(agreementPayload);
+    void confirmAction({
+      action: editingAgreement
+        ? `update franchise agreement "${agreementPayload.outletName}" (${agreementPayload.id})`
+        : `create franchise agreement "${agreementPayload.outletName}"`,
+      module: 'franchise_management',
+      targetId: agreementPayload.id,
+      onConfirm: () => {
+        const saveRes = editingAgreement
+          ? updateAgreement(agreementPayload)
+          : createAgreement(agreementPayload);
 
-    if (!saveRes.success) {
-      setModalError(saveRes.message);
-      return;
-    }
+        if (!saveRes.success) {
+          setModalError(saveRes.message);
+          return saveRes;
+        }
 
-    if (out) {
-      updateOutlet({
-        ...out,
-        name: outletName || out.name,
-        code: outletCode || out.code,
-        storeType: outletCategory,
-        ownershipModel: outletType,
-        ownerName: ownerName || out.ownerName,
-        ownerPhone: ownerPhone || out.ownerPhone,
-        ownerEmail: ownerEmail || out.ownerEmail,
-        managerName: managerName || out.managerName,
-        managerPhone: managerPhone || out.managerPhone,
-        gstin: gstin || out.gstin,
-        pan: pan || out.pan,
-        fssaiNumber: fssaiNumber || out.fssaiNumber,
-        drugLicenseNumber: drugLicenseNumber || out.drugLicenseNumber,
-        address: completeAddress || out.address,
-        city: districtName || out.city,
-        state: stateName || out.state,
-        pincode: pincode || out.pincode,
-        serviceablePincodes: parsedPincodes.length > 0 ? parsedPincodes : out.serviceablePincodes,
-        deliveryRadiusKm: Number(geofenceRadiusKm) || out.deliveryRadiusKm,
-        coordinates: {
-          lat: Number(geofenceLat) || out.coordinates.lat,
-          lng: Number(geofenceLng) || out.coordinates.lng,
-        },
-      });
-    }
+        if (out) {
+          updateOutlet({
+            ...out,
+            name: outletName || out.name,
+            code: outletCode || out.code,
+            storeType: outletCategory,
+            ownershipModel: outletType,
+            ownerName: ownerName || out.ownerName,
+            ownerPhone: ownerPhone || out.ownerPhone,
+            ownerEmail: ownerEmail || out.ownerEmail,
+            managerName: managerName || out.managerName,
+            managerPhone: managerPhone || out.managerPhone,
+            gstin: gstin || out.gstin,
+            pan: pan || out.pan,
+            fssaiNumber: fssaiNumber || out.fssaiNumber,
+            drugLicenseNumber: drugLicenseNumber || out.drugLicenseNumber,
+            address: completeAddress || out.address,
+            city: districtName || out.city,
+            state: stateName || out.state,
+            pincode: pincode || out.pincode,
+            serviceablePincodes: parsedPincodes.length > 0 ? parsedPincodes : out.serviceablePincodes,
+            deliveryRadiusKm: Number(geofenceRadiusKm) || out.deliveryRadiusKm,
+            coordinates: {
+              lat: Number(geofenceLat) || out.coordinates.lat,
+              lng: Number(geofenceLng) || out.coordinates.lng,
+            },
+          });
+        }
 
-    setShowCreateModal(false);
-    setEditingAgreement(null);
+        setShowCreateModal(false);
+        setEditingAgreement(null);
+        return saveRes;
+      },
+    });
   };
 
   const filteredAgreements = franchiseAgreements.filter((agr) => {

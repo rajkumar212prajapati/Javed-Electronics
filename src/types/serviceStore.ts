@@ -1,4 +1,4 @@
-export type ActiveStoreMode = 'sale' | 'service';
+export type ActiveStoreMode = 'sale' | 'service' | 'pickup';
 
 export interface ServiceSubCategory {
   id: string;

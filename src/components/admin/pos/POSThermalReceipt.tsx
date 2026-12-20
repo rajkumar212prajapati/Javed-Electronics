@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { POSReceiptData } from '../../../types/pos';
 import { formatINR } from '../../../utils/currency';
+import { formatWeightQty, formatUnitPrice } from '../../../utils/productVisibility';
 import { getWhatsAppClickToChatUrl } from '../../../utils/whatsapp';
 import { Printer, MessageCircle, CheckCircle2, RotateCcw, Copy, X } from 'lucide-react';
 
@@ -166,13 +167,17 @@ Thank you for shopping local with Javed Electronics!`;
                         {item.product.name}
                         {item.selectedVariant ? ` (${item.selectedVariant})` : ''}
                       </span>
-                      <span className="w-10 text-center font-normal">{item.quantity}</span>
+                      <span className="w-16 text-center font-normal">
+                        {item.isLooseItem || (item.saleUnit && item.saleUnit !== 'pcs')
+                          ? formatWeightQty(item.quantity, item.saleUnit)
+                          : item.quantity}
+                      </span>
                       <span className="w-16 text-right">{formatINR(item.total)}</span>
                     </div>
 
                     <div className="flex justify-between text-[10px] text-slate-500">
                       <span>HSN: {item.hsnCode} ({item.gstRate}%)</span>
-                      <span>Rate: {formatINR(item.unitPrice)}</span>
+                      <span>Rate: {formatUnitPrice(item.unitPrice, item.saleUnit)}</span>
                     </div>
 
                     {item.serialNumberOrImei && (

@@ -35,6 +35,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   affiliateApi,
   type AffiliateDashboardResponse,
@@ -147,7 +148,8 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
   forcedMode,
   embeddedInReferrals = false,
 }) => {
-  const { currentRole, currentUser, categories } = useStore();
+  const { currentRole, currentUser, categories, products } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const effectiveMode: 'influencer' | 'manager' | 'admin' = useMemo(() => {
     if (forcedMode) return forcedMode;
@@ -242,13 +244,15 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
   const [newLink, setNewLink] = useState({
     influencerId: '',
     referralCode: '',
-    targetType: 'storefront' as 'storefront' | 'product' | 'category' | 'landing_page' | 'branch',
+    targetType: 'product' as 'storefront' | 'product' | 'category' | 'landing_page' | 'branch',
+    sourceUrl: '',
     targetValue: '',
     utmSource: 'instagram',
     utmMedium: 'reel',
     utmCampaign: '',
     campaignId: '',
   });
+  const [lastCreatedLink, setLastCreatedLink] = useState<ReferralLinkRecord | null>(null);
 
   const [newRule, setNewRule] = useState({
     id: '',
@@ -505,116 +509,242 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
     }
   };
 
-  const handleCreateInfluencer = async (e: React.FormEvent) => {
+  const handleCreateInfluencer = (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await affiliateApi.createInfluencer(
-        {
-          name: newInf.name,
-          email: newInf.email,
-          mobile: newInf.mobile,
-          defaultReferralCode: newInf.defaultReferralCode || undefined,
-          groupName: newInf.groupName,
-          tierLevel: newInf.tierLevel,
-          assignedManagerId: newInf.assignedManagerId || undefined,
-          upiId: newInf.upiId || undefined,
-          audienceDetails: {
-            primaryPlatform: newInf.primaryPlatform,
-            totalFollowers: Number(newInf.totalFollowers) || 0,
-            niche: 'Electronics',
-            topCities: [],
-            engagementRatePct: 4.5,
-          },
-        },
-        previewScope
-      );
-      setShowCreateInfluencer(false);
-      setNewInf({
-        name: '',
-        email: '',
-        mobile: '',
-        defaultReferralCode: '',
-        groupName: 'Standard',
-        tierLevel: 'Bronze',
-        assignedManagerId: '',
-        upiId: '',
-        primaryPlatform: 'Instagram',
-        totalFollowers: 25000,
-      });
-      notify('success', 'Influencer created and default referral link issued.');
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Could not create influencer.');
-    }
+    void confirmAction({
+      action: `create influencer partner "${newInf.name || newInf.email}"`,
+      module: 'influencer_affiliate',
+      targetId: newInf.email || newInf.mobile,
+      onConfirm: async () => {
+        try {
+          await affiliateApi.createInfluencer(
+            {
+              name: newInf.name,
+              email: newInf.email,
+              mobile: newInf.mobile,
+              defaultReferralCode: newInf.defaultReferralCode || undefined,
+              groupName: newInf.groupName,
+              tierLevel: newInf.tierLevel,
+              assignedManagerId: newInf.assignedManagerId || undefined,
+              upiId: newInf.upiId || undefined,
+              audienceDetails: {
+                primaryPlatform: newInf.primaryPlatform,
+                totalFollowers: Number(newInf.totalFollowers) || 0,
+                niche: 'Electronics',
+                topCities: [],
+                engagementRatePct: 4.5,
+              },
+            },
+            previewScope
+          );
+          setShowCreateInfluencer(false);
+          setNewInf({
+            name: '',
+            email: '',
+            mobile: '',
+            defaultReferralCode: '',
+            groupName: 'Standard',
+            tierLevel: 'Bronze',
+            assignedManagerId: '',
+            upiId: '',
+            primaryPlatform: 'Instagram',
+            totalFollowers: 25000,
+          });
+          notify('success', 'Influencer created and default referral link issued.');
+          await loadAllData();
+          return { success: true, message: 'Influencer created.' };
+        } catch (err: any) {
+          notify('error', err?.message || 'Could not create influencer.');
+          throw err;
+        }
+      },
+    });
   };
 
-  const handleCreateLink = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await affiliateApi.createLink(
-        {
-          influencerId: activeRoleView === 'influencer' ? undefined : newLink.influencerId,
-          referralCode: newLink.referralCode || undefined,
-          targetType: newLink.targetType,
-          targetCategory: newLink.targetType === 'category' ? newLink.targetValue || undefined : undefined,
-          targetProductId: newLink.targetType === 'product' ? newLink.targetValue || undefined : undefined,
-          customLandingPage: newLink.targetType === 'landing_page' ? newLink.targetValue || undefined : undefined,
-          utmSource: newLink.utmSource,
-          utmMedium: newLink.utmMedium,
-          utmCampaign: newLink.utmCampaign || undefined,
-          campaignId: newLink.campaignId || undefined,
-        },
-        previewScope
-      );
-      setNewLink((p) => ({ ...p, referralCode: '', targetValue: '', utmCampaign: '' }));
-      notify('success', 'Referral tracking link generated.');
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Failed to create referral link.');
+  const resolveProductFromUrlOrId = useCallback(
+    (rawInput: string) => {
+      const trimmed = rawInput.trim();
+      if (!trimmed) return { product: undefined, extractedId: '' };
+      let candidateId = trimmed;
+      try {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://javedelectronics.in';
+        const urlStr = /^https?:\/\//i.test(trimmed)
+          ? trimmed
+          : trimmed.startsWith('/')
+            ? `${origin}${trimmed}`
+            : trimmed.includes('.') && trimmed.includes('/')
+              ? `https://${trimmed}`
+              : '';
+        if (urlStr) {
+          const parsed = new URL(urlStr);
+          const qp =
+            parsed.searchParams.get('product') ||
+            parsed.searchParams.get('productId') ||
+            parsed.searchParams.get('sku') ||
+            parsed.searchParams.get('p');
+          const pathMatch = parsed.pathname.match(/\/(?:product|products|item|p)\/([^/?#]+)/i);
+          candidateId = (qp || (pathMatch ? decodeURIComponent(pathMatch[1]) : '')).trim();
+        }
+      } catch {
+        // Treat as raw ID / SKU
+      }
+      if (!candidateId) return { product: undefined, extractedId: '' };
+      const norm = candidateId.toLowerCase();
+      const matched = (products || []).find((p) => {
+        const slug = p.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '');
+        return (
+          p.id.toLowerCase() === norm ||
+          p.sku.toLowerCase() === norm ||
+          slug === norm ||
+          p.name.toLowerCase() === norm
+        );
+      });
+      return { product: matched, extractedId: matched?.id || candidateId };
+    },
+    [products]
+  );
+
+  const parsedLinkProduct = useMemo(
+    () => resolveProductFromUrlOrId(newLink.sourceUrl || newLink.targetValue),
+    [newLink.sourceUrl, newLink.targetValue, resolveProductFromUrlOrId]
+  );
+
+  const handleSelectProductForLink = (productId: string) => {
+    if (!productId) {
+      setNewLink((p) => ({ ...p, targetValue: '', sourceUrl: '' }));
+      return;
     }
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://javedelectronics.in';
+    setNewLink((p) => ({
+      ...p,
+      targetType: 'product',
+      targetValue: productId,
+      sourceUrl: `${origin}/?product=${encodeURIComponent(productId)}`,
+    }));
   };
 
-  const handleSaveRule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await affiliateApi.saveCommissionRule(
-        {
-          id: newRule.id || undefined,
-          name: newRule.name || `Rule P${newRule.priorityTier}`,
-          priorityTier: newRule.priorityTier,
-          commissionType: newRule.commissionType,
-          rateOrAmount: Number(newRule.rateOrAmount),
-          maxCommissionCap: Number(newRule.maxCommissionCap) || undefined,
-          minOrderValue: Number(newRule.minOrderValue) || 0,
-          influencerId: newRule.influencerId || undefined,
-          categoryName: newRule.categoryName || undefined,
-          productId: newRule.productId || undefined,
-          campaignId: newRule.campaignId || undefined,
-          influencerGroup: newRule.influencerGroup || undefined,
-          changeReason: newRule.changeReason || undefined,
-        },
-        previewScope
-      );
-      setNewRule({
-        id: '',
-        name: '',
-        priorityTier: 2,
-        commissionType: 'percentage',
-        rateOrAmount: 6,
-        maxCommissionCap: 1500,
-        minOrderValue: 499,
-        influencerId: '',
-        categoryName: '',
-        productId: '',
-        campaignId: '',
-        influencerGroup: '',
-        changeReason: '',
-      });
-      notify('success', 'Commission rule saved with version tracking.');
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Failed to save commission rule.');
+  const handleProductUrlChange = (value: string) => {
+    const { product, extractedId } = resolveProductFromUrlOrId(value);
+    setNewLink((p) => ({
+      ...p,
+      sourceUrl: value,
+      targetType: extractedId ? 'product' : p.targetType,
+      targetValue: product?.id || extractedId || p.targetValue,
+    }));
+  };
+
+  const handleShareTrackingUrl = async (url: string, label?: string) => {
+    const shareText = label ? `${label} — ${url}` : url;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: label || 'JEmart Product', url });
+        return;
+      } catch {
+        // User cancelled or share unavailable; fall back to copy
+      }
     }
+    copyText(`share:${url}`, url);
+    notify('success', `Link copied: ${shareText.slice(0, 60)}`);
+  };
+
+  const handleCreateLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    void confirmAction({
+      action: `generate tracked referral link${parsedLinkProduct.product ? ` for "${parsedLinkProduct.product.name}"` : ''}`,
+      module: 'influencer_affiliate',
+      targetId: parsedLinkProduct.extractedId || newLink.referralCode || 'new_link',
+      onConfirm: async () => {
+        try {
+          const origin = typeof window !== 'undefined' ? window.location.origin : undefined;
+          const isProductTarget = newLink.targetType === 'product' || Boolean(newLink.sourceUrl.trim());
+          const resolvedProdId = isProductTarget
+            ? parsedLinkProduct.extractedId || newLink.targetValue.trim() || undefined
+            : undefined;
+          const res = await affiliateApi.createLink(
+            {
+              influencerId: activeRoleView === 'influencer' ? undefined : newLink.influencerId,
+              referralCode: newLink.referralCode || undefined,
+              targetType: isProductTarget ? 'product' : newLink.targetType,
+              sourceUrl: newLink.sourceUrl.trim() || undefined,
+              baseOrigin: origin,
+              targetProductId: resolvedProdId,
+              targetProductName: parsedLinkProduct.product?.name,
+              targetCategory: newLink.targetType === 'category' ? newLink.targetValue || undefined : undefined,
+              targetBranchId: newLink.targetType === 'branch' ? newLink.targetValue || undefined : undefined,
+              customLandingPage: newLink.targetType === 'landing_page' ? newLink.targetValue || undefined : undefined,
+              utmSource: newLink.utmSource,
+              utmMedium: newLink.utmMedium,
+              utmCampaign: newLink.utmCampaign || undefined,
+              campaignId: newLink.campaignId || undefined,
+            },
+            previewScope
+          );
+          setLastCreatedLink(res.link);
+          setNewLink((p) => ({ ...p, referralCode: '', sourceUrl: '', targetValue: '', utmCampaign: '' }));
+          notify('success', 'Tracked referral link generated.');
+          await loadAllData();
+          return { success: true, message: 'Tracked referral link generated.' };
+        } catch (err: any) {
+          notify('error', err?.message || 'Failed to create referral link.');
+          throw err;
+        }
+      },
+    });
+  };
+
+  const handleSaveRule = (e: React.FormEvent) => {
+    e.preventDefault();
+    void confirmAction({
+      action: `${newRule.id ? 'update' : 'create'} affiliate commission rule "${newRule.name || `Rule P${newRule.priorityTier}`}"`,
+      module: 'influencer_affiliate',
+      targetId: newRule.id || newRule.name || `P${newRule.priorityTier}`,
+      onConfirm: async () => {
+        try {
+          await affiliateApi.saveCommissionRule(
+            {
+              id: newRule.id || undefined,
+              name: newRule.name || `Rule P${newRule.priorityTier}`,
+              priorityTier: newRule.priorityTier,
+              commissionType: newRule.commissionType,
+              rateOrAmount: Number(newRule.rateOrAmount),
+              maxCommissionCap: Number(newRule.maxCommissionCap) || undefined,
+              minOrderValue: Number(newRule.minOrderValue) || 0,
+              influencerId: newRule.influencerId || undefined,
+              categoryName: newRule.categoryName || undefined,
+              productId: newRule.productId || undefined,
+              campaignId: newRule.campaignId || undefined,
+              influencerGroup: newRule.influencerGroup || undefined,
+              changeReason: newRule.changeReason || undefined,
+            },
+            previewScope
+          );
+          setNewRule({
+            id: '',
+            name: '',
+            priorityTier: 2,
+            commissionType: 'percentage',
+            rateOrAmount: 6,
+            maxCommissionCap: 1500,
+            minOrderValue: 499,
+            influencerId: '',
+            categoryName: '',
+            productId: '',
+            campaignId: '',
+            influencerGroup: '',
+            changeReason: '',
+          });
+          notify('success', 'Commission rule saved with version tracking.');
+          await loadAllData();
+          return { success: true, message: 'Commission rule saved.' };
+        } catch (err: any) {
+          notify('error', err?.message || 'Failed to save commission rule.');
+          throw err;
+        }
+      },
+    });
   };
 
   const handleRunSimulator = async (e: React.FormEvent) => {
@@ -647,187 +777,263 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
     }
   };
 
-  const handlePostAdjustment = async (e: React.FormEvent) => {
+  const handlePostAdjustment = (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await affiliateApi.createAdjustment(
-        {
-          influencerId: adjForm.influencerId,
-          deductionType: adjForm.deductionType,
-          direction: adjForm.direction,
-          calcMode: adjForm.calcMode,
-          value: Number(adjForm.value),
-          baseAmount: adjForm.calcMode === 'percentage' ? Number(adjForm.baseAmount) : undefined,
-          relatedOrderId: adjForm.relatedOrderId || undefined,
-          reason: adjForm.reason,
-          notes: adjForm.notes || undefined,
-        },
-        previewScope
-      );
-      setAdjForm((p) => ({ ...p, reason: '', notes: '', relatedOrderId: '' }));
-      notify('success', 'Adjustment posted to immutable wallet ledger.');
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Failed to post adjustment.');
-    }
+    void confirmAction({
+      action: `post ${adjForm.direction} wallet adjustment (${adjForm.deductionType.replace(/_/g, ' ')})`,
+      module: 'influencer_affiliate',
+      targetId: adjForm.influencerId,
+      variant: adjForm.direction === 'debit' ? 'danger' : 'default',
+      onConfirm: async () => {
+        try {
+          await affiliateApi.createAdjustment(
+            {
+              influencerId: adjForm.influencerId,
+              deductionType: adjForm.deductionType,
+              direction: adjForm.direction,
+              calcMode: adjForm.calcMode,
+              value: Number(adjForm.value),
+              baseAmount: adjForm.calcMode === 'percentage' ? Number(adjForm.baseAmount) : undefined,
+              relatedOrderId: adjForm.relatedOrderId || undefined,
+              reason: adjForm.reason,
+              notes: adjForm.notes || undefined,
+            },
+            previewScope
+          );
+          setAdjForm((p) => ({ ...p, reason: '', notes: '', relatedOrderId: '' }));
+          notify('success', 'Adjustment posted to immutable wallet ledger.');
+          await loadAllData();
+          return { success: true, message: 'Adjustment posted.' };
+        } catch (err: any) {
+          notify('error', err?.message || 'Failed to post adjustment.');
+          throw err;
+        }
+      },
+    });
   };
 
-  const handleCreateCampaign = async (e: React.FormEvent) => {
+  const handleCreateCampaign = (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await affiliateApi.saveCampaign(
-        {
-          name: newCampaign.name,
-          description: newCampaign.description,
-          commissionType: newCampaign.commissionType,
-          commissionValue: Number(newCampaign.commissionValue),
-          budget: Number(newCampaign.budget),
-          maxCommissionCap: Number(newCampaign.maxCommissionCap) || undefined,
-          eligibleCategories: newCampaign.eligibleCategories
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
-          discountCouponCodes: newCampaign.discountCouponCodes
-            .split(',')
-            .map((s) => s.trim().toUpperCase())
-            .filter(Boolean),
-        },
-        previewScope
-      );
-      setNewCampaign({
-        name: '',
-        description: '',
-        commissionType: 'percentage',
-        commissionValue: 7,
-        budget: 50000,
-        maxCommissionCap: 2500,
-        eligibleCategories: '',
-        discountCouponCodes: '',
-      });
-      notify('success', 'Promotional campaign launched and influencers notified.');
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Failed to launch campaign.');
-    }
+    void confirmAction({
+      action: `launch affiliate promotional campaign "${newCampaign.name}"`,
+      module: 'influencer_affiliate',
+      targetId: newCampaign.name || 'new_campaign',
+      onConfirm: async () => {
+        try {
+          await affiliateApi.saveCampaign(
+            {
+              name: newCampaign.name,
+              description: newCampaign.description,
+              commissionType: newCampaign.commissionType,
+              commissionValue: Number(newCampaign.commissionValue),
+              budget: Number(newCampaign.budget),
+              maxCommissionCap: Number(newCampaign.maxCommissionCap) || undefined,
+              eligibleCategories: newCampaign.eligibleCategories
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean),
+              discountCouponCodes: newCampaign.discountCouponCodes
+                .split(',')
+                .map((s) => s.trim().toUpperCase())
+                .filter(Boolean),
+            },
+            previewScope
+          );
+          setNewCampaign({
+            name: '',
+            description: '',
+            commissionType: 'percentage',
+            commissionValue: 7,
+            budget: 50000,
+            maxCommissionCap: 2500,
+            eligibleCategories: '',
+            discountCouponCodes: '',
+          });
+          notify('success', 'Promotional campaign launched and influencers notified.');
+          await loadAllData();
+          return { success: true, message: 'Campaign launched.' };
+        } catch (err: any) {
+          notify('error', err?.message || 'Failed to launch campaign.');
+          throw err;
+        }
+      },
+    });
   };
 
-  const handleRequestPayout = async (e: React.FormEvent) => {
+  const handleRequestPayout = (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await affiliateApi.requestPayout(
-        {
-          amount: Number(withdrawForm.amount),
-          payoutMethod: withdrawForm.payoutMethod,
-        },
-        previewScope
-      );
-      notify('success', 'Withdrawal request submitted and funds locked.');
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Withdrawal request failed.');
-    }
+    void confirmAction({
+      action: `submit affiliate withdrawal request of ${formatINR(Number(withdrawForm.amount) || 0)}`,
+      module: 'influencer_affiliate',
+      targetId: 'affiliate_withdrawal',
+      onConfirm: async () => {
+        try {
+          await affiliateApi.requestPayout(
+            {
+              amount: Number(withdrawForm.amount),
+              payoutMethod: withdrawForm.payoutMethod,
+            },
+            previewScope
+          );
+          notify('success', 'Withdrawal request submitted and funds locked.');
+          await loadAllData();
+          return { success: true, message: 'Withdrawal request submitted.' };
+        } catch (err: any) {
+          notify('error', err?.message || 'Withdrawal request failed.');
+          throw err;
+        }
+      },
+    });
   };
 
-  const handleReviewPayout = async (
+  const handleReviewPayout = (
     payoutId: string,
     action: 'manager_approve' | 'admin_approve' | 'reject' | 'mark_processing' | 'mark_paid' | 'mark_failed' | 'retry'
   ) => {
-    try {
-      await affiliateApi.reviewPayout(
-        payoutId,
-        {
-          action,
-          utrNumber: action === 'mark_paid' ? utrInputs[payoutId] || '' : undefined,
-          reason: action === 'reject' || action === 'mark_failed' ? rejectInputs[payoutId] || 'Reviewed by ops' : undefined,
-        },
-        previewScope
-      );
-      notify('success', `Payout updated (${action.replace(/_/g, ' ')}).`);
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Payout action failed.');
-    }
+    const isDestructive = action === 'reject' || action === 'mark_failed';
+    void confirmAction({
+      action: `${action.replace(/_/g, ' ')} affiliate payout ${payoutId}`,
+      module: 'influencer_affiliate',
+      targetId: payoutId,
+      variant: isDestructive ? 'danger' : 'default',
+      onConfirm: async () => {
+        try {
+          await affiliateApi.reviewPayout(
+            payoutId,
+            {
+              action,
+              utrNumber: action === 'mark_paid' ? utrInputs[payoutId] || '' : undefined,
+              reason: action === 'reject' || action === 'mark_failed' ? rejectInputs[payoutId] || 'Reviewed by ops' : undefined,
+            },
+            previewScope
+          );
+          notify('success', `Payout updated (${action.replace(/_/g, ' ')}).`);
+          await loadAllData();
+          return { success: true, message: `Payout ${action.replace(/_/g, ' ')}.` };
+        } catch (err: any) {
+          notify('error', err?.message || 'Payout action failed.');
+          throw err;
+        }
+      },
+    });
   };
 
-  const handleResolveFraud = async (flagId: string, status: 'cleared_legitimate' | 'confirmed_fraud') => {
-    try {
-      await affiliateApi.resolveFraudFlag(
-        flagId,
-        {
-          status,
-          resolutionNotes: fraudNotes[flagId] || (status === 'cleared_legitimate' ? 'Verified legitimate order' : 'Confirmed policy violation'),
-        },
-        previewScope
-      );
-      notify('success', `Fraud flag marked ${status.replace(/_/g, ' ')}.`);
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Could not resolve fraud flag.');
-    }
+  const handleResolveFraud = (flagId: string, status: 'cleared_legitimate' | 'confirmed_fraud') => {
+    void confirmAction({
+      action: `mark affiliate fraud flag ${flagId} as ${status.replace(/_/g, ' ')}`,
+      module: 'influencer_affiliate',
+      targetId: flagId,
+      variant: status === 'confirmed_fraud' ? 'danger' : 'default',
+      onConfirm: async () => {
+        try {
+          await affiliateApi.resolveFraudFlag(
+            flagId,
+            {
+              status,
+              resolutionNotes: fraudNotes[flagId] || (status === 'cleared_legitimate' ? 'Verified legitimate order' : 'Confirmed policy violation'),
+            },
+            previewScope
+          );
+          notify('success', `Fraud flag marked ${status.replace(/_/g, ' ')}.`);
+          await loadAllData();
+          return { success: true, message: `Fraud flag updated.` };
+        } catch (err: any) {
+          notify('error', err?.message || 'Could not resolve fraud flag.');
+          throw err;
+        }
+      },
+    });
   };
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
+  const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
     if (!settingsForm) return;
-    try {
-      await affiliateApi.updateSettings(settingsForm, previewScope);
-      notify('success', 'Global affiliate policy saved.');
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Failed to update global settings.');
-    }
+    void confirmAction({
+      action: 'update global influencer & affiliate program policy settings',
+      module: 'influencer_affiliate',
+      targetId: 'affiliate_global_settings',
+      onConfirm: async () => {
+        try {
+          await affiliateApi.updateSettings(settingsForm, previewScope);
+          notify('success', 'Global affiliate policy saved.');
+          await loadAllData();
+          return { success: true, message: 'Global affiliate policy saved.' };
+        } catch (err: any) {
+          notify('error', err?.message || 'Failed to update global settings.');
+          throw err;
+        }
+      },
+    });
   };
 
-  const handleCreateManager = async (e: React.FormEvent) => {
+  const handleCreateManager = (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await affiliateApi.createManager(newManager, previewScope);
-      setNewManager({
-        name: '',
-        email: '',
-        mobile: '',
-        canViewAllInfluencers: false,
-        canApprovePayouts: true,
-        maxPayoutApprovalLimit: 25000,
-        canConfigureCommissions: true,
-        canCreateDeductions: true,
-      });
-      notify('success', 'Influencer manager added.');
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Failed to create manager.');
-    }
+    void confirmAction({
+      action: `add influencer manager "${newManager.name || newManager.email}"`,
+      module: 'influencer_affiliate',
+      targetId: newManager.email || newManager.name,
+      onConfirm: async () => {
+        try {
+          await affiliateApi.createManager(newManager, previewScope);
+          setNewManager({
+            name: '',
+            email: '',
+            mobile: '',
+            canViewAllInfluencers: false,
+            canApprovePayouts: true,
+            maxPayoutApprovalLimit: 25000,
+            canConfigureCommissions: true,
+            canCreateDeductions: true,
+          });
+          notify('success', 'Influencer manager added.');
+          await loadAllData();
+          return { success: true, message: 'Influencer manager added.' };
+        } catch (err: any) {
+          notify('error', err?.message || 'Failed to create manager.');
+          throw err;
+        }
+      },
+    });
   };
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     const selfId = dashboard?.actor?.influencerId || influencers[0]?.id;
     if (!selfId) return;
-    try {
-      await affiliateApi.updateInfluencer(
-        selfId,
-        {
-          name: profileForm.name,
-          mobile: profileForm.mobile,
-          socialLinks: {
-            instagram: profileForm.instagram || undefined,
-            youtube: profileForm.youtube || undefined,
-          },
-          payoutMethod: profileForm.payoutMethod,
-          upiId: profileForm.upiId || undefined,
-          bankAccountHolder: profileForm.bankAccountHolder || undefined,
-          bankName: profileForm.bankName || undefined,
-          bankAccountMasked: profileForm.bankAccountMasked || undefined,
-          bankIfsc: profileForm.bankIfsc || undefined,
-          gstin: profileForm.gstin || undefined,
-        },
-        previewScope
-      );
-      notify('success', 'Profile & payout details updated.');
-      await loadAllData();
-    } catch (err: any) {
-      notify('error', err?.message || 'Profile update failed.');
-    }
+    void confirmAction({
+      action: 'update influencer profile and payout bank/UPI details',
+      module: 'influencer_affiliate',
+      targetId: selfId,
+      onConfirm: async () => {
+        try {
+          await affiliateApi.updateInfluencer(
+            selfId,
+            {
+              name: profileForm.name,
+              mobile: profileForm.mobile,
+              socialLinks: {
+                instagram: profileForm.instagram || undefined,
+                youtube: profileForm.youtube || undefined,
+              },
+              payoutMethod: profileForm.payoutMethod,
+              upiId: profileForm.upiId || undefined,
+              bankAccountHolder: profileForm.bankAccountHolder || undefined,
+              bankName: profileForm.bankName || undefined,
+              bankAccountMasked: profileForm.bankAccountMasked || undefined,
+              bankIfsc: profileForm.bankIfsc || undefined,
+              gstin: profileForm.gstin || undefined,
+            },
+            previewScope
+          );
+          notify('success', 'Profile & payout details updated.');
+          await loadAllData();
+          return { success: true, message: 'Profile updated.' };
+        } catch (err: any) {
+          notify('error', err?.message || 'Profile update failed.');
+          throw err;
+        }
+      },
+    });
   };
 
   // Filtered influencers for directory table
@@ -936,29 +1142,26 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
 
   if (authNeeded) {
     return (
-      <div className="bg-white rounded-xl border border-slate-200/90 p-8 max-w-md mx-auto my-8">
-        <div className="flex items-center gap-2.5 text-slate-900 font-semibold text-base mb-2">
-          <Lock className="w-5 h-5 text-[#0F7652]" />
-          <span>Unlock Server Session</span>
+      <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-md mx-auto my-8 space-y-4">
+        <div className="flex items-center gap-2 text-slate-900 font-semibold text-base">
+          <Lock className="w-4 h-4 text-slate-700" />
+          <span>Affiliate &amp; Influencer Hub</span>
         </div>
-        <p className="text-xs text-slate-500 mb-4 leading-relaxed">
-          Influencer &amp; Affiliate financial APIs require an active verified server session. Enter your admin passcode to {authMode === 'claim' ? 'claim and initialize' : 'unlock'} the session.
-        </p>
         <form onSubmit={handleUnlockSession} className="space-y-3">
           <input
             type="password"
             value={passcodeInput}
             onChange={(e) => setPasscodeInput(e.target.value)}
-            placeholder="Enter server admin passcode"
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 focus:outline-none focus:border-[#0F7652]"
+            placeholder={authMode === 'claim' ? 'Set passcode (min 8 characters)' : 'Enter passcode'}
+            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-slate-900"
             required
           />
           <button
             type="submit"
             disabled={unlocking}
-            className="w-full py-2.5 rounded-lg bg-[#0F7652] hover:bg-[#0c6143] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
           >
-            {unlocking ? 'Verifying...' : authMode === 'claim' ? 'Initialize & Unlock' : 'Unlock Affiliate Workspace'}
+            {unlocking ? 'Verifying...' : authMode === 'claim' ? 'Set Passcode & Unlock' : 'Unlock'}
           </button>
         </form>
       </div>
@@ -1403,26 +1606,68 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
                 <label className="block text-[11px] text-slate-500 mb-1">Target destination</label>
                 <select
                   value={newLink.targetType}
-                  onChange={(e) => setNewLink((p) => ({ ...p, targetType: e.target.value as any }))}
+                  onChange={(e) =>
+                    setNewLink((p) => ({
+                      ...p,
+                      targetType: e.target.value as any,
+                      sourceUrl: e.target.value === 'product' ? p.sourceUrl : '',
+                      targetValue: '',
+                    }))
+                  }
                   className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white"
                 >
+                  <option value="product">Product URL / Specific Product</option>
                   <option value="storefront">Storefront Home</option>
                   <option value="category">Category Page</option>
-                  <option value="product">Specific Product</option>
                   <option value="landing_page">Custom Landing Page</option>
                   <option value="branch">Specific Dark Store Branch</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-[11px] text-slate-500 mb-1">Target slug / ID</label>
-                <input
-                  type="text"
-                  value={newLink.targetValue}
-                  onChange={(e) => setNewLink((p) => ({ ...p, targetValue: e.target.value }))}
-                  placeholder="e.g. smartphones or SKU-101"
-                  className="w-full px-2.5 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
+              {newLink.targetType === 'product' ? (
+                <>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] text-slate-500 mb-1">Product URL</label>
+                    <input
+                      type="text"
+                      value={newLink.sourceUrl}
+                      onChange={(e) => handleProductUrlChange(e.target.value)}
+                      placeholder="Paste product URL (e.g. https://.../?product=prod-1)"
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 font-mono text-xs"
+                    />
+                    {parsedLinkProduct.product && (
+                      <div className="mt-1 text-[11px] text-[#0F7652] font-medium truncate">
+                        {parsedLinkProduct.product.name} · {formatINR(parsedLinkProduct.product.dealPrice || parsedLinkProduct.product.regularPrice)}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-1">Or pick product</label>
+                    <select
+                      value={parsedLinkProduct.product?.id || ''}
+                      onChange={(e) => handleSelectProductForLink(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white"
+                    >
+                      <option value="">Select a product</option>
+                      {(products || []).map((prod) => (
+                        <option key={prod.id} value={prod.id}>
+                          {prod.name} ({formatINR(prod.dealPrice || prod.regularPrice)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-1">Target slug / ID</label>
+                  <input
+                    type="text"
+                    value={newLink.targetValue}
+                    onChange={(e) => setNewLink((p) => ({ ...p, targetValue: e.target.value }))}
+                    placeholder={newLink.targetType === 'category' ? 'e.g. Smartphones' : 'e.g. deals'}
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-[11px] text-slate-500 mb-1">UTM Source</label>
                 <input
@@ -1463,6 +1708,48 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
                 </button>
               </div>
             </div>
+
+            {lastCreatedLink && (
+              <div className="mt-2 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-medium text-slate-500">
+                    Tracked link ready ({lastCreatedLink.referralCode})
+                  </div>
+                  <div className="text-xs font-mono text-slate-900 truncate">
+                    {lastCreatedLink.trackingUrl}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => copyText(`latest:${lastCreatedLink.id}`, lastCreatedLink.trackingUrl)}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedKey === `latest:${lastCreatedLink.id}` ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" /> Copy link
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleShareTrackingUrl(
+                        lastCreatedLink.trackingUrl,
+                        lastCreatedLink.targetProductName
+                      )
+                    }
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5" /> Share
+                  </button>
+                </div>
+              </div>
+            )}
           </form>
 
           <div className="bg-white rounded-xl border border-slate-200/90 overflow-x-auto">
@@ -1480,14 +1767,29 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {links.map((l) => (
+                {links.map((l) => {
+                  const catalogProd = l.targetProductId
+                    ? (products || []).find(
+                        (p) =>
+                          p.id.toLowerCase() === l.targetProductId!.toLowerCase() ||
+                          p.sku.toLowerCase() === l.targetProductId!.toLowerCase()
+                      )
+                    : undefined;
+                  const targetDetail =
+                    l.targetProductName ||
+                    catalogProd?.name ||
+                    l.targetCategory ||
+                    l.targetProductId ||
+                    l.customLandingPage;
+                  return (
                   <tr key={l.id} className="hover:bg-slate-50/60">
                     <td className="py-2.5 px-3 max-w-xs">
                       <div className="font-mono font-semibold text-slate-900">{l.referralCode}</div>
                       <div className="text-[11px] text-slate-500 truncate">{l.trackingUrl}</div>
                     </td>
-                    <td className="py-2.5 px-3 text-slate-600 capitalize">
-                      {l.targetType.replace('_', ' ')} {l.targetCategory || l.targetProductId || l.customLandingPage ? `(${l.targetCategory || l.targetProductId || l.customLandingPage})` : ''}
+                    <td className="py-2.5 px-3 text-slate-600">
+                      <span className="capitalize">{l.targetType.replace('_', ' ')}</span>
+                      {targetDetail ? ` (${targetDetail})` : ''}
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums text-slate-800">{l.totalClicks}</td>
                     <td className="py-2.5 px-3 text-right tabular-nums text-slate-600">{l.uniqueClicks}</td>
@@ -1517,7 +1819,7 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
                           <QrCode className="w-3.5 h-3.5" />
                         </button>
                         <a
-                          href={`https://wa.me/?text=${encodeURIComponent(`Shop genuine electronics with fast delivery at Javed Electronics: ${l.trackingUrl}`)}`}
+                          href={`https://wa.me/?text=${encodeURIComponent(`${targetDetail ? `Check out ${targetDetail}: ` : ''}${l.trackingUrl}`)}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-600"
@@ -1528,7 +1830,8 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

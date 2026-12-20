@@ -19,15 +19,16 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowRight,
-  UserPlus,
-  LogIn,
   Clock,
   ChevronLeft,
   Copy,
   Check,
   ShoppingBag,
   MessageCircle,
+  Smartphone,
 } from 'lucide-react';
+import { FirebaseMobileVerificationBox } from './FirebaseMobileVerificationBox';
+import type { VerifiedFirebasePhoneResult } from '../../services/firebasePhoneAuth';
 
 /**
  * Dedicated Customer Login & Customer Registration Page / Modal.
@@ -39,6 +40,7 @@ export const AuthModal: React.FC = () => {
     setActiveModal,
     authInitialMode,
     loginUser,
+    loginCustomerByVerifiedPhone,
     initiateCustomerSignupOtp,
     resendCustomerSignupOtp,
     verifyCustomerSignupOtp,
@@ -52,6 +54,11 @@ export const AuthModal: React.FC = () => {
   const [authMode, setAuthMode] = useState<'customer_login' | 'customer_register'>(
     authInitialMode === 'customer_register' ? 'customer_register' : 'customer_login'
   );
+  const [loginMethod, setLoginMethod] = useState<'password' | 'firebase_mobile'>('password');
+  const [mobileLoginPhone, setMobileLoginPhone] = useState('');
+  const [mobileLoginVerified, setMobileLoginVerified] = useState(false);
+  const [mobileLoginE164, setMobileLoginE164] = useState<string | null>(null);
+
   const [showPassword, setShowPassword] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -64,6 +71,9 @@ export const AuthModal: React.FC = () => {
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('');
+  const [regPhoneVerified, setRegPhoneVerified] = useState(false);
+  const [regPhoneE164, setRegPhoneE164] = useState<string | null>(null);
+  const [, setRegPhoneProofToken] = useState<string | null>(null);
   const [isMobileOnWhatsapp, setIsMobileOnWhatsapp] = useState(false);
   const [regWhatsappNumber, setRegWhatsappNumber] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -86,6 +96,7 @@ export const AuthModal: React.FC = () => {
   const [simulatedCustomerEmailOtp, setSimulatedCustomerEmailOtp] = useState<string | null>(null);
   const [copiedCustomerOtp, setCopiedCustomerOtp] = useState(false);
   const customerOtpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
 
   // Timer countdown for customer signup OTP resend
   useEffect(() => {
@@ -96,11 +107,14 @@ export const AuthModal: React.FC = () => {
     return () => clearInterval(interval);
   }, [customerOtpTimer]);
 
+  const setActiveModalRef = useRef(setActiveModal);
+  setActiveModalRef.current = setActiveModal;
+
   // If staff_login was ever requested on 'auth', redirect immediately to the separate Operational Login page
   useEffect(() => {
     if (activeModal === 'auth') {
       if (authInitialMode === 'staff_login') {
-        setActiveModal('operational_login');
+        setActiveModalRef.current('operational_login');
         return;
       }
       setAuthMode(authInitialMode === 'customer_register' ? 'customer_register' : 'customer_login');
@@ -113,7 +127,7 @@ export const AuthModal: React.FC = () => {
           // Will retry on submit if needed
         });
     }
-  }, [activeModal, authInitialMode, setActiveModal]);
+  }, [activeModal, authInitialMode]);
 
   if (activeModal !== 'auth') return null;
 
@@ -123,6 +137,76 @@ export const AuthModal: React.FC = () => {
     setCustomerSignupStep('form');
     setCustomerOtpDigits(['', '', '', '', '', '']);
     setSimulatedCustomerEmailOtp(null);
+    setMobileLoginVerified(false);
+    setMobileLoginE164(null);
+    setRegPhoneVerified(false);
+    setRegPhoneE164(null);
+    setRegPhoneProofToken(null);
+  };
+
+  const switchAuthMode = (mode: 'customer_login' | 'customer_register') => {
+    setAuthMode(mode);
+    setCustomerSignupStep('form');
+    setStatusMessage(null);
+    if (modalBodyRef.current) {
+      modalBodyRef.current.scrollTop = 0;
+    }
+  };
+
+  const handleFirebaseCustomerPhoneLogin = async (result: VerifiedFirebasePhoneResult) => {
+    setStatusMessage(null);
+
+    // Block operational staff from signing in on Customer Login modal
+    const matchedStaff = accounts.find(
+      (acc) =>
+        acc.role !== 'customer' &&
+        acc.phone.replace(/\D/g, '').slice(-10) === result.mobile10.slice(-10)
+    );
+    if (matchedStaff) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Operational & Staff accounts must sign in from the separate Operational Login page.',
+      });
+      return;
+    }
+
+    const localLoginRes = loginCustomerByVerifiedPhone(result.mobile10, result.firebaseUid);
+    if (!localLoginRes.success) {
+      setMobileLoginVerified(false);
+      setStatusMessage({ type: 'error', text: localLoginRes.message });
+      return;
+    }
+
+    // Establish server customer RBAC session cookie (non-blocking if local demo customer)
+    void fetch('/api/auth/firebase-phone/customer-login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        idToken: result.idToken,
+        mobileNumber: result.mobile10,
+        displayName: localLoginRes.user?.name,
+      }),
+    }).catch(() => {
+      // ignore non-blocking fallback
+    });
+
+    setMobileLoginVerified(true);
+    setMobileLoginE164(result.phoneNumberE164);
+    setStatusMessage({ type: 'success', text: localLoginRes.message });
+    const redirectAfterLogin = postLoginRedirectTarget;
+    setPostLoginRedirectTarget(null);
+    setOrderSecurityNotice(null);
+    setTimeout(() => {
+      if (redirectAfterLogin === 'order_tracking' || redirectAfterLogin === 'customer_account') {
+        setActiveModal(redirectAfterLogin);
+      } else {
+        handleClose();
+      }
+    }, 700);
   };
 
   // Submit Customer Login (strictly Customer role only)
@@ -189,6 +273,14 @@ export const AuthModal: React.FC = () => {
       setStatusMessage({
         type: 'error',
         text: 'You must read and agree to the Terms & Conditions and Privacy Policy of Javed Electronics before registering.',
+      });
+      return;
+    }
+
+    if (!regPhoneVerified) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Please verify your mobile number via Firebase SMS OTP before continuing.',
       });
       return;
     }
@@ -364,8 +456,8 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-      <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 relative my-auto max-h-[94vh] flex flex-col animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-[120] overflow-y-auto bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+      <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 relative my-auto max-h-[90dvh] flex flex-col animate-in fade-in zoom-in-95 duration-200">
         {/* Customer Portal Top Bar */}
         <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
@@ -390,41 +482,6 @@ export const AuthModal: React.FC = () => {
             aria-label="Close"
           >
             <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Dedicated 2-Tab Customer Switcher (Customer Login & Customer Register Only) */}
-        <div className="grid grid-cols-2 bg-slate-100 p-1.5 border-b border-slate-200 text-xs font-bold shrink-0 gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMode('customer_login');
-              setStatusMessage(null);
-            }}
-            className={`py-2 px-2 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              authMode === 'customer_login'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            <span>Customer Login</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMode('customer_register');
-              setStatusMessage(null);
-            }}
-            className={`py-2 px-2 rounded-lg text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              authMode === 'customer_register'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Customer Register</span>
           </button>
         </div>
 
@@ -455,68 +512,142 @@ export const AuthModal: React.FC = () => {
         )}
 
         {/* Scrollable Form Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
+        <div ref={modalBodyRef} className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
           {/* TAB 1: CUSTOMER LOGIN */}
           {authMode === 'customer_login' && (
-            <form onSubmit={handleCustomerLoginSubmit} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Email Address or Mobile Phone
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={loginIdentifier}
-                    onChange={(e) => setLoginIdentifier(e.target.value)}
-                    placeholder="e.g. sameer.siddiqui@example.com or 9839277102"
-                    className="w-full text-xs pl-9 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Enter your customer password"
-                    className="w-full text-xs pl-9 pr-10 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 mt-2"
-              >
-                <span>Sign In as Customer</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <div className="text-center pt-2">
-                <span className="text-xs text-slate-500">Don&apos;t have an account yet? </span>
+            <div className="space-y-3.5">
+              {/* Login Method Switcher */}
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
                 <button
                   type="button"
-                  onClick={() => setAuthMode('customer_register')}
-                  className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                  onClick={() => {
+                    setLoginMethod('password');
+                    setStatusMessage(null);
+                  }}
+                  className={`py-1.5 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    loginMethod === 'password'
+                      ? 'bg-white text-blue-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  Register here (Free)
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Login with Password</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMethod('firebase_mobile');
+                    setStatusMessage(null);
+                  }}
+                  className={`py-1.5 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    loginMethod === 'firebase_mobile'
+                      ? 'bg-white text-blue-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Login with OTP</span>
                 </button>
               </div>
-            </form>
+
+              {loginMethod === 'firebase_mobile' ? (
+                <div className="space-y-3">
+                  <FirebaseMobileVerificationBox
+                    purpose="customer_login"
+                    role="customer"
+                    label="Sign In with Registered Mobile Number"
+                    actionButtonText="Verify & Sign In"
+                    mobileNumber={mobileLoginPhone}
+                    onMobileNumberChange={(val) => {
+                      setMobileLoginPhone(val);
+                      setMobileLoginVerified(false);
+                      setMobileLoginE164(null);
+                    }}
+                    isVerified={mobileLoginVerified}
+                    verifiedPhoneLabel={mobileLoginE164}
+                    onVerified={(res) => {
+                      void handleFirebaseCustomerPhoneLogin(res);
+                    }}
+                    onInvalidateVerification={() => {
+                      setMobileLoginVerified(false);
+                      setMobileLoginE164(null);
+                    }}
+                    onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
+                  />
+
+                  <div className="text-center pt-1">
+                    <span className="text-xs text-slate-500">Don&apos;t have an account yet? </span>
+                    <button
+                      type="button"
+                      onClick={() => switchAuthMode('customer_register')}
+                      className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Register here
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleCustomerLoginSubmit} className="space-y-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Email Address or Mobile Phone
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={loginIdentifier}
+                        onChange={(e) => setLoginIdentifier(e.target.value)}
+                        placeholder="e.g. sameer.siddiqui@example.com or 9839277102"
+                        className="w-full text-xs pl-9 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="Enter your customer password"
+                        className="w-full text-xs pl-9 pr-10 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 mt-2"
+                  >
+                    <span>Sign In as Customer</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <div className="text-center pt-2">
+                    <span className="text-xs text-slate-500">Don&apos;t have an account yet? </span>
+                    <button
+                      type="button"
+                      onClick={() => switchAuthMode('customer_register')}
+                      className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Register here
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
 
           {/* TAB 2: CUSTOMER SELF-REGISTRATION WITH EMAIL OTP */}
@@ -541,7 +672,7 @@ export const AuthModal: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
                         Email Address <span className="text-rose-500">*</span>
@@ -559,22 +690,38 @@ export const AuthModal: React.FC = () => {
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Mobile Phone <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="tel"
-                          value={regPhone}
-                          onChange={(e) => setRegPhone(e.target.value)}
-                          placeholder="+91 98390 12345"
-                          className="w-full text-xs pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                          required
-                        />
-                      </div>
-                    </div>
+                    <FirebaseMobileVerificationBox
+                      purpose="customer_registration"
+                      role="customer"
+                      displayName={regName}
+                      email={regEmail}
+                      label="Mobile Phone Verification *"
+                      actionButtonText="Verify Mobile OTP"
+                      mobileNumber={regPhone}
+                      onMobileNumberChange={(val) => {
+                        setRegPhone(val);
+                        setRegPhoneVerified(false);
+                        setRegPhoneE164(null);
+                        setRegPhoneProofToken(null);
+                      }}
+                      isVerified={regPhoneVerified}
+                      verifiedPhoneLabel={regPhoneE164}
+                      onVerified={(res) => {
+                        setRegPhoneVerified(true);
+                        setRegPhoneE164(res.phoneNumberE164);
+                        setRegPhoneProofToken(res.phoneVerificationProofToken);
+                        setStatusMessage({
+                          type: 'success',
+                          text: `Mobile ${res.phoneNumberE164} verified via Firebase Phone Auth.`,
+                        });
+                      }}
+                      onInvalidateVerification={() => {
+                        setRegPhoneVerified(false);
+                        setRegPhoneE164(null);
+                        setRegPhoneProofToken(null);
+                      }}
+                      onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
+                    />
                   </div>
 
                   {/* WhatsApp Number Availability Checkbox + Optional Separate WhatsApp Number */}
@@ -761,7 +908,7 @@ export const AuthModal: React.FC = () => {
                           }}
                           className="font-bold text-blue-700 underline hover:text-blue-900 cursor-pointer"
                         >
-                          Privacy Policy
+                          Privacy and Policy
                         </button>{' '}
                         of Javed Electronics.
                       </span>
@@ -798,7 +945,7 @@ export const AuthModal: React.FC = () => {
                     <span className="text-xs text-slate-500">Already have an account? </span>
                     <button
                       type="button"
-                      onClick={() => setAuthMode('customer_login')}
+                      onClick={() => switchAuthMode('customer_login')}
                       className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
                     >
                       Sign In here
@@ -909,7 +1056,7 @@ export const AuthModal: React.FC = () => {
 
       {/* Inline Published Legal Document Preview Overlay (Preserves Registration Form State) */}
       {previewLegalDoc && (
-        <div className="fixed inset-0 z-[70] bg-slate-900/75 flex items-center justify-center p-3 sm:p-5">
+        <div className="fixed inset-0 z-[130] bg-slate-900/75 flex items-center justify-center p-3 sm:p-5">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[86vh] flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
               <div>

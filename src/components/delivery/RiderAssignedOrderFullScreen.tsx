@@ -9,6 +9,7 @@ import { RiderOrderRouteMap } from './RiderOrderRouteMap';
 import { OpenBoxDeliveryModal } from '../orders/OpenBoxDeliveryModal';
 import { isNoRiderCodModel } from '../../utils/settlementCalculator';
 import { generateQrDataUrl } from '../../utils/qrcode';
+import { getGoogleMapsDestinationUrl } from '../../utils/geoUtils';
 import {
   MapPin,
   Phone,
@@ -194,9 +195,7 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
     order.shippingAddress?.city || 'Nalasopara'
   } ${order.shippingAddress?.pincode || order.customer.pincode || ''}`;
   const destPin = order.deliveryCoordinates || order.customer.coordinates;
-  const mapplsNavUrl = destPin
-    ? `https://maps.mappls.com/direction?destination=${destPin.lat},${destPin.lng}&mode=driving`
-    : `https://maps.mappls.com/search?query=${encodeURIComponent(destinationAddress)}`;
+  const googleMapsNavUrl = getGoogleMapsDestinationUrl(destPin, destinationAddress);
 
   // Check if order is already pending RTO or pending OTP bypass store approval
   const isRtoPending =
@@ -722,13 +721,13 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
                         <span>Call Customer</span>
                       </a>
                       <a
-                        href={mapplsNavUrl}
+                        href={googleMapsNavUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="py-2.5 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-bold text-xs flex items-center justify-center gap-1.5"
                       >
                         <Navigation className="w-3.5 h-3.5" />
-                        <span>Open Mappls</span>
+                        <span>Open Google Maps</span>
                         <ExternalLink className="w-3 h-3 opacity-60" />
                       </a>
                     </div>

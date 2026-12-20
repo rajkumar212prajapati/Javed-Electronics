@@ -31,12 +31,11 @@ export const FREE_INDIA_TILE_LAYERS: Record<IndiaMapLayerId, IndiaTileLayerConfi
   },
   clean: {
     id: 'clean',
-    label: 'Clean Light (Voyager)',
+    label: 'Clean Streets (Esri)',
     shortLabel: 'Clean',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    subdomains: ['a', 'b', 'c', 'd'],
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
     maxZoom: 19,
-    attribution: 'CARTO · OpenStreetMap',
+    attribution: 'Esri · OpenStreetMap',
   },
   satellite: {
     id: 'satellite',
@@ -234,7 +233,7 @@ export async function searchIndiaOsmZeroApi(query: string): Promise<IndiaGeoPlac
   const timeout = window.setTimeout(() => controller.abort(), 4500);
 
   try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=in&limit=6&q=${encodeURIComponent(
+    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&accept-language=en&countrycodes=in&limit=6&q=${encodeURIComponent(
       trimmed
     )}`;
     const res = await fetch(url, {
@@ -242,6 +241,7 @@ export async function searchIndiaOsmZeroApi(query: string): Promise<IndiaGeoPlac
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
+        'Accept-Language': 'en',
       },
     });
     if (!res.ok) return [];
@@ -284,6 +284,62 @@ export async function searchIndiaOsmZeroApi(query: string): Promise<IndiaGeoPlac
       .filter((x): x is IndiaGeoPlace => x !== null);
   } catch {
     return [];
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+/**
+ * Free, zero-API reverse geocoding via OpenStreetMap Nominatim (always English labels).
+ */
+export async function reverseGeocodeLocationEnglish(coords: Coordinates): Promise<{
+  label: string;
+  fullAddress: string;
+  area: string;
+  city: string;
+  state: string;
+  pincode?: string;
+} | null> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 4500);
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&accept-language=en&lat=${encodeURIComponent(
+      coords.lat
+    )}&lon=${encodeURIComponent(coords.lng)}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'Accept-Language': 'en',
+      },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const addr = data?.address || {};
+    const area =
+      addr.neighbourhood ||
+      addr.suburb ||
+      addr.quarter ||
+      addr.village ||
+      addr.town ||
+      addr.road ||
+      '';
+    const city = addr.city || addr.town || addr.county || addr.state_district || '';
+    const state = addr.state || '';
+    const pincode = typeof addr.postcode === 'string' ? addr.postcode.replace(/\D/g, '').slice(0, 6) : undefined;
+    const label = String(area || city || state || 'Pinned Location').trim();
+    const fullAddress = String(data?.display_name || [area, city, state, pincode].filter(Boolean).join(', '));
+    return {
+      label,
+      fullAddress,
+      area: String(area || city || 'Pinned Area'),
+      city: String(city || state || ''),
+      state: String(state || 'India'),
+      pincode: pincode && pincode.length === 6 ? pincode : undefined,
+    };
+  } catch {
+    return null;
   } finally {
     window.clearTimeout(timeout);
   }

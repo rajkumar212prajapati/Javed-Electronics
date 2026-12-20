@@ -48,7 +48,7 @@
       "destination": "/api/handler?__wkpath=$1"
     },
     {
-      "source": "/((?!api(?:/|$)|\\.well-known/|assets/|pwa-|icon|apple-touch-icon|favicon\\.ico|manifest\\.webmanifest|sw\\.js|workbox-).*)",
+      "source": "/((?!api(?:/|$)|\\.well-known/|assets/|banners/|pwa-|icon|apple-touch-icon|favicon\\.ico|manifest\\.webmanifest|sw\\.js|workbox-).*)",
       "destination": "/index.html"
     }
   ],

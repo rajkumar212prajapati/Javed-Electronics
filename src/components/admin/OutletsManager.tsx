@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   Outlet,
   OutletOwnershipModelType,
@@ -68,6 +69,7 @@ export const OutletsManager: React.FC = () => {
     currentRole,
     currentUser,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
 
@@ -279,90 +281,99 @@ export const OutletsManager: React.FC = () => {
       drugLicenseNumber: drugLicenseNumber || undefined,
     };
 
-    if (editingOutlet) {
-      const res = updateOutlet({
-        ...editingOutlet,
-        storeType: selectedStoreType,
-        deliveryTimePromise,
-        orderAcceptanceConfig: updatedConfig,
-        fssaiNumber: fssaiNumber || undefined,
-        drugLicenseNumber: drugLicenseNumber || undefined,
-        name,
-        code,
-        ownershipModel,
-        parentCompany,
-        ownerName,
-        ownerPhone,
-        ownerEmail,
-        managerName,
-        managerPhone,
-        gstin,
-        address,
-        city,
-        state,
-        pincode,
-        operatingHours: {
-          ...editingOutlet.operatingHours,
-          open: openTime,
-          close: closeTime,
-        },
-        deliveryRadiusKm: Number(deliveryRadius),
-        commissionRate: Number(commissionRate),
-        minHomeDeliveryOrderValue: Math.max(0, Number(minHomeDeliveryOrderValue) || 0),
-        serviceablePincodes: parsedPincodes,
-        status,
-      });
-      if (!res.success) {
-        setModalError(res.message);
-        return;
-      }
-      showToast(`Store "${name}" updated successfully with ${STORE_TYPES_METADATA[selectedStoreType].title} parameters.`);
-    } else {
-      const res = createOutlet({
-        name,
-        code,
-        storeType: selectedStoreType,
-        deliveryTimePromise,
-        orderAcceptanceConfig: updatedConfig,
-        fssaiNumber: fssaiNumber || undefined,
-        drugLicenseNumber: drugLicenseNumber || undefined,
-        businessCategoryId: `cat_${selectedStoreType}`,
-        ownershipModel,
-        parentCompany,
-        ownerName: ownerName || 'Store Franchise Partner',
-        ownerPhone: ownerPhone.trim(),
-        ownerEmail: ownerEmail.trim(),
-        managerName: managerName || 'Branch Dispatch Officer',
-        managerPhone: managerPhone.trim(),
-        gstin: gstin.trim(),
-        address,
-        city,
-        state,
-        pincode,
-        coordinates: { lat: 19.418, lng: 72.829 },
-        operatingHours: {
-          open: openTime,
-          close: closeTime,
-          daysOpen: 'Mon - Sun',
-        },
-        holidays: ['Republic Day', 'Independence Day', 'Diwali'],
-        serviceablePincodes: parsedPincodes,
-        deliveryRadiusKm: Number(deliveryRadius),
-        staffCount: 6,
-        commissionRate: Number(commissionRate),
-        minHomeDeliveryOrderValue: Math.max(0, Number(minHomeDeliveryOrderValue) || 0),
-        status,
-        monthlyRevenue: 350000,
-        activeOrdersCount: 4,
-      });
-      if (!res.success) {
-        setModalError(res.message);
-        return;
-      }
-      showToast(`New ${STORE_TYPES_METADATA[selectedStoreType].title} "${name}" onboarded with standard slots!`);
-    }
-
-    setShowCreateModal(false);
+    void confirmAction({
+      action: editingOutlet ? `update store "${name}"` : `onboard new store "${name}"`,
+      module: 'dark_store',
+      targetId: editingOutlet?.id || code,
+      onConfirm: () => {
+        if (editingOutlet) {
+          const res = updateOutlet({
+            ...editingOutlet,
+            storeType: selectedStoreType,
+            deliveryTimePromise,
+            orderAcceptanceConfig: updatedConfig,
+            fssaiNumber: fssaiNumber || undefined,
+            drugLicenseNumber: drugLicenseNumber || undefined,
+            name,
+            code,
+            ownershipModel,
+            parentCompany,
+            ownerName,
+            ownerPhone,
+            ownerEmail,
+            managerName,
+            managerPhone,
+            gstin,
+            address,
+            city,
+            state,
+            pincode,
+            operatingHours: {
+              ...editingOutlet.operatingHours,
+              open: openTime,
+              close: closeTime,
+            },
+            deliveryRadiusKm: Number(deliveryRadius),
+            commissionRate: Number(commissionRate),
+            minHomeDeliveryOrderValue: Math.max(0, Number(minHomeDeliveryOrderValue) || 0),
+            serviceablePincodes: parsedPincodes,
+            status,
+          });
+          if (!res.success) {
+            setModalError(res.message);
+            return res;
+          }
+          showToast(`Store "${name}" updated successfully with ${STORE_TYPES_METADATA[selectedStoreType].title} parameters.`);
+          setShowCreateModal(false);
+          return res;
+        } else {
+          const res = createOutlet({
+            name,
+            code,
+            storeType: selectedStoreType,
+            deliveryTimePromise,
+            orderAcceptanceConfig: updatedConfig,
+            fssaiNumber: fssaiNumber || undefined,
+            drugLicenseNumber: drugLicenseNumber || undefined,
+            businessCategoryId: `cat_${selectedStoreType}`,
+            ownershipModel,
+            parentCompany,
+            ownerName: ownerName || 'Store Franchise Partner',
+            ownerPhone: ownerPhone.trim(),
+            ownerEmail: ownerEmail.trim(),
+            managerName: managerName || 'Branch Dispatch Officer',
+            managerPhone: managerPhone.trim(),
+            gstin: gstin.trim(),
+            address,
+            city,
+            state,
+            pincode,
+            coordinates: { lat: 19.418, lng: 72.829 },
+            operatingHours: {
+              open: openTime,
+              close: closeTime,
+              daysOpen: 'Mon - Sun',
+            },
+            holidays: ['Republic Day', 'Independence Day', 'Diwali'],
+            serviceablePincodes: parsedPincodes,
+            deliveryRadiusKm: Number(deliveryRadius),
+            staffCount: 6,
+            commissionRate: Number(commissionRate),
+            minHomeDeliveryOrderValue: Math.max(0, Number(minHomeDeliveryOrderValue) || 0),
+            status,
+            monthlyRevenue: 350000,
+            activeOrdersCount: 4,
+          });
+          if (!res.success) {
+            setModalError(res.message);
+            return res;
+          }
+          showToast(`New ${STORE_TYPES_METADATA[selectedStoreType].title} "${name}" onboarded with standard slots!`);
+          setShowCreateModal(false);
+          return res;
+        }
+      },
+    });
   };
 
   const getStoreOpenSummary = (outletId: string) => {
@@ -392,26 +403,62 @@ export const OutletsManager: React.FC = () => {
 
   // Set store status (Active / Inactive / Suspended) with closed orders & payments enforcement
   const handleSetStoreStatus = (outlet: Outlet, newStatus: OutletStatus) => {
-    const res = toggleOutletStatus(outlet.id, newStatus);
-    showToast(res.message);
+    void confirmAction({
+      action: `change store "${outlet.name}" status to ${newStatus}`,
+      module: 'dark_store',
+      targetId: outlet.id,
+      variant: newStatus === 'suspended' || newStatus === 'inactive' ? 'danger' : 'default',
+      onConfirm: () => {
+        const res = toggleOutletStatus(outlet.id, newStatus);
+        showToast(res.message);
+        return res;
+      },
+    });
   };
 
   // 1-Click Activate / Deactivate / Reactivate
   const handleToggleStoreStatus = (outlet: Outlet) => {
     const newStatus: OutletStatus = outlet.status === 'active' ? 'inactive' : 'active';
-    const res = toggleOutletStatus(outlet.id, newStatus);
-    showToast(res.message);
+    void confirmAction({
+      action: `${newStatus === 'active' ? 'activate' : 'deactivate'} store "${outlet.name}"`,
+      module: 'dark_store',
+      targetId: outlet.id,
+      variant: newStatus === 'inactive' ? 'danger' : 'default',
+      onConfirm: () => {
+        const res = toggleOutletStatus(outlet.id, newStatus);
+        showToast(res.message);
+        return res;
+      },
+    });
   };
 
   // Delete store (requires 0 open orders and 0 pending payments)
   const handleDeleteStore = (outlet: Outlet) => {
-    const res = deleteOutlet(outlet.id);
-    showToast(res.message);
+    void confirmAction({
+      action: `delete store "${outlet.name}"`,
+      module: 'dark_store',
+      targetId: outlet.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = deleteOutlet(outlet.id);
+        showToast(res.message);
+        return res;
+      },
+    });
   };
 
   const handleCloseAllOrdersAndPayments = (outlet: Outlet) => {
-    const res = closeAllStoreOrdersAndPayments(outlet.id);
-    showToast(res.message);
+    void confirmAction({
+      action: `close all open orders and settle pending payments for store "${outlet.name}"`,
+      module: 'dark_store',
+      targetId: outlet.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = closeAllStoreOrdersAndPayments(outlet.id);
+        showToast(res.message);
+        return res;
+      },
+    });
   };
 
   // Open Delivery Slots & Order Acceptance Manager Modal
@@ -426,9 +473,19 @@ export const OutletsManager: React.FC = () => {
   // Save Slots Configuration from Modal
   const handleSaveSlotConfig = () => {
     if (!slotModalOutlet || !tempAcceptanceConfig) return;
-    updateOutletOrderAcceptanceConfig(slotModalOutlet.id, tempAcceptanceConfig);
-    showToast(`Delivery slots and order acceptance rules saved for "${slotModalOutlet.name}".`);
-    setSlotModalOutlet(null);
+    const outlet = slotModalOutlet;
+    const cfg = tempAcceptanceConfig;
+    void confirmAction({
+      action: `update delivery slots and order acceptance rules for "${outlet.name}"`,
+      module: 'dark_store',
+      targetId: outlet.id,
+      onConfirm: () => {
+        updateOutletOrderAcceptanceConfig(outlet.id, cfg);
+        showToast(`Delivery slots and order acceptance rules saved for "${outlet.name}".`);
+        setSlotModalOutlet(null);
+        return { success: true, message: `Delivery slot settings saved for ${outlet.name}.` };
+      },
+    });
   };
 
   // Add a slot to temporary config

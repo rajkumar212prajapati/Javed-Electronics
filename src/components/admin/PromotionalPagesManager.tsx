@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   PromotionalPage,
   PromoBasisType,
@@ -97,6 +98,7 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
     currentUser,
     currentRole,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin =
     currentRole === 'super_admin' ||
@@ -184,15 +186,23 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
 
   const handleSaveAssuredSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings({
-      assuredBadgeName: assuredNameForm.trim() || 'JE Assured',
-      assuredBadgeEnabled: assuredEnabledForm,
-      assuredTagline: assuredTaglineForm.trim() || '100% Genuine • Tested Quality',
-      assuredBadgeColor: assuredColorForm.trim(),
+    void confirmAction({
+      action: 'update JE Assured badge settings across the storefront',
+      module: 'campaigns_promotions',
+      targetId: 'je_assured_settings',
+      onConfirm: () => {
+        updateSettings({
+          assuredBadgeName: assuredNameForm.trim() || 'JE Assured',
+          assuredBadgeEnabled: assuredEnabledForm,
+          assuredTagline: assuredTaglineForm.trim() || '100% Genuine • Tested Quality',
+          assuredBadgeColor: assuredColorForm.trim(),
+        });
+        setAssuredSavedNotice(true);
+        setTimeout(() => setAssuredSavedNotice(false), 3000);
+        showFeedback('success', 'JE Assured badge configuration saved across store!');
+        return { success: true, message: 'JE Assured settings saved.' };
+      },
     });
-    setAssuredSavedNotice(true);
-    setTimeout(() => setAssuredSavedNotice(false), 3000);
-    showFeedback('success', 'JE Assured badge configuration saved across store!');
   };
 
   const handleOpenCreate = () => {
@@ -313,19 +323,30 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
       selectedProductIds: selectedProductIdsForm,
     };
 
-    if (editingPromo) {
-      const res = updatePromotionalPage(editingPromo.id, payload);
-      if (res.success) {
-        showFeedback('success', `Promotional page "${titleForm}" updated successfully!`);
-        setShowModal(false);
-      }
-    } else {
-      const res = addPromotionalPage(payload);
-      if (res.success) {
-        showFeedback('success', res.message);
-        setShowModal(false);
-      }
-    }
+    void confirmAction({
+      action: editingPromo
+        ? `update promotional page "${titleForm.trim()}"`
+        : `create promotional page "${titleForm.trim()}"`,
+      module: 'campaigns_promotions',
+      targetId: editingPromo?.id || cleanSlug,
+      onConfirm: () => {
+        if (editingPromo) {
+          const res = updatePromotionalPage(editingPromo.id, payload);
+          if (res.success) {
+            showFeedback('success', `Promotional page "${titleForm}" updated successfully!`);
+            setShowModal(false);
+          }
+          return res;
+        } else {
+          const res = addPromotionalPage(payload);
+          if (res.success) {
+            showFeedback('success', res.message);
+            setShowModal(false);
+          }
+          return res;
+        }
+      },
+    });
   };
 
   const handlePreviewPage = (promo: PromotionalPage) => {
@@ -395,16 +416,13 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-                  Promotion Sale Campaigns
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+                  Promotion Campaigns
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
-                  {promotionalPages.length} Active Sales
+                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                  {promotionalPages.length} Active
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Special promotional campaigns, flash slots, and themed landing sales — operates alongside Maha Sale.
-              </p>
             </div>
           </div>
 
@@ -734,8 +752,17 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
                         <button
                           type="button"
                           onClick={() => {
-                            const res = togglePromotionalPageStatus(promo.id);
-                            if (res.success) showFeedback('success', res.message);
+                            void confirmAction({
+                              action: `${promo.isActive ? 'deactivate' : 'activate'} promotional page "${promo.title}"`,
+                              module: 'campaigns_promotions',
+                              targetId: promo.id,
+                              variant: promo.isActive ? 'danger' : 'default',
+                              onConfirm: () => {
+                                const res = togglePromotionalPageStatus(promo.id);
+                                if (res.success) showFeedback('success', res.message);
+                                return res;
+                              },
+                            });
                           }}
                           className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border ${
                             promo.isActive
@@ -758,8 +785,17 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
                         <button
                           type="button"
                           onClick={() => {
-                            const res = deletePromotionalPage(promo.id);
-                            if (res.success) showFeedback('success', res.message);
+                            void confirmAction({
+                              action: `delete promotional page "${promo.title}"`,
+                              module: 'campaigns_promotions',
+                              targetId: promo.id,
+                              variant: 'danger',
+                              onConfirm: () => {
+                                const res = deletePromotionalPage(promo.id);
+                                if (res.success) showFeedback('success', res.message);
+                                return res;
+                              },
+                            });
                           }}
                           className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
                           title="Delete promo"

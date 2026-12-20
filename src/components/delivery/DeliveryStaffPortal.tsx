@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
+import { OperationalFormConsentGuard } from '../common/OperationalFormConsentGuard';
 import { formatINR } from '../../utils/currency';
 import { Order, RiderRemittanceSubmission } from '../../types';
 import { generateQrDataUrl } from '../../utils/qrcode';
@@ -42,6 +44,7 @@ import {
 import { RiderOrderRouteMap } from './RiderOrderRouteMap';
 import { RiderDeliveryCompletionModal } from './RiderDeliveryCompletionModal';
 import { RiderAssignedOrderFullScreen } from './RiderAssignedOrderFullScreen';
+import { RelayRiderDashboard } from './RelayRiderDashboard';
 import { cleanCustomerName } from '../../utils/cleaners';
 import { getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
 
@@ -82,6 +85,7 @@ export const DeliveryStaffPortal: React.FC = () => {
     currentUser,
     currentRbacSubject,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const canSwitchRiderProfile = currentUser.role === 'super_admin';
 
@@ -119,7 +123,7 @@ export const DeliveryStaffPortal: React.FC = () => {
     };
   }, [ridersList, selectedRiderId, canSwitchRiderProfile, ownMatchedRider]);
 
-  const [activeTab, setActiveTab] = useState<'pending' | 'earnings' | 'cash_deposit' | 'completed'>('pending');
+  const [activeTab, setActiveTab] = useState<'pending' | 'relay_hub' | 'earnings' | 'cash_deposit' | 'completed'>('pending');
   const [isFullScreenMinimized, setIsFullScreenMinimized] = useState<boolean>(false);
   const [selectedFullScreenOrderId, setSelectedFullScreenOrderId] = useState<string | null>(null);
   const [deliveringOrder, setDeliveringOrder] = useState<Order | null>(null);
@@ -344,46 +348,62 @@ export const DeliveryStaffPortal: React.FC = () => {
       .filter((o) => o.paymentMethod === 'cod' || o.dispatchDetails?.isCod)
       .map((o) => o.id);
 
-    const res = submitRiderCashRemittance({
-      riderId: activeRider.id,
-      amount: numericAmount,
-      submissionMethod: depositMethod,
-      outletId: targetOutletId,
-      orderIds: deliveredCodOrderIds,
-      qrDataUrl: qrCodeUrl,
-      customCode: finalEightDigitCode,
-      upiUtrRef: depositMethod === 'upi_qr' ? upiUtrRef.trim() || undefined : undefined,
-      notes:
-        depositNotes.trim() ||
-        (depositMethod === 'upi_qr'
-          ? `Rider ${activeRider.name} paid exact COD ${formatINR(numericAmount)} via Dynamic UPI QR Code`
-          : `Rider ${activeRider.name} created 8-digit cash deposit code for ${formatINR(numericAmount)}`),
-    });
+    void confirmAction({
+      action: `submit rider COD ${depositMethod === 'upi_qr' ? 'UPI QR' : 'cash'} deposit of ${formatINR(numericAmount)}`,
+      module: 'rider_delivery',
+      targetId: finalEightDigitCode,
+      onConfirm: () => {
+        const res = submitRiderCashRemittance({
+          riderId: activeRider.id,
+          amount: numericAmount,
+          submissionMethod: depositMethod,
+          outletId: targetOutletId,
+          orderIds: deliveredCodOrderIds,
+          qrDataUrl: qrCodeUrl,
+          customCode: finalEightDigitCode,
+          upiUtrRef: depositMethod === 'upi_qr' ? upiUtrRef.trim() || undefined : undefined,
+          notes:
+            depositNotes.trim() ||
+            (depositMethod === 'upi_qr'
+              ? `Rider ${activeRider.name} paid exact COD ${formatINR(numericAmount)} via Dynamic UPI QR Code`
+              : `Rider ${activeRider.name} created 8-digit cash deposit code for ${formatINR(numericAmount)}`),
+        });
 
-    if (res.success && res.remittance) {
-      setLatestCreatedRemittance(res.remittance);
-      setEightDigitCode(generateEightDigitCode());
-      setDepositNotes('');
-      setUpiUtrRef('');
-      setToastVariant('success');
-      setToastMessage(
-        depositMethod === 'upi_qr'
-          ? `Dynamic QR payment of ${formatINR(res.remittance.amount)} submitted (Code ${formatEightDigitCode(res.remittance.remittanceCode)})! Live popup alert sent to Finance Dashboard.`
-          : `8-Digit Cash Deposit Code ${formatEightDigitCode(res.remittance.remittanceCode)} created for ${formatINR(res.remittance.amount)}! Finance / Store Cashier notified.`
-      );
-      setTimeout(() => setToastMessage(null), 5500);
-    } else {
-      setToastVariant('error');
-      setToastMessage(res.message || 'Unable to create COD deposit.');
-      setTimeout(() => setToastMessage(null), 5000);
-    }
+        if (res.success && res.remittance) {
+          setLatestCreatedRemittance(res.remittance);
+          setEightDigitCode(generateEightDigitCode());
+          setDepositNotes('');
+          setUpiUtrRef('');
+          setToastVariant('success');
+          setToastMessage(
+            depositMethod === 'upi_qr'
+              ? `Dynamic QR payment of ${formatINR(res.remittance.amount)} submitted (Code ${formatEightDigitCode(res.remittance.remittanceCode)})! Live popup alert sent to Finance Dashboard.`
+              : `8-Digit Cash Deposit Code ${formatEightDigitCode(res.remittance.remittanceCode)} created for ${formatINR(res.remittance.amount)}! Finance / Store Cashier notified.`
+          );
+          setTimeout(() => setToastMessage(null), 5500);
+        } else {
+          setToastVariant('error');
+          setToastMessage(res.message || 'Unable to create COD deposit.');
+          setTimeout(() => setToastMessage(null), 5000);
+        }
+        return res;
+      },
+    });
   };
 
   const handleToggleOnlineStatus = () => {
     const nextStatus = !activeRider.isOnline;
-    toggleRiderOnlineStatus(activeRider.id, nextStatus);
-    setToastMessage(nextStatus ? '🟢 ID is now Online! You are available to receive orders.' : '⚪ ID is now Offline. You will not receive new assignments.');
-    setTimeout(() => setToastMessage(null), 3500);
+    void confirmAction({
+      action: `switch your rider duty status to ${nextStatus ? 'ONLINE' : 'OFFLINE'}`,
+      module: 'rider_delivery',
+      targetId: activeRider.id,
+      onConfirm: () => {
+        toggleRiderOnlineStatus(activeRider.id, nextStatus);
+        setToastMessage(nextStatus ? '🟢 ID is now Online! You are available to receive orders.' : '⚪ ID is now Offline. You will not receive new assignments.');
+        setTimeout(() => setToastMessage(null), 3500);
+        return { success: true, message: `Rider duty status set to ${nextStatus ? 'ONLINE' : 'OFFLINE'}.` };
+      },
+    });
   };
 
   const handleStoreTransferSubmit = (e: React.FormEvent) => {
@@ -393,26 +413,35 @@ export const DeliveryStaffPortal: React.FC = () => {
       setToastMessage('Please select a valid store outlet.');
       return;
     }
-    const res = requestRiderStoreTransfer(
-      activeRider.id,
-      targetOutlet.id,
-      targetOutlet.name,
-      transferReason.trim() || 'Rider requested location re-assignment'
-    );
-    if (res.success) {
-      setToastMessage(res.message);
-      setIsStoreTransferModalOpen(false);
-      setTransferReason('');
-    } else {
-      setToastMessage(res.message);
-    }
-    setTimeout(() => setToastMessage(null), 4000);
+    void confirmAction({
+      action: `request store transfer to "${targetOutlet.name}"`,
+      module: 'rider_delivery',
+      targetId: targetOutlet.id,
+      onConfirm: () => {
+        const res = requestRiderStoreTransfer(
+          activeRider.id,
+          targetOutlet.id,
+          targetOutlet.name,
+          transferReason.trim() || 'Rider requested location re-assignment'
+        );
+        if (res.success) {
+          setToastMessage(res.message);
+          setIsStoreTransferModalOpen(false);
+          setTransferReason('');
+        } else {
+          setToastMessage(res.message);
+        }
+        setTimeout(() => setToastMessage(null), 4000);
+        return res;
+      },
+    });
   };
 
   const handleRtoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (!rtoModalOrder) return;
+    const targetOrder = rtoModalOrder;
 
     const reasonLabels: Record<string, string> = {
       customer_not_answering: 'Customer Not Answering Call (Multiple Attempts Made)',
@@ -423,47 +452,72 @@ export const DeliveryStaffPortal: React.FC = () => {
       customer_rescheduled_cancel: 'Customer Requested Rescheduling / Cancellation',
     };
 
-    const res = requestOrderRto(rtoModalOrder.id, {
-      reason: rtoReason,
-      reasonText: reasonLabels[rtoReason] || String(rtoReason).replace(/_/g, ' '),
-      notes: rtoNotes.trim(),
-      riderNotes: rtoNotes.trim() || `Customer unreachable / issue reported by rider ${activeRider.name}`,
-      requestedAt: new Date().toISOString(),
-      requestedByRiderId: activeRider.id,
-      requestedByRiderName: activeRider.name,
-      riderId: activeRider.id,
-      riderName: activeRider.name,
-      status: 'pending_store_approval',
-    });
+    void confirmAction({
+      action: `submit RTO return request for order ${targetOrder.id}`,
+      module: 'rider_delivery',
+      targetId: targetOrder.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = requestOrderRto(targetOrder.id, {
+          reason: rtoReason,
+          reasonText: reasonLabels[rtoReason] || String(rtoReason).replace(/_/g, ' '),
+          notes: rtoNotes.trim(),
+          riderNotes: rtoNotes.trim() || `Customer unreachable / issue reported by rider ${activeRider.name}`,
+          requestedAt: new Date().toISOString(),
+          requestedByRiderId: activeRider.id,
+          requestedByRiderName: activeRider.name,
+          riderId: activeRider.id,
+          riderName: activeRider.name,
+          status: 'pending_store_approval',
+        });
 
-    if (res.success) {
-      setToastMessage(`✓ RTO Request for #${rtoModalOrder.id} submitted! Awaiting Store Manager approval.`);
-      setRtoModalOrder(null);
-      setRtoNotes('');
-    } else {
-      setToastMessage(res.message);
-    }
-    setTimeout(() => setToastMessage(null), 4000);
+        if (res.success) {
+          setToastMessage(`✓ RTO Request for #${targetOrder.id} submitted! Awaiting Store Manager approval.`);
+          setRtoModalOrder(null);
+          setRtoNotes('');
+        } else {
+          setToastMessage(res.message);
+        }
+        setTimeout(() => setToastMessage(null), 4000);
+        return res;
+      },
+    });
   };
 
   const handleAcknowledgeRedelivery = (orderId: string) => {
-    setDismissedRedeliveryOrderIds((prev) => [...prev, orderId]);
-    updateOrderStatus(
-      orderId,
-      'out_for_delivery',
-      `Rider ${activeRider.name} acknowledged manager instruction and is re-attempting delivery to customer doorstep.`
-    );
-    setToastMessage(`Acknowledged! Please proceed to re-attempt delivery for Order ${orderId}.`);
-    setTimeout(() => setToastMessage(null), 4000);
+    void confirmAction({
+      action: `acknowledge re-delivery and start delivery for order ${orderId}`,
+      module: 'rider_delivery',
+      targetId: orderId,
+      onConfirm: () => {
+        setDismissedRedeliveryOrderIds((prev) => [...prev, orderId]);
+        updateOrderStatus(
+          orderId,
+          'out_for_delivery',
+          `Rider ${activeRider.name} acknowledged manager instruction and is re-attempting delivery to customer doorstep.`
+        );
+        setToastMessage(`Acknowledged! Please proceed to re-attempt delivery for Order ${orderId}.`);
+        setTimeout(() => setToastMessage(null), 4000);
+        return { success: true, message: `Re-delivery started for order ${orderId}.` };
+      },
+    });
   };
 
   const handleStartDelivery = (order: Order) => {
-    updateOrderStatus(
-      order.id,
-      'out_for_delivery',
-      `Rider ${activeRider.name} picked up package and is out for local delivery`,
-      `${activeRider.name} (Rider)`
-    );
+    void confirmAction({
+      action: `mark order ${order.id} as out for delivery`,
+      module: 'rider_delivery',
+      targetId: order.id,
+      onConfirm: () => {
+        updateOrderStatus(
+          order.id,
+          'out_for_delivery',
+          `Rider ${activeRider.name} picked up package and is out for local delivery`,
+          `${activeRider.name} (Rider)`
+        );
+        return { success: true, message: `Order ${order.id} is out for delivery.` };
+      },
+    });
   };
 
   const handleOpenCompleteModal = (order: Order) => {
@@ -475,25 +529,42 @@ export const DeliveryStaffPortal: React.FC = () => {
 
   const handleConfirmDelivered = () => {
     if (!deliveringOrder) return;
-
-    completeDelivery(deliveringOrder.id, {
-      collectedAmount: Number(collectedAmount),
-      receiverName: receiverName || deliveringOrder.customer.name,
-      note: deliveryNote || 'Delivered successfully',
+    const ord = deliveringOrder;
+    void confirmAction({
+      action: `mark order ${ord.id} as delivered`,
+      module: 'rider_delivery',
+      targetId: ord.id,
+      onConfirm: () => {
+        completeDelivery(ord.id, {
+          collectedAmount: Number(collectedAmount),
+          receiverName: receiverName || ord.customer.name,
+          note: deliveryNote || 'Delivered successfully',
+        });
+        setDeliveringOrder(null);
+        return { success: true, message: `Order ${ord.id} marked delivered.` };
+      },
     });
-
-    setDeliveringOrder(null);
   };
 
   const handleConfirmFailed = () => {
     if (!failureOrder || !failReason.trim()) return;
-
-    reportDeliveryFailure(failureOrder.id, failReason);
-    setFailureOrder(null);
-    setFailReason('');
+    const ord = failureOrder;
+    void confirmAction({
+      action: `report delivery failure for order ${ord.id}`,
+      module: 'rider_delivery',
+      targetId: ord.id,
+      variant: 'danger',
+      onConfirm: () => {
+        reportDeliveryFailure(ord.id, failReason);
+        setFailureOrder(null);
+        setFailReason('');
+        return { success: true, message: `Delivery failure reported for order ${ord.id}.` };
+      },
+    });
   };
 
   return (
+    <OperationalFormConsentGuard module="rider_delivery">
     <div className="max-w-3xl mx-auto px-4 py-6 no-print space-y-5">
       {/* Toast Notification */}
       {toastMessage && (
@@ -662,8 +733,8 @@ export const DeliveryStaffPortal: React.FC = () => {
         </div>
       </div>
 
-      {/* 4 Category-Style Segmented Rider Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/80">
+      {/* Segmented Rider Tabs */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/80">
         <button
           onClick={() => {
             setActiveTab('pending');
@@ -677,6 +748,18 @@ export const DeliveryStaffPortal: React.FC = () => {
         >
           <Bike className="w-3.5 h-3.5" />
           <span>Active ({pendingDeliveries.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('relay_hub')}
+          className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
+            activeTab === 'relay_hub'
+              ? 'bg-slate-900 text-white shadow-xs border-slate-900'
+              : 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200/90 shadow-2xs'
+          }`}
+        >
+          <ArrowRightLeft className="w-3.5 h-3.5" />
+          <span>Relay &amp; Pickups</span>
         </button>
 
         <button
@@ -724,6 +807,11 @@ export const DeliveryStaffPortal: React.FC = () => {
           <span>History ({completedDeliveries.length})</span>
         </button>
       </div>
+
+      {/* RELAY RIDER & FINAL DELIVERY PICKUP WORKFLOW */}
+      {activeTab === 'relay_hub' && (
+        <RelayRiderDashboard riderId={activeRider.id} riderName={activeRider.name} />
+      )}
 
       {/* TAB 2: RIDER CASH DEPOSIT & 8-DIGIT CODE GENERATOR */}
       {activeTab === 'cash_deposit' && (
@@ -1900,7 +1988,7 @@ export const DeliveryStaffPortal: React.FC = () => {
       )}
 
       {/* TAB 1 & 3: DELIVERIES LIST */}
-      {activeTab !== 'cash_deposit' && activeTab !== 'earnings' && (
+      {activeTab !== 'cash_deposit' && activeTab !== 'earnings' && activeTab !== 'relay_hub' && (
         <div className="space-y-4">
           {activeTab === 'pending' ? (
             pendingDeliveries.length === 0 ? (
@@ -2577,5 +2665,6 @@ export const DeliveryStaffPortal: React.FC = () => {
         </div>
       )}
     </div>
+    </OperationalFormConsentGuard>
   );
 };

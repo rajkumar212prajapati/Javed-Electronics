@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
 import { formatINR } from '../../utils/currency';
+import { isStorefrontVisibleProduct } from '../../utils/productVisibility';
+import { isProductAvailableInOutlets } from '../../utils/locationServiceability';
 import {
   Flame,
   X,
@@ -24,7 +26,11 @@ export const MahaSaleModal: React.FC = () => {
     setSelectedProductForDetail,
     getProductJeAssuredHealth,
     settings,
+    customerLocation,
+    locationServiceability,
   } = useStore();
+  const hasLocationFilter = Boolean(customerLocation);
+  const serviceableOutletIds = locationServiceability.serviceableOutletIds;
 
   const [nowMs, setNowMs] = useState<number>(Date.now());
   const [addedProductId, setAddedProductId] = useState<string | null>(null);
@@ -39,6 +45,8 @@ export const MahaSaleModal: React.FC = () => {
 
   // Active Live Maha Sale products (including all JE Assured products)
   const liveMahaSaleProducts = products.filter((p) => {
+    if (!isStorefrontVisibleProduct(p)) return false;
+    if (!isProductAvailableInOutlets(p, serviceableOutletIds, hasLocationFilter)) return false;
     const isMahaSaleFlash =
       p.isMahaSaleActive &&
       p.mahaSaleEndTime &&

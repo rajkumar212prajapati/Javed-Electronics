@@ -43,8 +43,10 @@ import {
   Plus,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { getProductEans } from '../../utils/ean';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { PackerBarcodeScanPanel } from './PackerBarcodeScanPanel';
 import { PackerOnboardingManager } from './PackerOnboardingManager';
 import { PackerMobileLayout } from './PackerMobileLayout';
 import { WarehouseBinManagerModal } from './WarehouseBinManagerModal';
@@ -136,6 +138,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
     assignSupplyChainPoOperator,
     motherHubTots,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   // Main 4 Tabs
   const [activeTab, setActiveTab] = useState<'picklists' | 'floormap' | 'putaway' | 'packing'>('picklists');
@@ -607,9 +610,17 @@ export const WmsStation: React.FC<WmsStationProps> = ({
 
   // Handlers
   const handleExecuteRestore = () => {
-    const result = restoreWmsAndStoreToDefault();
-    setShowRestoreModal(false);
-    showToast(result.message);
+    void confirmAction({
+      action: 'restore WMS and store data to default configuration',
+      module: 'warehouse_wms',
+      variant: 'danger',
+      onConfirm: () => {
+        const result = restoreWmsAndStoreToDefault();
+        setShowRestoreModal(false);
+        showToast(result.message);
+        return result;
+      },
+    });
   };
 
   const handleOpenScannerForPickItem = (picklist: WmsPicklist, item: WmsPicklistItem) => {
@@ -707,17 +718,24 @@ export const WmsStation: React.FC<WmsStationProps> = ({
       pickupCounterName: chosenCounter?.counterName || 'Order Pickup Counter',
     };
 
-    const res = markPicklistPacked(picklist.id, packingDetails);
-    setFullScreenPackingPicklistId(null);
-    showToast(res.message);
-    setShowPackingSlipModal({ ...picklist, packingDetails, status: 'packed' });
+    void confirmAction({
+      action: `mark picklist ${picklist.id} as packed and generate packing slip`,
+      module: 'warehouse_wms',
+      targetId: picklist.id,
+      onConfirm: () => {
+        const res = markPicklistPacked(picklist.id, packingDetails);
+        setFullScreenPackingPicklistId(null);
+        showToast(res.message);
+        setShowPackingSlipModal({ ...picklist, packingDetails, status: 'packed' });
 
-    // Prepare fresh auto-generated IDs for the next order pack
-    setPacketId(`PKT-${Math.floor(100000 + Math.random() * 900000)}`);
-    setBagId(`BAG-${Math.floor(1000 + Math.random() * 9000)}`);
-    setCartonBoxId(`CTN-${Math.floor(1000 + Math.random() * 9000)}`);
-    setSecuritySealCode(`SEAL-${Math.floor(1000 + Math.random() * 9000)}`);
-    setTrackingAwb(`AWB-JE-${Math.floor(100000 + Math.random() * 900000)}`);
+        setPacketId(`PKT-${Math.floor(100000 + Math.random() * 900000)}`);
+        setBagId(`BAG-${Math.floor(1000 + Math.random() * 9000)}`);
+        setCartonBoxId(`CTN-${Math.floor(1000 + Math.random() * 9000)}`);
+        setSecuritySealCode(`SEAL-${Math.floor(1000 + Math.random() * 9000)}`);
+        setTrackingAwb(`AWB-JE-${Math.floor(100000 + Math.random() * 900000)}`);
+        return res;
+      },
+    });
   };
 
   const getStatusBadge = (status: string) => {
@@ -1413,6 +1431,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
           {/* ================================================================ */}
           {activeTab === 'packing' && (!isPacker || operatorPermissions.orderPicking) && (
             <div className="space-y-4">
+              <PackerBarcodeScanPanel activeStoreId={activeOutletId || undefined} />
               <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-xs">
                 <div className="hidden sm:grid sm:grid-cols-12 gap-4 px-5 py-3 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   <div className="col-span-4">ID</div>
@@ -2578,8 +2597,18 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const res = toggleWarehouseBinStatus(activeFullScreenBin.id, activeOperator.name);
-                        showToast(res.message);
+                        const isCurrentlyActive = (activeFullScreenBin.status ?? 'active') !== 'inactive';
+                        void confirmAction({
+                          action: `${isCurrentlyActive ? 'deactivate' : 'activate'} warehouse bin ${activeFullScreenBin.binCode}`,
+                          module: 'warehouse_wms',
+                          targetId: activeFullScreenBin.id,
+                          variant: isCurrentlyActive ? 'danger' : 'default',
+                          onConfirm: () => {
+                            const res = toggleWarehouseBinStatus(activeFullScreenBin.id, activeOperator.name);
+                            showToast(res.message);
+                            return res;
+                          },
+                        });
                       }}
                       className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-700 transition cursor-pointer shrink-0"
                     >
@@ -2782,15 +2811,23 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                                   (i) => i.productId === auditSelectedProductId
                                 ) || activeFullScreenBin.items[0];
                               if (!targetItem) return;
-                              const res = adjustBinStock(
-                                activeFullScreenBin.id,
-                                targetItem.productId,
-                                auditNewQuantity,
-                                auditReason,
-                                activeOperator.name
-                              );
-                              showToast(res.message);
-                              setIsAuditingBin(false);
+                              void confirmAction({
+                                action: `update bin ${activeFullScreenBin.binCode} stock quantity to ${auditNewQuantity}`,
+                                module: 'warehouse_wms',
+                                targetId: activeFullScreenBin.id,
+                                onConfirm: () => {
+                                  const res = adjustBinStock(
+                                    activeFullScreenBin.id,
+                                    targetItem.productId,
+                                    auditNewQuantity,
+                                    auditReason,
+                                    activeOperator.name
+                                  );
+                                  showToast(res.message);
+                                  setIsAuditingBin(false);
+                                  return res;
+                                },
+                              });
                             }}
                             className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
                           >
@@ -3383,14 +3420,24 @@ export const WmsStation: React.FC<WmsStationProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const res = receiveInboundItem(
-                    receivingConsignment.shipmentId,
-                    receivingConsignment.productId,
-                    receivedCount,
-                    qcCount
-                  );
-                  setReceivingConsignment(null);
-                  showToast(res.message);
+                  const shipmentId = receivingConsignment.shipmentId;
+                  const productId = receivingConsignment.productId;
+                  void confirmAction({
+                    action: `confirm inbound GRN receipt (${receivedCount} units) for shipment ${shipmentId}`,
+                    module: 'warehouse_wms',
+                    targetId: shipmentId,
+                    onConfirm: () => {
+                      const res = receiveInboundItem(
+                        shipmentId,
+                        productId,
+                        receivedCount,
+                        qcCount
+                      );
+                      setReceivingConsignment(null);
+                      showToast(res.message);
+                      return res;
+                    },
+                  });
                 }}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-xs cursor-pointer"
               >

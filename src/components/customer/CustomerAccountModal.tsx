@@ -110,6 +110,26 @@ export const CustomerAccountModal: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'orders' | 'jecash' | 'referrals' | 'wishlist' | 'coupons' | 'profile' | 'security' | 'privacy'>('orders');
   const [ordersSubTab, setOrdersSubTab] = useState<'active' | 'past' | 'all'>('all');
+
+  useEffect(() => {
+    const handleOpenTab = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        tab?: 'orders' | 'jecash' | 'referrals' | 'wishlist' | 'coupons' | 'profile' | 'security' | 'privacy';
+        scrollToId?: string;
+      }>).detail;
+      if (detail?.tab) {
+        setActiveTab(detail.tab);
+      }
+      if (detail?.scrollToId) {
+        window.setTimeout(() => {
+          const el = document.getElementById(detail.scrollToId!);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 120);
+      }
+    };
+    window.addEventListener('open-customer-account-tab', handleOpenTab);
+    return () => window.removeEventListener('open-customer-account-tab', handleOpenTab);
+  }, []);
   const [privacyPrefs, setPrivacyPrefs] = useState<PrivacyConsentPreferences>(() => loadPrivacyPreferences());
   const [deletionRequests, setDeletionRequests] = useState<AccountDeletionRequestRecord[]>(() =>
     loadAccountDeletionRequests()
@@ -1065,58 +1085,7 @@ export const CustomerAccountModal: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 2. Non-Refillable Policy & How to Earn JE Cash */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-2xs space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
-                    <div>
-                      <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                        <span>How JE Cash Works (Non-Refillable Store Credit)</span>
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        JE Cash is an exclusive promotional &amp; refund balance and cannot be manually topped up or recharged.
-                      </p>
-                    </div>
-
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
-                      <span>Non-Refillable • Non-Transferable</span>
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-1.5">
-                      <div className="flex items-center gap-2 font-black text-emerald-950">
-                        <RotateCcw className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>1. Return Refunds (+5% Bonus)</span>
-                      </div>
-                      <p className="text-[11px] text-slate-600 leading-relaxed">
-                        Opt for <strong>JE Cash</strong> during an order return to receive 100% instant refund plus an extra <strong>5% bonus credit</strong>.
-                      </p>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-1.5">
-                      <div className="flex items-center gap-2 font-black text-indigo-950">
-                        <Gift className="w-4 h-4 text-indigo-600 shrink-0" />
-                        <span>2. Refer &amp; Earn Rewards</span>
-                      </div>
-                      <p className="text-[11px] text-slate-600 leading-relaxed">
-                        Share your referral code with friends. Earn <strong>₹{referralProgramConfig.referrerRewardAmount || 100} JE Cash</strong> automatically when their order is delivered.
-                      </p>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200 space-y-1.5">
-                      <div className="flex items-center gap-2 font-black text-amber-950">
-                        <Zap className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>3. Pay at Checkout</span>
-                      </div>
-                      <p className="text-[11px] text-slate-600 leading-relaxed">
-                        Select <strong>JE Cash</strong> as your payment method at checkout for instant 1-click order confirmation with zero fees.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Passbook & Transaction Ledger */}
+                {/* 2. Passbook & Transaction Ledger */}
                 <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-2xs space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
                     <div className="flex items-center gap-2">
@@ -1816,7 +1785,7 @@ export const CustomerAccountModal: React.FC = () => {
               </div>
 
               {/* Saved Delivery Addresses Column */}
-              <div className="lg:col-span-7 space-y-4">
+              <div id="saved-addresses-section" className="lg:col-span-7 space-y-4 scroll-mt-4">
                 <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div>
@@ -2007,23 +1976,18 @@ export const CustomerAccountModal: React.FC = () => {
           {/* TAB 7: PRIVACY, DPDP ACT 2023 DATA RIGHTS & ACCOUNT ERASURE */}
           {activeTab === 'privacy' && (
             <div className="max-w-3xl mx-auto space-y-5">
-              <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 sm:p-5 space-y-2">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <h3 className="text-sm sm:text-base font-extrabold text-indigo-950 flex items-center gap-2">
-                    <Lock className="w-4 h-4 text-indigo-700" />
-                    Your Data Privacy &amp; Consumer Rights (DPDP Act, 2023)
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => openPolicyModal('privacy')}
-                    className="text-xs font-bold text-indigo-700 underline hover:text-indigo-900 cursor-pointer"
-                  >
-                    Read Full Privacy Policy
-                  </button>
-                </div>
-                <p className="text-xs text-indigo-900 leading-relaxed">
-                  Control how your personal data is used, download a machine-readable copy of your account records, file a statutory consumer grievance, or request permanent erasure of your personal profile.
-                </p>
+              <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-2 flex-wrap">
+                <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-slate-600" />
+                  <span>Privacy &amp; Data Rights (DPDP Act, 2023)</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => openPolicyModal('privacy')}
+                  className="text-xs font-semibold text-slate-700 hover:text-slate-950 underline cursor-pointer"
+                >
+                  Privacy and Policy
+                </button>
               </div>
 
               {/* Granular Consent Controls */}

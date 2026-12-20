@@ -88,7 +88,7 @@ export const MapplsMapCanvas: React.FC<MapplsMapCanvasProps> = ({
   className = 'w-full h-full',
   style,
   cursorCrosshair = false,
-  defaultLayer = 'streets',
+  defaultLayer = 'clean',
   showLayerSwitcher = true,
   showCursorCoords = false,
 }) => {

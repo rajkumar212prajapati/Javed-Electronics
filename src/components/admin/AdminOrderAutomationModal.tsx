@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Order, WmsStaffPicker } from '../../types';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { formatINR } from '../../utils/currency';
 import {
   CreditCard,
@@ -44,6 +45,7 @@ export const AdminOrderAutomationModal: React.FC<AdminOrderAutomationModalProps>
   onRejectOrder,
   onDutyPackers,
 }) => {
+  const { confirmAction } = useActionConfirmation();
   const [currentStep, setCurrentStep] = useState<'payment' | 'order'>(step);
   const [utrInput, setUtrInput] = useState<string>(
     order?.paymentDetails?.utrNumber || order?.paymentDetails?.transactionId || ''
@@ -80,25 +82,49 @@ export const AdminOrderAutomationModal: React.FC<AdminOrderAutomationModalProps>
     onDutyPackers.find((p) => p.id === selectedPackerId) || onDutyPackers[0] || null;
 
   const handleApprovePayment = () => {
-    onConfirmPayment(
-      order.id,
-      utrInput.trim() || undefined,
-      verificationNote.trim() || 'Payment verified by Admin / Store Station'
-    );
-    // Transition to Stage 2: Order Acceptance
-    setCurrentStep('order');
+    void confirmAction({
+      action: `verify and approve payment for order ${order.id}`,
+      module: 'order_management',
+      targetId: order.id,
+      onConfirm: () => {
+        onConfirmPayment(
+          order.id,
+          utrInput.trim() || undefined,
+          verificationNote.trim() || 'Payment verified by Admin / Store Station'
+        );
+        setCurrentStep('order');
+        return { success: true, message: `Payment verified for order ${order.id}.` };
+      },
+    });
   };
 
   const handleApproveOrder = () => {
-    onConfirmOrderAcceptance(order.id, selectedPacker?.id);
+    void confirmAction({
+      action: `approve and accept order ${order.id}`,
+      module: 'order_management',
+      targetId: order.id,
+      onConfirm: () => {
+        onConfirmOrderAcceptance(order.id, selectedPacker?.id);
+        return { success: true, message: `Order ${order.id} accepted.` };
+      },
+    });
   };
 
   const handleReject = () => {
     if (!rejectionReason.trim()) return;
-    if (onRejectOrder) {
-      onRejectOrder(order.id, rejectionReason.trim());
-    }
-    setShowRejectConfirm(false);
+    void confirmAction({
+      action: `reject order ${order.id}`,
+      module: 'order_management',
+      targetId: order.id,
+      variant: 'danger',
+      onConfirm: () => {
+        if (onRejectOrder) {
+          onRejectOrder(order.id, rejectionReason.trim());
+        }
+        setShowRejectConfirm(false);
+        return { success: true, message: `Order ${order.id} rejected.` };
+      },
+    });
   };
 
   return (

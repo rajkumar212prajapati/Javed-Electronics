@@ -355,6 +355,12 @@ class DeviceManagementEngine {
     return entry;
   }
 
+  public resolveActiveSessionRecordByToken(token: string | undefined): DeviceSessionRecord | null {
+    const entry = this.resolveSessionByToken(token);
+    if (!entry) return null;
+    return this.state.sessions.find((s) => s.sessionId === entry.sessionId) || null;
+  }
+
   /**
    * Marks any expired active sessions as 'expired' and appends 'session_expired' events.
    */

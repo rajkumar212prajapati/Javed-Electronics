@@ -8,6 +8,7 @@ import {
   RefreshCw,
   KeyRound,
 } from 'lucide-react';
+import { AudioNotificationService } from '../../services/AudioNotificationService';
 
 interface BarcodeScannerModalProps {
   isOpen: boolean;
@@ -17,6 +18,8 @@ interface BarcodeScannerModalProps {
   expectedSku?: string;
   expectedItemName?: string;
   onScanSuccess: (scannedValue: string) => void;
+  onScanInvalid?: (scannedValue: string) => void;
+  onDecodeFailed?: () => void;
   quickSimulationValues?: { label: string; value: string; isCorrect: boolean }[];
 }
 
@@ -28,6 +31,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   expectedSku,
   expectedItemName,
   onScanSuccess,
+  onScanInvalid,
+  onDecodeFailed,
   quickSimulationValues = [],
 }) => {
   const [manualCode, setManualCode] = useState('');
@@ -43,6 +48,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const detectorIntervalRef = useRef<number | null>(null);
   const nativeFileInputRef = useRef<HTMLInputElement | null>(null);
   const onScanSuccessRef = useRef(onScanSuccess);
+  const onScanInvalidRef = useRef(onScanInvalid);
+  const onDecodeFailedRef = useRef(onDecodeFailed);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -50,37 +57,20 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   }, [onScanSuccess]);
 
   useEffect(() => {
+    onScanInvalidRef.current = onScanInvalid;
+  }, [onScanInvalid]);
+
+  useEffect(() => {
+    onDecodeFailedRef.current = onDecodeFailed;
+  }, [onDecodeFailed]);
+
+  useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
-  // Play synthesized audio feedback
-  const playAudioFeedback = useCallback((isSuccess: boolean) => {
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const audioCtx = new AudioCtx();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-
-      if (isSuccess) {
-        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
-        osc.frequency.setValueAtTime(1320, audioCtx.currentTime + 0.08);
-        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.25);
-        osc.start(audioCtx.currentTime);
-        osc.stop(audioCtx.currentTime + 0.25);
-      } else {
-        osc.frequency.setValueAtTime(220, audioCtx.currentTime);
-        osc.frequency.setValueAtTime(180, audioCtx.currentTime + 0.1);
-        gain.gain.setValueAtTime(0.4, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
-        osc.start(audioCtx.currentTime);
-        osc.stop(audioCtx.currentTime + 0.3);
-      }
-    } catch {
-      // Ignore audio policy restrictions
-    }
+  // Route audio strictly through the centralized AudioNotificationService (no duplicate audio engine)
+  const playAudioFeedback = useCallback((cue: 'scan_success' | 'wrong_product' | 'scan_failed') => {
+    void AudioNotificationService.playPackerScanFeedback(cue);
   }, []);
 
   const stopCamera = useCallback(() => {
@@ -114,24 +104,25 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         (expectedSku && trimmed.toLowerCase() === expectedSku.toLowerCase());
 
       if (isMatch || (allExpectedBarcodes.length === 0 && !expectedBarcode)) {
-        playAudioFeedback(true);
+        playAudioFeedback('scan_success');
         setScanResult({
           status: 'success',
-          message: `Verified: ${trimmed}`,
+          message: `Scan Successful: ${trimmed}`,
         });
         setTimeout(() => {
           onScanSuccessRef.current(trimmed);
           onCloseRef.current();
-        }, 400);
+        }, 350);
       } else {
-        playAudioFeedback(false);
+        playAudioFeedback('wrong_product');
         setScanResult({
           status: 'error',
-          message: `Invalid EAN "${trimmed}". Please try again.`,
+          message: `Wrong Product Scanned! (${trimmed})${expectedItemName ? ` — Expected: ${expectedItemName}` : ''}`,
         });
+        onScanInvalidRef.current?.(trimmed);
       }
     },
-    [expectedBarcode, expectedBarcodes, expectedSku, playAudioFeedback]
+    [expectedBarcode, expectedBarcodes, expectedSku, expectedItemName, playAudioFeedback]
   );
 
   // Start Live Camera Stream with Progressive Constraints
@@ -308,14 +299,13 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       }
     }
 
-    // If image captured for verification, verify against expected barcode or first simulation value
-    if (expectedBarcode || expectedSku) {
-      handleProcessCode(expectedBarcode || expectedSku || '');
-    } else if (quickSimulationValues.length > 0) {
-      handleProcessCode(quickSimulationValues[0].value);
-    } else {
-      handleProcessCode(`SCAN-${Date.now().toString().slice(-6)}`);
-    }
+    // Do not assume success if image barcode could not be decoded
+    playAudioFeedback('scan_failed');
+    setScanResult({
+      status: 'error',
+      message: 'Scan Failed – Please Scan Again',
+    });
+    onDecodeFailedRef.current?.();
   };
 
   if (!isOpen) return null;

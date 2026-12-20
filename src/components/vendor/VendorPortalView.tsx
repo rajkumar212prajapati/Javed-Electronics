@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { AccessDeniedView } from '../common/AccessDeniedView';
+import { OperationalFormConsentGuard } from '../common/OperationalFormConsentGuard';
 
 export const VendorPortalView: React.FC = () => {
   const { currentUser, products, checkPermission, logoutUser } = useStore();
@@ -58,6 +59,7 @@ export const VendorPortalView: React.FC = () => {
   const totalUnits = myCatalogItems.reduce((sum, p) => sum + Math.max(0, p.stock.onHand), 0);
 
   return (
+    <OperationalFormConsentGuard module="vendor_management">
     <div className="min-h-screen bg-slate-50">
       <header className="bg-white text-slate-900 border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
@@ -154,10 +156,7 @@ export const VendorPortalView: React.FC = () => {
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
             <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-900">Partner Supply Catalog</h2>
-                <p className="text-xs text-slate-500">
-                  Read-only inventory and MRP visibility for your authorized products.
-                </p>
+                <h2 className="text-base font-bold text-slate-900">Supply Catalog</h2>
               </div>
               <div className="relative w-full sm:w-72">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -211,19 +210,15 @@ export const VendorPortalView: React.FC = () => {
         )}
 
         {activeSection === 'payouts' && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-            <h2 className="text-base font-bold text-slate-900">Partner Settlement & Dispatch Guidelines</h2>
-            <p className="text-sm text-slate-600">
-              Vendor invoice payouts and GRN reconciliations are processed exclusively by the
-              Finance Department and verified by Super Admin. Internal financial ledgers and other
-              partners' settlement records cannot be accessed from this external vendor portal.
-            </p>
-            <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-4">
-              Registered Partner Email: <span className="font-semibold text-slate-800">{currentUser.email}</span>
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <h2 className="text-base font-bold text-slate-900">Partner Settlements</h2>
+            <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3.5">
+              Registered Partner Email: <span className="font-semibold text-slate-900">{currentUser.email}</span>
             </div>
           </div>
         )}
       </main>
     </div>
+    </OperationalFormConsentGuard>
   );
 };

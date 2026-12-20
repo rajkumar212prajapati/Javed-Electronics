@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { DeliveryPincodeZone } from '../../types';
 import { formatINR } from '../../utils/currency';
 import {
@@ -39,6 +40,7 @@ export const DeliveryZoneManager: React.FC = () => {
     currentUser,
     currentRole,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin';
   const myStoreId = currentUser.storeId || activeOutlet?.id || 'out_hazratganj';
@@ -71,7 +73,6 @@ export const DeliveryZoneManager: React.FC = () => {
 
   // UI feedback
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const resetForm = () => {
     setEditingZone(null);
@@ -120,65 +121,73 @@ export const DeliveryZoneManager: React.FC = () => {
       return;
     }
 
-    if (editingZone) {
-      const res = updateDeliveryZone({
-        ...editingZone,
-        pincode: pincode.trim(),
-        areaName: areaName.trim(),
-        city: city.trim() || defaultCity,
-        state: state.trim() || defaultState,
-        outletId: selectedOutletId,
-        deliveryFee: Number(deliveryFee),
-        freeDeliveryThreshold: Number(freeDeliveryThreshold),
-        estimatedHours: Number(estimatedHours),
-        cutoffTime,
-        isActive,
-        notes: notes.trim() || undefined,
-      });
+    void confirmAction({
+      action: editingZone
+        ? `update delivery zone PIN ${pincode.trim()} (${areaName.trim()})`
+        : `add delivery zone PIN ${pincode.trim()} (${areaName.trim()})`,
+      module: 'delivery_dispatch',
+      targetId: editingZone?.id || pincode.trim(),
+      onConfirm: () => {
+        const res = editingZone
+          ? updateDeliveryZone({
+              ...editingZone,
+              pincode: pincode.trim(),
+              areaName: areaName.trim(),
+              city: city.trim() || defaultCity,
+              state: state.trim() || defaultState,
+              outletId: selectedOutletId,
+              deliveryFee: Number(deliveryFee),
+              freeDeliveryThreshold: Number(freeDeliveryThreshold),
+              estimatedHours: Number(estimatedHours),
+              cutoffTime,
+              isActive,
+              notes: notes.trim() || undefined,
+            })
+          : addDeliveryZone({
+              pincode: pincode.trim(),
+              areaName: areaName.trim(),
+              city: city.trim() || defaultCity,
+              state: state.trim() || defaultState,
+              outletId: selectedOutletId,
+              deliveryFee: Number(deliveryFee),
+              freeDeliveryThreshold: Number(freeDeliveryThreshold),
+              estimatedHours: Number(estimatedHours),
+              cutoffTime,
+              isActive,
+              notes: notes.trim() || undefined,
+            });
 
-      if (res.success) {
-        setFeedbackMsg({ type: 'success', text: res.message });
-        setIsModalOpen(false);
-        resetForm();
-      } else {
-        setFeedbackMsg({ type: 'error', text: res.message });
-      }
-    } else {
-      const res = addDeliveryZone({
-        pincode: pincode.trim(),
-        areaName: areaName.trim(),
-        city: city.trim() || defaultCity,
-        state: state.trim() || defaultState,
-        outletId: selectedOutletId,
-        deliveryFee: Number(deliveryFee),
-        freeDeliveryThreshold: Number(freeDeliveryThreshold),
-        estimatedHours: Number(estimatedHours),
-        cutoffTime,
-        isActive,
-        notes: notes.trim() || undefined,
-      });
+        if (res.success) {
+          setFeedbackMsg({ type: 'success', text: res.message });
+          setIsModalOpen(false);
+          resetForm();
+        } else {
+          setFeedbackMsg({ type: 'error', text: res.message });
+        }
 
-      if (res.success) {
-        setFeedbackMsg({ type: 'success', text: res.message });
-        setIsModalOpen(false);
-        resetForm();
-      } else {
-        setFeedbackMsg({ type: 'error', text: res.message });
-      }
-    }
-
-    setTimeout(() => {
-      setFeedbackMsg(null);
-    }, 4500);
+        setTimeout(() => {
+          setFeedbackMsg(null);
+        }, 4500);
+        return res;
+      },
+    });
   };
 
-  const handleDelete = (id: string) => {
-    const res = deleteDeliveryZone(id);
-    setDeleteConfirmId(null);
-    if (res.success) {
-      setFeedbackMsg({ type: 'success', text: res.message });
-      setTimeout(() => setFeedbackMsg(null), 4000);
-    }
+  const handleDelete = (zone: DeliveryPincodeZone) => {
+    void confirmAction({
+      action: `delete delivery zone PIN ${zone.pincode} (${zone.areaName})`,
+      module: 'delivery_dispatch',
+      targetId: zone.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = deleteDeliveryZone(zone.id);
+        if (res.success) {
+          setFeedbackMsg({ type: 'success', text: res.message });
+          setTimeout(() => setFeedbackMsg(null), 4000);
+        }
+        return res;
+      },
+    });
   };
 
   // Scoped Delivery Zones for current role
@@ -267,15 +276,9 @@ export const DeliveryZoneManager: React.FC = () => {
                 <MapPin className="w-5 h-5 text-emerald-600" />
               </span>
               <div>
-                <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                  <span>Delivery Polygon Boundaries & Pincode Manager</span>
-                  <span className="text-xs bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
-                    Super Admin Only
-                  </span>
+                <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                  Delivery Zones &amp; Pincodes
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Create, edit, or upload polygon map boundaries (GeoJSON / KML) and manage serviceable PIN codes. Orders are strictly restricted inside active boundaries.
-                </p>
               </div>
             </div>
           </div>
@@ -510,7 +513,17 @@ export const DeliveryZoneManager: React.FC = () => {
 
                       {/* Active Status Badge */}
                       <button
-                        onClick={() => toggleDeliveryZoneStatus(zone.id)}
+                        onClick={() => {
+                          void confirmAction({
+                            action: `${zone.isActive ? 'pause' : 'activate'} delivery zone PIN ${zone.pincode}`,
+                            module: 'delivery_dispatch',
+                            targetId: zone.id,
+                            onConfirm: () => {
+                              toggleDeliveryZoneStatus(zone.id);
+                              return { success: true, message: `Delivery zone PIN ${zone.pincode} ${zone.isActive ? 'paused' : 'activated'}.` };
+                            },
+                          });
+                        }}
                         title="Click to toggle active status"
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
                           zone.isActive
@@ -589,30 +602,13 @@ export const DeliveryZoneManager: React.FC = () => {
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
 
-                    {deleteConfirmId === zone.id ? (
-                      <div className="flex items-center gap-1 bg-rose-50 p-1 rounded-lg border border-rose-200 animate-in fade-in">
-                        <button
-                          onClick={() => handleDelete(zone.id)}
-                          className="px-2 py-1 bg-rose-600 text-white rounded text-xs font-bold cursor-pointer hover:bg-rose-700"
-                        >
-                          Confirm
-                        </button>
-                        <button
-                          onClick={() => setDeleteConfirmId(null)}
-                          className="px-1.5 py-1 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => setDeleteConfirmId(zone.id)}
-                        title="Delete coverage zone"
-                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer border border-slate-200"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      onClick={() => handleDelete(zone)}
+                      title="Delete coverage zone"
+                      className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer border border-slate-200"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               );

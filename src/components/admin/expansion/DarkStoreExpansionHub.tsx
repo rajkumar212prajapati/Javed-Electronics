@@ -15,6 +15,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useStore } from '../../../context/StoreContext';
+import { useActionConfirmation } from '../../../context/ActionConfirmationContext';
 import { ServerAdminSessionUnlockCard } from '../ServerAdminSessionUnlockCard';
 import {
   copyExpansionSection,
@@ -97,6 +98,7 @@ export const DarkStoreExpansionHub: React.FC = () => {
     b2bDealers,
     currentUser,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const canCreate = checkPermission('business_expansion', 'create').allowed;
   const canEdit = checkPermission('business_expansion', 'edit').allowed;
@@ -194,65 +196,94 @@ export const DarkStoreExpansionHub: React.FC = () => {
       proposedTotalAreaSqft: number;
     }
   ) => {
-    setSaving(true);
-    setErrorBanner('');
-    setSuccessBanner('');
-    try {
-      if (editingProfilePlan) {
-        const updated = await updateExpansionPlan(editingProfilePlan.id, payload);
-        setSelectedDetail(updated);
-        setSuccessBanner(`Updated store profile for ${updated.plan.planningId}.`);
-      } else {
-        const created = await createExpansionPlan(payload);
-        setSelectedDetail(created);
-        setActiveTab('space');
-        setSuccessBanner(`Created new dark store plan ${created.plan.planningId}.`);
-      }
-      setWizardOpen(false);
-      setEditingProfilePlan(null);
-      await loadPortfolio(filters);
-    } catch (err: any) {
-      setErrorBanner(err?.message || 'Unable to save store plan.');
-    } finally {
-      setSaving(false);
-    }
+    await confirmAction({
+      action: editingProfilePlan
+        ? `update dark store plan "${payload.proposedStoreName}"`
+        : `create dark store expansion plan "${payload.proposedStoreName}"`,
+      module: 'dark_store',
+      targetId: editingProfilePlan?.planningId || payload.pincode,
+      onConfirm: async () => {
+        setSaving(true);
+        setErrorBanner('');
+        setSuccessBanner('');
+        try {
+          if (editingProfilePlan) {
+            const updated = await updateExpansionPlan(editingProfilePlan.id, payload);
+            setSelectedDetail(updated);
+            setSuccessBanner(`Updated store profile for ${updated.plan.planningId}.`);
+          } else {
+            const created = await createExpansionPlan(payload);
+            setSelectedDetail(created);
+            setActiveTab('space');
+            setSuccessBanner(`Created new dark store plan ${created.plan.planningId}.`);
+          }
+          setWizardOpen(false);
+          setEditingProfilePlan(null);
+          await loadPortfolio(filters);
+        } catch (err: any) {
+          setErrorBanner(err?.message || 'Unable to save store plan.');
+          throw err;
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const handleUpdatePlan = async (patch: Partial<DarkStorePlan>) => {
     if (!selectedDetail) return;
-    setSaving(true);
-    setErrorBanner('');
-    setSuccessBanner('');
-    try {
-      const updated = await updateExpansionPlan(selectedDetail.plan.id, patch);
-      setSelectedDetail(updated);
-      const logs = await fetchExpansionAuditLogs(updated.plan.id, 120);
-      setAuditLogs(logs);
-      setSuccessBanner(`Saved changes to ${updated.plan.planningId}.`);
-      await loadPortfolio(filters);
-    } catch (err: any) {
-      setErrorBanner(err?.message || 'Failed to update store plan.');
-    } finally {
-      setSaving(false);
-    }
+    const planId = selectedDetail.plan.id;
+    const planningId = selectedDetail.plan.planningId;
+    await confirmAction({
+      action: `update dark store plan ${planningId}`,
+      module: 'dark_store',
+      targetId: planningId,
+      onConfirm: async () => {
+        setSaving(true);
+        setErrorBanner('');
+        setSuccessBanner('');
+        try {
+          const updated = await updateExpansionPlan(planId, patch);
+          setSelectedDetail(updated);
+          const logs = await fetchExpansionAuditLogs(updated.plan.id, 120);
+          setAuditLogs(logs);
+          setSuccessBanner(`Saved changes to ${updated.plan.planningId}.`);
+          await loadPortfolio(filters);
+        } catch (err: any) {
+          setErrorBanner(err?.message || 'Failed to update store plan.');
+          throw err;
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const handleDeletePlan = async (planId: string, planningId: string) => {
-    setSaving(true);
-    setErrorBanner('');
-    setSuccessBanner('');
-    try {
-      await deleteExpansionPlan(planId);
-      if (selectedDetail?.plan.id === planId) {
-        setSelectedDetail(null);
-      }
-      setSuccessBanner(`Deleted unapproved plan ${planningId}.`);
-      await loadPortfolio(filters);
-    } catch (err: any) {
-      setErrorBanner(err?.message || 'Unable to delete store plan.');
-    } finally {
-      setSaving(false);
-    }
+    await confirmAction({
+      action: `delete dark store plan ${planningId}`,
+      module: 'dark_store',
+      targetId: planningId,
+      variant: 'danger',
+      onConfirm: async () => {
+        setSaving(true);
+        setErrorBanner('');
+        setSuccessBanner('');
+        try {
+          await deleteExpansionPlan(planId);
+          if (selectedDetail?.plan.id === planId) {
+            setSelectedDetail(null);
+          }
+          setSuccessBanner(`Deleted unapproved plan ${planningId}.`);
+          await loadPortfolio(filters);
+        } catch (err: any) {
+          setErrorBanner(err?.message || 'Unable to delete store plan.');
+          throw err;
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const handleCopySection = async (
@@ -260,34 +291,51 @@ export const DarkStoreExpansionHub: React.FC = () => {
     section: 'fixedAssets' | 'inventoryItems' | 'areaAllocations' | 'manpowerPlans'
   ) => {
     if (!selectedDetail) return;
-    setSaving(true);
-    setErrorBanner('');
-    setSuccessBanner('');
-    try {
-      const res = await copyExpansionSection(selectedDetail.plan.id, sourcePlanId, section);
-      setSelectedDetail(res);
-      setSuccessBanner(`Copied ${res.copiedCount} items into ${selectedDetail.plan.planningId}.`);
-      await loadPortfolio(filters);
-    } catch (err: any) {
-      setErrorBanner(err?.message || 'Failed to copy items from selected plan.');
-    } finally {
-      setSaving(false);
-    }
+    const planId = selectedDetail.plan.id;
+    const planningId = selectedDetail.plan.planningId;
+    await confirmAction({
+      action: `copy ${section} into dark store plan ${planningId}`,
+      module: 'dark_store',
+      targetId: planningId,
+      onConfirm: async () => {
+        setSaving(true);
+        setErrorBanner('');
+        setSuccessBanner('');
+        try {
+          const res = await copyExpansionSection(planId, sourcePlanId, section);
+          setSelectedDetail(res);
+          setSuccessBanner(`Copied ${res.copiedCount} items into ${planningId}.`);
+          await loadPortfolio(filters);
+        } catch (err: any) {
+          setErrorBanner(err?.message || 'Failed to copy items from selected plan.');
+          throw err;
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const handleSaveTemplate = async (payload: Omit<StoreAreaTemplate, 'id' | 'createdBy' | 'createdAt'>) => {
-    setSaving(true);
-    setErrorBanner('');
-    try {
-      await saveExpansionAreaTemplate(payload);
-      const next = await fetchExpansionAreaTemplates();
-      setTemplates(next);
-      setSuccessBanner(`Saved reusable space template "${payload.name}".`);
-    } catch (err: any) {
-      setErrorBanner(err?.message || 'Unable to save area template.');
-    } finally {
-      setSaving(false);
-    }
+    await confirmAction({
+      action: `save reusable dark store template "${payload.name}"`,
+      module: 'dark_store',
+      onConfirm: async () => {
+        setSaving(true);
+        setErrorBanner('');
+        try {
+          await saveExpansionAreaTemplate(payload);
+          const next = await fetchExpansionAreaTemplates();
+          setTemplates(next);
+          setSuccessBanner(`Saved reusable space template "${payload.name}".`);
+        } catch (err: any) {
+          setErrorBanner(err?.message || 'Unable to save area template.');
+          throw err;
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const handleWorkflowTransition = async (payload: {
@@ -298,23 +346,34 @@ export const DarkStoreExpansionHub: React.FC = () => {
     attachments?: WorkflowAttachmentRef[];
   }) => {
     if (!selectedDetail) return;
-    setSaving(true);
-    setErrorBanner('');
-    setSuccessBanner('');
-    try {
-      const updated = await transitionExpansionWorkflow(selectedDetail.plan.id, payload);
-      setSelectedDetail(updated);
-      const logs = await fetchExpansionAuditLogs(updated.plan.id, 120);
-      setAuditLogs(logs);
-      setSuccessBanner(
-        `Workflow stage updated to "${getStageMeta(updated.plan.workflowStage).label}" (${updated.plan.planningId}).`
-      );
-      await loadPortfolio(filters);
-    } catch (err: any) {
-      setErrorBanner(err?.message || 'Unable to update workflow stage.');
-    } finally {
-      setSaving(false);
-    }
+    const planId = selectedDetail.plan.id;
+    const planningId = selectedDetail.plan.planningId;
+    const stageLabel = getStageMeta(payload.toStage).label;
+    await confirmAction({
+      action: `move dark store plan ${planningId} to "${stageLabel}"`,
+      module: 'dark_store',
+      targetId: planningId,
+      onConfirm: async () => {
+        setSaving(true);
+        setErrorBanner('');
+        setSuccessBanner('');
+        try {
+          const updated = await transitionExpansionWorkflow(planId, payload);
+          setSelectedDetail(updated);
+          const logs = await fetchExpansionAuditLogs(updated.plan.id, 120);
+          setAuditLogs(logs);
+          setSuccessBanner(
+            `Workflow stage updated to "${getStageMeta(updated.plan.workflowStage).label}" (${updated.plan.planningId}).`
+          );
+          await loadPortfolio(filters);
+        } catch (err: any) {
+          setErrorBanner(err?.message || 'Unable to update workflow stage.');
+          throw err;
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const handleConvertToLiveStore = async (details: {
@@ -495,8 +554,7 @@ export const DarkStoreExpansionHub: React.FC = () => {
     <div className="space-y-5">
       {authRequired && (
         <ServerAdminSessionUnlockCard
-          title="Unlock Business Expansion Server Session"
-          description="Authenticate your server Bearer token to manage dark store expansion plans, financial models, approvals, and branded PDF/XLSX exports."
+          title="Store Expansion"
           onUnlocked={() => {
             setAuthRequired(false);
             void loadPortfolio(filters);

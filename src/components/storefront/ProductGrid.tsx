@@ -2,8 +2,10 @@ import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { ProductCard } from './ProductCard';
 import { Product } from '../../types';
-import { SlidersHorizontal, ArrowUpDown, X, Tag } from 'lucide-react';
+import { SlidersHorizontal, ArrowUpDown, X, Tag, MapPin } from 'lucide-react';
 import { matchProductSearch } from '../../utils/searchUtils';
+import { isStorefrontVisibleProduct } from '../../utils/productVisibility';
+import { isProductAvailableInOutlets } from '../../utils/locationServiceability';
 
 export const ProductGrid: React.FC = () => {
   const {
@@ -21,7 +23,14 @@ export const ProductGrid: React.FC = () => {
     activeBudgetFilter,
     setActiveBudgetFilter,
     settings,
+    customerLocation,
+    locationServiceability,
+    setActiveModal,
   } = useStore();
+
+  const hasLocationFilter = Boolean(customerLocation);
+  const serviceableOutletIds = locationServiceability.serviceableOutletIds;
+  const isUnserviceableArea = hasLocationFilter && !locationServiceability.isServiceable;
 
   const [activeQuickFilter, setActiveQuickFilter] = useState<
     'all' | 'trending' | 'bestsellers' | 'deals' | 'under2000' | 'new_arrivals'
@@ -30,9 +39,16 @@ export const ProductGrid: React.FC = () => {
   // Extract all distinct brands
   const brands = useMemo(() => {
     const set = new Set<string>();
-    products.forEach((p) => set.add(p.brand));
+    products.forEach((p) => {
+      if (
+        isStorefrontVisibleProduct(p) &&
+        isProductAvailableInOutlets(p, serviceableOutletIds, hasLocationFilter)
+      ) {
+        set.add(p.brand);
+      }
+    });
     return Array.from(set).sort();
-  }, [products]);
+  }, [products, serviceableOutletIds, hasLocationFilter]);
 
   // Filtering & Sorting pipeline (pre-scores fuzzy matches once instead of O(N log N) re-scoring inside sort)
   const filteredProducts = useMemo(() => {
@@ -40,8 +56,11 @@ export const ProductGrid: React.FC = () => {
     const matchedEntries: Array<{ product: Product; searchScore: number }> = [];
 
     for (const p of products) {
-      // 1. Published only
-      if (p.status !== 'published') continue;
+      // 1. Storefront-visible published only (hides POS-only items)
+      if (!isStorefrontVisibleProduct(p)) continue;
+
+      // 1b. Available in customer's serviceable outlet(s)
+      if (!isProductAvailableInOutlets(p, serviceableOutletIds, hasLocationFilter)) continue;
 
       // 2. Category & Subcategory
       if (selectedCategory !== 'all' && p.categoryId !== selectedCategory) {
@@ -108,7 +127,7 @@ export const ProductGrid: React.FC = () => {
     });
 
     return matchedEntries.map((entry) => entry.product);
-  }, [products, selectedCategory, selectedSubCategory, selectedBrand, activeQuickFilter, searchQuery, sortBy, activeBudgetFilter]);
+  }, [products, selectedCategory, selectedSubCategory, selectedBrand, activeQuickFilter, searchQuery, sortBy, activeBudgetFilter, serviceableOutletIds, hasLocationFilter]);
 
   const quickFilterTabs: {
     id: 'all' | 'trending' | 'bestsellers' | 'deals' | 'under2000' | 'new_arrivals';
@@ -208,8 +227,25 @@ export const ProductGrid: React.FC = () => {
         )}
       </div>
 
-      {/* Products Grid (2 columns on mobile matching reference screenshot) */}
-      {filteredProducts.length > 0 ? (
+      {/* Products Grid or Unserviceable Area Message */}
+      {isUnserviceableArea ? (
+        <div className="py-14 px-4 text-center bg-rose-50/70 rounded-2xl border border-rose-200 mt-4">
+          <div className="w-12 h-12 rounded-full bg-white border border-rose-200 flex items-center justify-center mx-auto mb-3 shadow-2xs">
+            <MapPin className="w-6 h-6 text-rose-600" />
+          </div>
+          <h3 className="text-base sm:text-lg font-extrabold text-rose-900">
+            We are unavailable in your area
+          </h3>
+          <button
+            type="button"
+            onClick={() => setActiveModal('pincode_check')}
+            className="mt-4 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            <span>Change Location</span>
+          </button>
+        </div>
+      ) : filteredProducts.length > 0 ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-5 sm:gap-x-5 sm:gap-y-7 w-full max-w-full min-w-0">
           {filteredProducts.map((product, index) => (
             <ProductCard key={product.id} product={product} index={index} />

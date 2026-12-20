@@ -172,6 +172,42 @@ export const INITIAL_HOMEPAGE_SETTINGS: HomepageMasterSettings = {
   // 4. Price Sale Base Settings
   priceSlabs: [
     {
+      id: 'slab-99',
+      label: 'Under ₹99',
+      maxPrice: 99,
+      minPrice: 0,
+      badge: 'MEGA STEAL',
+      tagline: 'Super-saver OTG adapters, cable protectors & everyday tech essentials under ₹99',
+      isActive: true,
+    },
+    {
+      id: 'slab-199',
+      label: 'Under ₹199',
+      maxPrice: 199,
+      minPrice: 0,
+      badge: 'HOT DEAL',
+      tagline: 'Fast charging cables, mobile holders & wired audio picks under ₹199',
+      isActive: true,
+    },
+    {
+      id: 'slab-299',
+      label: 'Under ₹299',
+      maxPrice: 299,
+      minPrice: 0,
+      badge: 'VALUE BUY',
+      tagline: 'Braided Type-C cords, wall adapters & desk accessories under ₹299',
+      isActive: true,
+    },
+    {
+      id: 'slab-399',
+      label: 'Under ₹399',
+      maxPrice: 399,
+      minPrice: 0,
+      badge: 'BESTSELLER',
+      tagline: 'High-speed chargers, wired headsets & smart accessories under ₹399',
+      isActive: true,
+    },
+    {
       id: 'slab-499',
       label: 'Under ₹499',
       maxPrice: 499,

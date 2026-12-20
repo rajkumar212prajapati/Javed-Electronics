@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
+import { OperationalFormConsentGuard } from '../common/OperationalFormConsentGuard';
 import { RiderRemittanceSubmission, Role } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { PayoutsLedgerManager } from '../admin/PayoutsLedgerManager';
@@ -59,6 +61,7 @@ export const FinanceDashboard: React.FC = () => {
     approveUpiPayment,
     rejectUpiPayment,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isFinanceAdmin =
     currentRole === 'finance_admin' ||
@@ -232,7 +235,7 @@ export const FinanceDashboard: React.FC = () => {
     });
   }, [customerUpiOrders, customerUpiFilter]);
 
-  const handleFinanceApproveCustomerUpi = async (orderId: string) => {
+  const handleFinanceApproveCustomerUpi = (orderId: string) => {
     if (!isFinanceAdmin) {
       showNotice('error', 'Only Finance Admin / Finance Manager / Super Admin can approve Customer UPI payments.');
       return;
@@ -265,23 +268,32 @@ export const FinanceDashboard: React.FC = () => {
       order.paymentDetails?.upiIntentId ||
       serverUpiIntents.find((i) => i.orderId === orderId)?.intentId;
 
-    if (matchedIntentId) {
-      const apiRes = await verifyServerUpiIntent(matchedIntentId, {
-        decision: 'approve',
-        bankVerifiedAmount: parsedBankAmt,
-        adminNote: note || `Verified by ${approver}`,
-      });
-      if (!apiRes.ok && apiRes.error && !/sign in|session|unauthorized|forbidden/i.test(apiRes.error)) {
-        showNotice('error', apiRes.error);
-        return;
-      }
-    }
+    void confirmAction({
+      action: `approve Customer UPI payment of ${formatINR(parsedBankAmt)} for order ${orderId}`,
+      module: 'finance_accounting',
+      targetId: orderId,
+      onConfirm: async () => {
+        if (matchedIntentId) {
+          const apiRes = await verifyServerUpiIntent(matchedIntentId, {
+            decision: 'approve',
+            bankVerifiedAmount: parsedBankAmt,
+            adminNote: note || `Verified by ${approver}`,
+          });
+          if (!apiRes.ok && apiRes.error && !/sign in|session|unauthorized|forbidden/i.test(apiRes.error)) {
+            showNotice('error', apiRes.error);
+            return { success: false, message: apiRes.error };
+          }
+        }
 
-    approveUpiPayment(orderId, note || `Bank credit ${formatINR(parsedBankAmt)} verified by ${approver}`, approver, parsedBankAmt);
-    showNotice('success', `Customer UPI order ${orderId} approved (${formatINR(parsedBankAmt)} verified).`);
+        approveUpiPayment(orderId, note || `Bank credit ${formatINR(parsedBankAmt)} verified by ${approver}`, approver, parsedBankAmt);
+        const msg = `Customer UPI order ${orderId} approved (${formatINR(parsedBankAmt)} verified).`;
+        showNotice('success', msg);
+        return { success: true, message: msg };
+      },
+    });
   };
 
-  const handleFinanceRejectCustomerUpi = async (orderId: string) => {
+  const handleFinanceRejectCustomerUpi = (orderId: string) => {
     if (!isFinanceAdmin) {
       showNotice('error', 'Only Finance Admin / Finance Manager / Super Admin can reject Customer UPI payments.');
       return;
@@ -298,44 +310,70 @@ export const FinanceDashboard: React.FC = () => {
       order.paymentDetails?.upiIntentId ||
       serverUpiIntents.find((i) => i.orderId === orderId)?.intentId;
 
-    if (matchedIntentId) {
-      await verifyServerUpiIntent(matchedIntentId, {
-        decision: 'reject',
-        rejectionReason: reason,
-      });
-    }
+    void confirmAction({
+      action: `reject Customer UPI payment for order ${orderId}`,
+      module: 'finance_accounting',
+      targetId: orderId,
+      variant: 'danger',
+      onConfirm: async () => {
+        if (matchedIntentId) {
+          await verifyServerUpiIntent(matchedIntentId, {
+            decision: 'reject',
+            rejectionReason: reason,
+          });
+        }
 
-    rejectUpiPayment(orderId, reason, actor);
-    showNotice('error', `Customer UPI order ${orderId} rejected: ${reason}`);
+        rejectUpiPayment(orderId, reason, actor);
+        showNotice('error', `Customer UPI order ${orderId} rejected: ${reason}`);
+        return { success: true, message: `Customer UPI order ${orderId} rejected.` };
+      },
+    });
   };
 
   const handleApproveRemittance = (remittance: RiderRemittanceSubmission, customNote?: string) => {
-    const approver = `${currentUser.name} (${currentRole.replace(/_/g, ' ')})`;
-    const res = approveRiderCashRemittance(
-      remittance.remittanceCode || remittance.id,
-      approver,
-      customNote?.trim() ||
-        (remittance.submissionMethod === 'upi_qr'
-          ? `Dynamic QR UPI payment verified (UTR: ${remittance.upiUtrRef || 'Confirmed'}) by ${approver}`
-          : `Cash deposit (${formatINR(remittance.amount)} in ₹100 notes) verified at Finance desk by ${approver}`)
-    );
-    showNotice(res.success ? 'success' : 'error', res.message);
-    if (res.success && activePopupRemittance?.id === remittance.id) {
-      setActivePopupRemittance(null);
-    }
+    void confirmAction({
+      action: `approve rider COD remittance ${remittance.remittanceCode || remittance.id} (${formatINR(remittance.amount)})`,
+      module: 'finance_accounting',
+      targetId: remittance.id,
+      onConfirm: () => {
+        const approver = `${currentUser.name} (${currentRole.replace(/_/g, ' ')})`;
+        const res = approveRiderCashRemittance(
+          remittance.remittanceCode || remittance.id,
+          approver,
+          customNote?.trim() ||
+            (remittance.submissionMethod === 'upi_qr'
+              ? `Dynamic QR UPI payment verified (UTR: ${remittance.upiUtrRef || 'Confirmed'}) by ${approver}`
+              : `Cash deposit (${formatINR(remittance.amount)} in ₹100 notes) verified at Finance desk by ${approver}`)
+        );
+        showNotice(res.success ? 'success' : 'error', res.message);
+        if (res.success && activePopupRemittance?.id === remittance.id) {
+          setActivePopupRemittance(null);
+        }
+        return res;
+      },
+    });
   };
 
   const handleRejectRemittance = (remittance: RiderRemittanceSubmission, reason?: string) => {
-    const actor = `${currentUser.name} (${currentRole.replace(/_/g, ' ')})`;
-    const res = rejectRiderCashRemittance(
-      remittance.id,
-      reason?.trim() || 'Payment / cash verification mismatch at Finance desk',
-      actor
-    );
-    showNotice(res.success ? 'success' : 'error', res.message);
-    if (activePopupRemittance?.id === remittance.id) {
-      setActivePopupRemittance(null);
-    }
+    void confirmAction({
+      action: `reject rider COD remittance ${remittance.remittanceCode || remittance.id}`,
+      module: 'finance_accounting',
+      targetId: remittance.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const actor = `${currentUser.name} (${currentRole.replace(/_/g, ' ')})`;
+        const res = rejectRiderCashRemittance(
+          remittance.id,
+          reason?.trim() || 'Payment / cash verification mismatch at Finance desk',
+          actor
+        );
+        showNotice(res.success ? 'success' : 'error', res.message);
+        if (activePopupRemittance?.id === remittance.id) {
+          setActivePopupRemittance(null);
+        }
+        return res;
+      },
+    });
   };
 
   const handleQuickCodeVerify = (e: React.FormEvent) => {
@@ -377,29 +415,38 @@ export const FinanceDashboard: React.FC = () => {
       return;
     }
 
-    const res = createStoreStaffAccount({
-      name: staffName.trim(),
-      email: staffEmail.trim(),
-      phone: staffPhone.trim(),
-      password: staffPassword.trim(),
-      role: staffRoleChoice,
-      department: 'finance',
-      outletName: 'Central Finance & Treasury Desk',
-      requireAdminApproval: currentUser.role !== 'super_admin',
-    });
+    void confirmAction({
+      action: `submit finance staff account request for ${staffName.trim()}`,
+      module: 'finance_accounting',
+      targetId: staffEmail.trim(),
+      onConfirm: () => {
+        const res = createStoreStaffAccount({
+          name: staffName.trim(),
+          email: staffEmail.trim(),
+          phone: staffPhone.trim(),
+          password: staffPassword.trim(),
+          role: staffRoleChoice,
+          department: 'finance',
+          outletName: 'Central Finance & Treasury Desk',
+          requireAdminApproval: currentUser.role !== 'super_admin',
+        });
 
-    if (res.success) {
-      showNotice('success', res.message);
-      setStaffName('');
-      setStaffEmail('');
-      setStaffPhone('+91 ');
-      setStaffPassword('');
-    } else {
-      showNotice('error', res.message);
-    }
+        if (res.success) {
+          showNotice('success', res.message);
+          setStaffName('');
+          setStaffEmail('');
+          setStaffPhone('+91 ');
+          setStaffPassword('');
+        } else {
+          showNotice('error', res.message);
+        }
+        return res;
+      },
+    });
   };
 
   return (
+    <OperationalFormConsentGuard module="finance_accounting">
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5">
       {/* LIVE INCOMING DYNAMIC QR / COD DEPOSIT POPUP MODAL */}
       {activePopupRemittance && activePopupRemittance.status === 'pending_approval' && (
@@ -568,22 +615,18 @@ export const FinanceDashboard: React.FC = () => {
       <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <h1 className="text-lg font-semibold tracking-tight text-slate-900">
+              Finance &amp; COD Settlement
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {currentUser.name} ({currentUser.email}) ·{' '}
               <span className="text-[#0F7652] font-medium">
                 {currentRole === 'finance_admin' || currentRole === 'finance_manager'
                   ? 'Finance Admin'
                   : currentRole === 'finance_staff'
                   ? 'Finance Staff'
-                  : 'Super Admin Preview'}
+                  : 'Super Admin'}
               </span>
-              <span aria-hidden="true">·</span>
-              <span>Live Rider Dynamic QR Popups, Cash Deposit Reconciliation, Payouts &amp; GST</span>
-            </div>
-            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
-              Finance &amp; COD Settlement Dashboard
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Signed in as <strong className="text-slate-800 font-medium">{currentUser.name}</strong> ({currentUser.email})
             </p>
           </div>
 
@@ -1367,5 +1410,6 @@ export const FinanceDashboard: React.FC = () => {
         </div>
       )}
     </div>
+    </OperationalFormConsentGuard>
   );
 };

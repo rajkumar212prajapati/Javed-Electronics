@@ -20,6 +20,7 @@ import {
 } from '../../utils/searchUtils';
 import { renderCategoryIconByName } from '../admin/CategoryMasterManager';
 import { Product } from '../../types';
+import { getVisibleSortedCategories } from '../../services/categoryCatalogService';
 
 interface PredictiveSearchDropdownProps {
   query: string;
@@ -28,6 +29,7 @@ interface PredictiveSearchDropdownProps {
   onSelectSuggestion: (text: string) => void;
   onSelectCategory: (categoryId: string, isSubCategory?: boolean) => void;
   onSelectBrand: (brand: string) => void;
+  inline?: boolean;
 }
 
 const TRENDING_CATALOGUE_SEARCHES = [
@@ -123,14 +125,20 @@ export const PredictiveSearchDropdown: React.FC<PredictiveSearchDropdownProps> =
   onSelectSuggestion,
   onSelectCategory,
   onSelectBrand,
+  inline = false,
 }) => {
   const { products, categories, setSelectedProductForDetail, setActiveModal } = useStore();
+
+  const visibleCategories = useMemo(
+    () => getVisibleSortedCategories(categories),
+    [categories]
+  );
 
   const recentSearches = useMemo(() => getRecentSearches(), [isOpen]);
 
   const suggestions: PredictiveSearchResult = useMemo(() => {
-    return buildPredictiveSuggestions(query, products, categories);
-  }, [query, products, categories]);
+    return buildPredictiveSuggestions(query, products, visibleCategories);
+  }, [query, products, visibleCategories]);
 
   if (!isOpen) return null;
 
@@ -150,10 +158,14 @@ export const PredictiveSearchDropdown: React.FC<PredictiveSearchDropdownProps> =
 
   return (
     <div
-      className="absolute top-full left-0 right-0 mt-2 z-50 bg-white rounded-2xl border border-slate-200/95 shadow-2xl overflow-hidden max-h-[82vh] overflow-y-auto text-slate-900 animate-in fade-in slide-in-from-top-2 duration-150"
+      className={
+        inline
+          ? 'relative w-full bg-white rounded-xl border border-slate-200/90 text-slate-900 overflow-hidden'
+          : 'absolute top-full left-0 right-0 mt-2 z-50 bg-white rounded-2xl border border-slate-200/95 shadow-2xl overflow-hidden max-h-[82vh] overflow-y-auto text-slate-900 animate-in fade-in slide-in-from-top-2 duration-150'
+      }
       onMouseDown={(e) => {
         // Prevent search input from prematurely blurring before click triggers
-        e.preventDefault();
+        if (!inline) e.preventDefault();
       }}
     >
       {/* ========================================================================= */}
@@ -226,7 +238,7 @@ export const PredictiveSearchDropdown: React.FC<PredictiveSearchDropdownProps> =
             </span>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {categories.slice(0, 4).map((cat) => (
+              {visibleCategories.slice(0, 4).map((cat) => (
                 <button
                   key={cat.id}
                   type="button"

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { BulkDiscountRule, BulkDiscountTargetType, BulkDiscountCalculationType, BulkDiscountTier, ProductCategory } from '../../types';
 import { formatINR } from '../../utils/currency';
 import {
@@ -40,6 +41,7 @@ export const BulkDiscountManager: React.FC = () => {
     outlets,
     categories,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [targetFilter, setTargetFilter] = useState<'all' | BulkDiscountTargetType>('all');
@@ -217,28 +219,39 @@ export const BulkDiscountManager: React.FC = () => {
       isActive: formIsActive,
     };
 
-    if (editingRuleId) {
-      const existing = bulkDiscountRules.find((r) => r.id === editingRuleId);
-      if (existing) {
-        const updated: BulkDiscountRule = {
-          ...existing,
-          ...payload,
-          id: existing.id,
-          timesApplied: existing.timesApplied || 0,
-          totalSavingsGranted: existing.totalSavingsGranted || 0,
-          createdAt: existing.createdAt,
-          updatedAt: new Date().toISOString(),
-        };
-        const res = updateBulkDiscountRule(updated);
-        setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
-      }
-    } else {
-      const res = addBulkDiscountRule(payload);
-      setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
-    }
+    void confirmAction({
+      action: editingRuleId
+        ? `update bulk discount rule "${payload.name}"`
+        : `create bulk discount rule "${payload.name}"`,
+      module: 'campaigns_promotions',
+      targetId: editingRuleId || payload.name,
+      onConfirm: () => {
+        let res: { success: boolean; message: string } = { success: true, message: 'Bulk discount rule saved.' };
+        if (editingRuleId) {
+          const existing = bulkDiscountRules.find((r) => r.id === editingRuleId);
+          if (existing) {
+            const updated: BulkDiscountRule = {
+              ...existing,
+              ...payload,
+              id: existing.id,
+              timesApplied: existing.timesApplied || 0,
+              totalSavingsGranted: existing.totalSavingsGranted || 0,
+              createdAt: existing.createdAt,
+              updatedAt: new Date().toISOString(),
+            };
+            res = updateBulkDiscountRule(updated);
+            setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
+          }
+        } else {
+          res = addBulkDiscountRule(payload);
+          setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
+        }
 
-    setIsModalOpen(false);
-    setTimeout(() => setFeedbackMsg(null), 4000);
+        setIsModalOpen(false);
+        setTimeout(() => setFeedbackMsg(null), 4000);
+        return res;
+      },
+    });
   };
 
   // Preset Template Loader
@@ -332,9 +345,18 @@ export const BulkDiscountManager: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             <button
               onClick={() => {
-                resetBulkDiscountRules();
-                setFeedbackMsg({ type: 'success', text: 'Reset all discount rules to default store presets.' });
-                setTimeout(() => setFeedbackMsg(null), 3000);
+                void confirmAction({
+                  action: 'reset all bulk discount rules to default store presets',
+                  module: 'campaigns_promotions',
+                  targetId: 'bulk_discount_presets',
+                  variant: 'danger',
+                  onConfirm: () => {
+                    resetBulkDiscountRules();
+                    setFeedbackMsg({ type: 'success', text: 'Reset all discount rules to default store presets.' });
+                    setTimeout(() => setFeedbackMsg(null), 3000);
+                    return { success: true, message: 'Bulk discount rules reset.' };
+                  },
+                });
               }}
               className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold border border-slate-300 transition-colors cursor-pointer"
               title="Reset all rules to factory templates"
@@ -586,7 +608,18 @@ export const BulkDiscountManager: React.FC = () => {
                   {/* Quick Toggle & Edit Actions */}
                   <div className="flex items-center gap-1.5 shrink-0 pt-1 sm:pt-0">
                     <button
-                      onClick={() => toggleBulkDiscountRuleStatus(rule.id)}
+                      onClick={() => {
+                        void confirmAction({
+                          action: `${rule.isActive ? 'pause' : 'activate'} bulk discount rule "${rule.name}"`,
+                          module: 'campaigns_promotions',
+                          targetId: rule.id,
+                          variant: rule.isActive ? 'danger' : 'default',
+                          onConfirm: () => {
+                            toggleBulkDiscountRuleStatus(rule.id);
+                            return { success: true, message: `Updated status for "${rule.name}".` };
+                          },
+                        });
+                      }}
                       className={`p-2 rounded-lg border transition-colors cursor-pointer text-xs font-semibold flex items-center gap-1 ${
                         rule.isActive
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
@@ -608,9 +641,18 @@ export const BulkDiscountManager: React.FC = () => {
 
                     <button
                       onClick={() => {
-                        deleteBulkDiscountRule(rule.id);
-                        setFeedbackMsg({ type: 'success', text: `Deleted discount rule "${rule.name}".` });
-                        setTimeout(() => setFeedbackMsg(null), 3000);
+                        void confirmAction({
+                          action: `delete bulk discount rule "${rule.name}"`,
+                          module: 'campaigns_promotions',
+                          targetId: rule.id,
+                          variant: 'danger',
+                          onConfirm: () => {
+                            deleteBulkDiscountRule(rule.id);
+                            setFeedbackMsg({ type: 'success', text: `Deleted discount rule "${rule.name}".` });
+                            setTimeout(() => setFeedbackMsg(null), 3000);
+                            return { success: true, message: `Deleted rule "${rule.name}".` };
+                          },
+                        });
                       }}
                       className="p-2 rounded-lg border border-slate-200 hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
                       title="Delete rule"

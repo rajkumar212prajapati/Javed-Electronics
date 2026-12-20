@@ -23,6 +23,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   ALL_PERMISSION_ACTIONS,
   PERMISSION_ACTION_META,
@@ -35,6 +36,7 @@ import {
 import { RBAC_MODULES } from '../../utils/rbacEngine';
 import { AccessDeniedView } from '../common/AccessDeniedView';
 import { DeviceManagementManager } from './DeviceManagementManager';
+import { OperationalConsentAuditLogPanel } from './OperationalConsentAuditLogPanel';
 
 const ALL_DEPARTMENTS: { id: RbacDepartment; label: string }[] = [
   { id: 'executive', label: 'Executive / Admin' },
@@ -57,6 +59,7 @@ type SubTab =
   | 'matrix'
   | 'users_grants'
   | 'device_management'
+  | 'action_consent_audit'
   | 'audit_logs';
 
 export const RbacSecurityManager: React.FC = () => {
@@ -79,6 +82,7 @@ export const RbacSecurityManager: React.FC = () => {
     grantTemporaryPermission,
     revokeTemporaryPermission,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const viewAccess = checkPermission('rbac_security', 'view');
   const canCreateRole = checkPermission('rbac_security', 'create').allowed;
@@ -100,7 +104,6 @@ export const RbacSecurityManager: React.FC = () => {
   const [newRoleDesc, setNewRoleDesc] = useState('');
   const [newRoleDept, setNewRoleDept] = useState<RbacDepartment>('store');
   const [newRoleAllowedDepts, setNewRoleAllowedDepts] = useState<RbacDepartment[]>(['store']);
-  const [confirmDeactivateRoleId, setConfirmDeactivateRoleId] = useState<string | null>(null);
   const [viewingRoleUsersId, setViewingRoleUsersId] = useState<string | null>(null);
 
   // User assignment & temporary grant states
@@ -183,20 +186,28 @@ export const RbacSecurityManager: React.FC = () => {
 
   const handleCreateRole = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = createRbacRole({
-      name: newRoleName,
-      description: newRoleDesc,
-      department: newRoleDept,
-      allowedDepartments: newRoleAllowedDepts.length ? newRoleAllowedDepts : [newRoleDept],
-      permissions: {},
+    void confirmAction({
+      action: `create RBAC role "${newRoleName.trim() || 'New Role'}"`,
+      module: 'rbac_security',
+      targetId: newRoleName.trim() || 'new_role',
+      onConfirm: () => {
+        const res = createRbacRole({
+          name: newRoleName,
+          description: newRoleDesc,
+          department: newRoleDept,
+          allowedDepartments: newRoleAllowedDepts.length ? newRoleAllowedDepts : [newRoleDept],
+          permissions: {},
+        });
+        showFeedback(res.success ? 'success' : 'error', res.message);
+        if (res.success && res.role) {
+          setSelectedRoleId(res.role.id);
+          setNewRoleName('');
+          setNewRoleDesc('');
+          setShowCreateRoleForm(false);
+        }
+        return res;
+      },
     });
-    showFeedback(res.success ? 'success' : 'error', res.message);
-    if (res.success && res.role) {
-      setSelectedRoleId(res.role.id);
-      setNewRoleName('');
-      setNewRoleDesc('');
-      setShowCreateRoleForm(false);
-    }
   };
 
   const handleTogglePermission = (role: RbacRoleDefinition, moduleId: RbacModuleId, action: PermissionAction) => {
@@ -209,7 +220,8 @@ export const RbacSecurityManager: React.FC = () => {
       return;
     }
     const existing = role.permissions[moduleId] || [];
-    const nextActions = existing.includes(action)
+    const isRemoving = existing.includes(action);
+    const nextActions = isRemoving
       ? existing.filter((a) => a !== action)
       : [...existing, action];
 
@@ -220,8 +232,17 @@ export const RbacSecurityManager: React.FC = () => {
     if (nextActions.length === 0) {
       delete updatedMatrix[moduleId];
     }
-    const res = updateRbacRole(role.id, { permissions: updatedMatrix });
-    showFeedback(res.success ? 'success' : 'error', res.message);
+    void confirmAction({
+      action: `${isRemoving ? 'revoke' : 'grant'} "${moduleId}.${action}" permission on role "${role.name}"`,
+      module: 'rbac_security',
+      targetId: role.id,
+      variant: isRemoving ? 'danger' : 'default',
+      onConfirm: () => {
+        const res = updateRbacRole(role.id, { permissions: updatedMatrix });
+        showFeedback(res.success ? 'success' : 'error', res.message);
+        return res;
+      },
+    });
   };
 
   const handleExportRoleReportCsv = () => {
@@ -310,18 +331,9 @@ export const RbacSecurityManager: React.FC = () => {
       {/* Header */}
       <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-            <span>Access &amp; Security</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-[#0F7652] font-medium">Deny-by-Default Active</span>
-          </div>
-          <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
-            Centralized Role, Access &amp; Security Control Center
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+            Role &amp; Access Control
           </h2>
-          <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-            Manage roles, 12-action granular permissions across all 20 modules, department &amp;
-            outlet/warehouse isolation, time-bound temporary grants, and tamper-resistant audit logs.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -377,6 +389,7 @@ export const RbacSecurityManager: React.FC = () => {
           { id: 'matrix', label: '12-Action Permission Matrix', icon: Lock },
           { id: 'users_grants', label: 'Users, Scopes & Temp Grants', icon: Users },
           { id: 'device_management', label: 'Device Management', icon: Smartphone },
+          { id: 'action_consent_audit', label: 'Action Consent Audit', icon: ShieldCheck },
           { id: 'audit_logs', label: `Immutable Audit Logs (${rbacAuditLogs.length})`, icon: Activity },
         ].map((item) => {
           const Icon = item.icon;
@@ -778,91 +791,75 @@ export const RbacSecurityManager: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Confirmation bar before deactivation */}
-                  {confirmDeactivateRoleId === role.id ? (
-                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs space-y-2">
-                      <p className="font-bold text-rose-900">
-                        Confirm deactivating "{role.name}"? Assigned users will lose access immediately.
-                      </p>
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeactivateRoleId(null)}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 font-bold text-slate-700"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const res = toggleRbacRoleActive(role.id, false);
-                            showFeedback(res.success ? 'success' : 'error', res.message);
-                            setConfirmDeactivateRoleId(null);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer"
-                        >
-                          Confirm Deactivate
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRoleId(role.id);
+                        setActiveSubTab('matrix');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 cursor-pointer"
+                    >
+                      Permissions
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setViewingRoleUsersId(viewingRoleUsersId === role.id ? null : role.id)
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" />
+                      Users ({assignedUsers.length})
+                    </button>
+                    {canCreateRole && (
                       <button
                         type="button"
                         onClick={() => {
-                          setSelectedRoleId(role.id);
-                          setActiveSubTab('matrix');
+                          void confirmAction({
+                            action: `duplicate RBAC role "${role.name}"`,
+                            module: 'rbac_security',
+                            targetId: role.id,
+                            onConfirm: () => {
+                              const res = duplicateRbacRole(role.id, `${role.name} Copy`);
+                              showFeedback(res.success ? 'success' : 'error', res.message);
+                              return res;
+                            },
+                          });
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 cursor-pointer"
-                      >
-                        Permissions
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setViewingRoleUsersId(viewingRoleUsersId === role.id ? null : role.id)
-                        }
                         className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200 inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <Eye className="w-3 h-3" />
-                        Users ({assignedUsers.length})
+                        <Copy className="w-3 h-3" />
+                        Duplicate
                       </button>
-                      {canCreateRole && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const res = duplicateRbacRole(role.id, `${role.name} Copy`);
-                            showFeedback(res.success ? 'success' : 'error', res.message);
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold hover:bg-slate-200 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Copy className="w-3 h-3" />
-                          Duplicate
-                        </button>
-                      )}
-                      {canManageRbac && role.id !== 'super_admin' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (role.isActive) {
-                              setConfirmDeactivateRoleId(role.id);
-                            } else {
-                              const res = toggleRbacRoleActive(role.id, true);
+                    )}
+                    {canManageRbac && role.id !== 'super_admin' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void confirmAction({
+                            action: `${role.isActive ? 'deactivate' : 'activate'} RBAC role "${role.name}"`,
+                            module: 'rbac_security',
+                            targetId: role.id,
+                            variant: role.isActive ? 'danger' : 'default',
+                            onConfirm: () => {
+                              const res = toggleRbacRoleActive(role.id, !role.isActive);
                               showFeedback(res.success ? 'success' : 'error', res.message);
-                            }
-                          }}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                            role.isActive
-                              ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
-                              : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                          }`}
-                        >
-                          <Power className="w-3 h-3" />
-                          {role.isActive ? 'Deactivate' : 'Activate'}
-                        </button>
-                      )}
-                    </div>
-                  )}
+                              return res;
+                            },
+                          });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          role.isActive
+                            ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
+                      >
+                        <Power className="w-3 h-3" />
+                        {role.isActive ? 'Deactivate' : 'Activate'}
+                      </button>
+                    )}
+                  </div>
 
                   {viewingRoleUsersId === role.id && (
                     <div className="mt-1 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
@@ -1080,10 +1077,19 @@ export const RbacSecurityManager: React.FC = () => {
                               const next = assigned
                                 ? current.filter((x) => x !== r.id)
                                 : [...current, r.id];
-                              const res = updateUserRbacAssignment(selectedUser.id, {
-                                additionalRoles: next,
+                              void confirmAction({
+                                action: `${assigned ? 'remove' : 'assign'} additional role "${r.name}" ${assigned ? 'from' : 'to'} ${selectedUser.name}`,
+                                module: 'rbac_security',
+                                targetId: selectedUser.id,
+                                variant: assigned ? 'danger' : 'default',
+                                onConfirm: () => {
+                                  const res = updateUserRbacAssignment(selectedUser.id, {
+                                    additionalRoles: next,
+                                  });
+                                  showFeedback(res.success ? 'success' : 'error', res.message);
+                                  return res;
+                                },
                               });
-                              showFeedback(res.success ? 'success' : 'error', res.message);
                             }}
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                               assigned
@@ -1120,10 +1126,18 @@ export const RbacSecurityManager: React.FC = () => {
                                 const next = checked
                                   ? current.filter((x) => x !== o.id)
                                   : [...current, o.id];
-                                const res = updateUserRbacAssignment(selectedUser.id, {
-                                  allowedOutletIds: next,
+                                void confirmAction({
+                                  action: `${checked ? 'remove' : 'add'} outlet scope "${o.name}" for ${selectedUser.name}`,
+                                  module: 'rbac_security',
+                                  targetId: selectedUser.id,
+                                  onConfirm: () => {
+                                    const res = updateUserRbacAssignment(selectedUser.id, {
+                                      allowedOutletIds: next,
+                                    });
+                                    showFeedback(res.success ? 'success' : 'error', res.message);
+                                    return res;
+                                  },
                                 });
-                                showFeedback(res.success ? 'success' : 'error', res.message);
                               }}
                               className="rounded accent-slate-900"
                             />
@@ -1153,10 +1167,18 @@ export const RbacSecurityManager: React.FC = () => {
                                 const next = checked
                                   ? current.filter((x) => x !== w.id)
                                   : [...current, w.id];
-                                const res = updateUserRbacAssignment(selectedUser.id, {
-                                  allowedWarehouseIds: next,
+                                void confirmAction({
+                                  action: `${checked ? 'remove' : 'add'} warehouse scope "${w.name}" for ${selectedUser.name}`,
+                                  module: 'rbac_security',
+                                  targetId: selectedUser.id,
+                                  onConfirm: () => {
+                                    const res = updateUserRbacAssignment(selectedUser.id, {
+                                      allowedWarehouseIds: next,
+                                    });
+                                    showFeedback(res.success ? 'success' : 'error', res.message);
+                                    return res;
+                                  },
                                 });
-                                showFeedback(res.success ? 'success' : 'error', res.message);
                               }}
                               className="rounded accent-slate-900"
                             />
@@ -1267,15 +1289,23 @@ export const RbacSecurityManager: React.FC = () => {
                     disabled={!canAssignRbac}
                     onClick={() => {
                       const expiresAt = new Date(Date.now() + tempHours * 3600 * 1000).toISOString();
-                      const res = grantTemporaryPermission(selectedUser.id, {
-                        module: tempModule,
-                        actions: tempActions,
-                        expiresAt,
-                        reason: tempReason || 'Temporary operational delegation',
-                        departmentOverride: tempDeptOverride || undefined,
+                      void confirmAction({
+                        action: `grant temporary "${tempModule}" permissions (${tempActions.join(', ')}) to ${selectedUser.name} for ${tempHours}h`,
+                        module: 'rbac_security',
+                        targetId: selectedUser.id,
+                        onConfirm: () => {
+                          const res = grantTemporaryPermission(selectedUser.id, {
+                            module: tempModule,
+                            actions: tempActions,
+                            expiresAt,
+                            reason: tempReason || 'Temporary operational delegation',
+                            departmentOverride: tempDeptOverride || undefined,
+                          });
+                          showFeedback(res.success ? 'success' : 'error', res.message);
+                          if (res.success) setTempReason('');
+                          return res;
+                        },
                       });
-                      showFeedback(res.success ? 'success' : 'error', res.message);
-                      if (res.success) setTempReason('');
                     }}
                     className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer shrink-0"
                   >
@@ -1327,8 +1357,17 @@ export const RbacSecurityManager: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
-                                const res = revokeTemporaryPermission(selectedUser.id, g.id);
-                                showFeedback(res.success ? 'success' : 'error', res.message);
+                                void confirmAction({
+                                  action: `revoke temporary "${g.module}" permission grant for ${selectedUser.name}`,
+                                  module: 'rbac_security',
+                                  targetId: g.id,
+                                  variant: 'danger',
+                                  onConfirm: () => {
+                                    const res = revokeTemporaryPermission(selectedUser.id, g.id);
+                                    showFeedback(res.success ? 'success' : 'error', res.message);
+                                    return res;
+                                  },
+                                });
                               }}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
                             >
@@ -1469,6 +1508,11 @@ export const RbacSecurityManager: React.FC = () => {
       {/* TAB 6: DEVICE DETECTION, REGISTRATION & MULTI-DEVICE MANAGEMENT       */}
       {/* ===================================================================== */}
       {activeSubTab === 'device_management' && <DeviceManagementManager />}
+
+      {/* ===================================================================== */}
+      {/* TAB 7: OPERATIONAL ACTION CONSENT AUDIT LOG                           */}
+      {/* ===================================================================== */}
+      {activeSubTab === 'action_consent_audit' && <OperationalConsentAuditLogPanel />}
     </div>
   );
 };

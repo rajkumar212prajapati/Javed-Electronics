@@ -3,6 +3,7 @@ import { useStore } from '../../../context/StoreContext';
 import { HomepageSection, ProductCategory } from '../../../types';
 import { renderCategoryIconByName } from '../../admin/CategoryMasterManager';
 import { Check, LayoutGrid } from 'lucide-react';
+import { isStorefrontVisibleProduct } from '../../../utils/productVisibility';
 
 export const CategoryBasedSection: React.FC<{ section?: HomepageSection }> = ({ section }) => {
   const {
@@ -53,7 +54,7 @@ export const CategoryBasedSection: React.FC<{ section?: HomepageSection }> = ({ 
         {categories.map((cat) => {
           const isSelected = selectedCategory === cat.id;
           const liveCount = products.filter(
-            (p) => p.status === 'published' && p.categoryId === cat.id
+            (p) => isStorefrontVisibleProduct(p) && p.categoryId === cat.id
           ).length;
 
           return (

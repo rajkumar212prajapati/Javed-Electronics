@@ -204,7 +204,7 @@ export const LegalConsentGateModal: React.FC = () => {
                   }}
                   className="font-bold text-blue-700 underline hover:text-blue-900 cursor-pointer"
                 >
-                  Privacy Policy
+                  Privacy and Policy
                 </button>{' '}
                 of Javed Electronics.
               </span>

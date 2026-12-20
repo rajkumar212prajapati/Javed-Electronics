@@ -13,6 +13,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { useDomainRouting } from '../../context/DomainRoutingContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   fetchAdminDomainConfig,
   removeCustomDomainMapping,
@@ -48,6 +49,7 @@ export const DomainRoutingManager: React.FC = () => {
     simulateDomain,
     refreshDomainConfig,
   } = useDomainRouting();
+  const { confirmAction } = useActionConfirmation();
 
   const [activeSubTab, setActiveSubTab] = useState<'mappings' | 'custom' | 'dns'>('mappings');
   const [serverMappings, setServerMappings] = useState<DomainMappingRecord[]>(publicMappings);
@@ -97,65 +99,94 @@ export const DomainRoutingManager: React.FC = () => {
     setTimeout(() => setCopiedKey(null), 1500);
   };
 
-  const handleAddCustomDomain = async (e: React.FormEvent) => {
+  const handleAddCustomDomain = (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    setSaving(true);
-    try {
-      const aliasesList = newAliases
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const res = await saveCustomDomainMapping({
-        hostname: newHostname.trim(),
-        module: newModule,
-        label: newLabel.trim() || undefined,
-        description: newDescription.trim() || undefined,
-        aliases: aliasesList,
-      });
-      setSuccessMsg(`Mapped "${res.record.hostname}" to ${res.record.label}.`);
-      setNewHostname('');
-      setNewLabel('');
-      setNewDescription('');
-      setNewAliases('');
-      setDnsBlueprint(res.dnsBlueprint);
-      await loadAdminConfig();
-      await refreshDomainConfig();
-      setActiveSubTab('mappings');
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to save custom domain.');
-    } finally {
-      setSaving(false);
-    }
+    void confirmAction({
+      action: `map custom domain "${newHostname.trim()}" to module "${newModule}"`,
+      module: 'system_settings',
+      targetId: newHostname.trim() || 'custom_domain',
+      onConfirm: async () => {
+        setErrorMsg(null);
+        setSuccessMsg(null);
+        setSaving(true);
+        try {
+          const aliasesList = newAliases
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const res = await saveCustomDomainMapping({
+            hostname: newHostname.trim(),
+            module: newModule,
+            label: newLabel.trim() || undefined,
+            description: newDescription.trim() || undefined,
+            aliases: aliasesList,
+          });
+          setSuccessMsg(`Mapped "${res.record.hostname}" to ${res.record.label}.`);
+          setNewHostname('');
+          setNewLabel('');
+          setNewDescription('');
+          setNewAliases('');
+          setDnsBlueprint(res.dnsBlueprint);
+          await loadAdminConfig();
+          await refreshDomainConfig();
+          setActiveSubTab('mappings');
+          return { success: true, message: `Mapped "${res.record.hostname}".` };
+        } catch (err: any) {
+          setErrorMsg(err?.message || 'Unable to save custom domain.');
+          throw err;
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
-  const handleToggleActive = async (record: DomainMappingRecord) => {
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    try {
-      await updateDomainMapping(record.id, { isActive: !record.isActive });
-      setSuccessMsg(
-        `${record.hostname} is now ${!record.isActive ? 'active' : 'disabled'}.`
-      );
-      await loadAdminConfig();
-      await refreshDomainConfig();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to toggle domain status.');
-    }
+  const handleToggleActive = (record: DomainMappingRecord) => {
+    void confirmAction({
+      action: `${record.isActive ? 'disable' : 'activate'} domain routing for "${record.hostname}"`,
+      module: 'system_settings',
+      targetId: record.id,
+      variant: record.isActive ? 'danger' : 'default',
+      onConfirm: async () => {
+        setErrorMsg(null);
+        setSuccessMsg(null);
+        try {
+          await updateDomainMapping(record.id, { isActive: !record.isActive });
+          setSuccessMsg(
+            `${record.hostname} is now ${!record.isActive ? 'active' : 'disabled'}.`
+          );
+          await loadAdminConfig();
+          await refreshDomainConfig();
+          return { success: true, message: `Updated domain ${record.hostname}.` };
+        } catch (err: any) {
+          setErrorMsg(err?.message || 'Unable to toggle domain status.');
+          throw err;
+        }
+      },
+    });
   };
 
-  const handleDeleteCustom = async (record: DomainMappingRecord) => {
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    try {
-      await removeCustomDomainMapping(record.id);
-      setSuccessMsg(`Removed custom domain "${record.hostname}".`);
-      await loadAdminConfig();
-      await refreshDomainConfig();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to delete custom domain.');
-    }
+  const handleDeleteCustom = (record: DomainMappingRecord) => {
+    void confirmAction({
+      action: `remove custom domain mapping "${record.hostname}"`,
+      module: 'system_settings',
+      targetId: record.id,
+      variant: 'danger',
+      onConfirm: async () => {
+        setErrorMsg(null);
+        setSuccessMsg(null);
+        try {
+          await removeCustomDomainMapping(record.id);
+          setSuccessMsg(`Removed custom domain "${record.hostname}".`);
+          await loadAdminConfig();
+          await refreshDomainConfig();
+          return { success: true, message: `Removed domain ${record.hostname}.` };
+        } catch (err: any) {
+          setErrorMsg(err?.message || 'Unable to delete custom domain.');
+          throw err;
+        }
+      },
+    });
   };
 
   const fallbackRecords = [
@@ -202,10 +233,6 @@ export const DomainRoutingManager: React.FC = () => {
           <h2 className="text-lg font-semibold text-slate-900">
             Domain Routing &amp; Subdomain Access Control
           </h2>
-          <p className="text-xs text-slate-500 max-w-2xl">
-            Manage hostname-to-module routing across Javed Electronics subdomains, register custom
-            domains, verify RBAC isolation, and review Vercel DNS &amp; SSL records.
-          </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -231,8 +258,7 @@ export const DomainRoutingManager: React.FC = () => {
 
       {needsServerUnlock && (
         <ServerAdminSessionUnlockCard
-          title="Unlock Server Session to Edit Domain Routing"
-          description="Viewing live host routing works immediately. Unlock your server admin session to add, edit, or remove custom domains."
+          title="Domain Routing"
           onUnlocked={() => {
             setNeedsServerUnlock(false);
             void loadAdminConfig();

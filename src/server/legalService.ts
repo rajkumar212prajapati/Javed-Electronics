@@ -142,7 +142,7 @@ function buildSeedState(): PersistedLegalState {
   `);
 
   const privacyHtml = sanitizeLegalHtml(`
-    <h2>Privacy Policy &amp; DPDP Act, 2023 Data Notice — Javed Electronics</h2>
+    <h2>Privacy and Policy — Javed Electronics</h2>
     <p><strong>Javed Electronics</strong> respects your privacy and operates as a Data Fiduciary aligned with India's <strong>Digital Personal Data Protection (DPDP) Act, 2023</strong>, the <strong>DPDP Rules, 2025</strong> (staggered commencement through May 13, 2027), and the currently applicable <strong>Information Technology Act, 2000 (Section 43A) &amp; IT (SPDI) Rules, 2011</strong>.</p>
     <h3>1. Personal Data Collected &amp; Specific Purpose</h3>
     <table>
@@ -271,7 +271,7 @@ function buildSeedState(): PersistedLegalState {
       id: 'legdoc-privacy',
       slug: 'privacy-policy',
       documentType: 'privacy',
-      title: 'Privacy Policy',
+      title: 'Privacy and Policy',
       isMandatory: true,
       html: privacyHtml,
     },
@@ -392,6 +392,27 @@ class LegalComplianceEngine {
               if (cookieDoc && cookieVer) {
                 docs.push(cookieDoc);
                 vers.push(cookieVer);
+              }
+            }
+            // Update default seeded Privacy Policy title to Privacy and Policy
+            for (const doc of docs) {
+              if (
+                doc.id === 'legdoc-privacy' &&
+                (doc.title === 'Privacy Policy' || doc.title === 'Privacy Policy (DPDP)')
+              ) {
+                doc.title = 'Privacy and Policy';
+              }
+            }
+            for (const ver of vers) {
+              if (
+                ver.documentId === 'legdoc-privacy' &&
+                (ver.title === 'Privacy Policy' || ver.title === 'Privacy Policy (DPDP)')
+              ) {
+                ver.title = 'Privacy and Policy';
+                ver.contentHtml = ver.contentHtml.replace(
+                  '<h2>Privacy Policy &amp; DPDP Act, 2023 Data Notice — Javed Electronics</h2>',
+                  '<h2>Privacy and Policy — Javed Electronics</h2>'
+                );
               }
             }
             return {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '../../../context/StoreContext';
+import { useActionConfirmation } from '../../../context/ActionConfirmationContext';
 import { Product, ProductCategory, Order, Role, UserAccount } from '../../../types';
 import {
   POSCartItem,
@@ -19,8 +20,12 @@ import { POSThermalReceipt } from './POSThermalReceipt';
 import { POSShiftModal } from './POSShiftModal';
 import { POSDashboardView } from './POSDashboardView';
 import { POSReturnsModal } from './POSReturnsModal';
-import { POSReturnRecord, POSQuotation, POSHardwareStatus } from '../../../types/pos';
+import { POSReturnRecord, POSQuotation, POSHardwareStatus, PosStaffRole, POS_ROLE_LABELS } from '../../../types/pos';
 import { getProductStockInOutlet } from '../../../utils/settlementCalculator';
+import { isLooseWeightProduct } from '../../../utils/productVisibility';
+import { POSQuickListPanel } from './POSQuickListPanel';
+import { POSStaffAndQrPanel } from './POSStaffAndQrPanel';
+import { POSWeightPickerModal } from './POSWeightPickerModal';
 import {
   Scan,
   Search,
@@ -71,6 +76,8 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Users,
+  PackagePlus,
 } from 'lucide-react';
 
 const ALLOWED_POS_ROLES: Role[] = ['pos_user', 'super_admin', 'store_manager', 'outlet_owner'];
@@ -106,7 +113,11 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     wmsBins,
     checkPermission,
     logRbacAudit,
+    setActiveStoreMode,
+    setPickupStoreQrOutletId,
+    posStaffMembers,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isPosAuthorized = isAuthenticated && ALLOWED_POS_ROLES.includes(currentRole);
   const isSuperAdmin = currentRole === 'super_admin';
@@ -134,7 +145,41 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
   const [isFullScreen, setIsFullScreen] = useState(isFullScreenMode);
 
   // Active POS Sub-Module Tab: 'terminal' | 'dashboard' | 'returns' | 'hardware'
-  const [activePosModule, setActivePosModule] = useState<'terminal' | 'dashboard' | 'returns' | 'hardware'>('terminal');
+  const [activePosModule, setActivePosModule] = useState<
+    'terminal' | 'dashboard' | 'returns' | 'hardware' | 'quick_list' | 'staff' | 'pickup_qr'
+  >('terminal');
+  const [weightPickerProduct, setWeightPickerProduct] = useState<Product | null>(null);
+
+  // Active POS Role: biller | product_lister | store_manager
+  const isPosManagerLevel = ['super_admin', 'store_manager', 'outlet_owner'].includes(currentRole);
+  const [selectedPosRoleOverride, setSelectedPosRoleOverride] = useState<PosStaffRole | null>(null);
+  const activePosRole: PosStaffRole = useMemo(() => {
+    if (isPosManagerLevel && selectedPosRoleOverride) return selectedPosRoleOverride;
+    if (isPosManagerLevel) return 'store_manager';
+    const cleanUserPhone = (currentUser?.phone || '').replace(/\D/g, '').slice(-10);
+    const matchedStaff = posStaffMembers.find(
+      (m) =>
+        m.isActive &&
+        ((cleanUserPhone && m.phone === cleanUserPhone) ||
+          m.name.toLowerCase() === (currentUser?.name || '').toLowerCase())
+    );
+    return matchedStaff?.role || 'biller';
+  }, [isPosManagerLevel, selectedPosRoleOverride, posStaffMembers, currentUser?.phone, currentUser?.name]);
+
+  const canAccessBilling = activePosRole === 'biller' || activePosRole === 'store_manager';
+  const canAccessQuickList = activePosRole === 'product_lister' || activePosRole === 'store_manager';
+  const canManagePosStore = activePosRole === 'store_manager';
+
+  useEffect(() => {
+    if (activePosRole === 'product_lister' && activePosModule !== 'quick_list') {
+      setActivePosModule('quick_list');
+    } else if (
+      activePosRole === 'biller' &&
+      (activePosModule === 'quick_list' || activePosModule === 'staff' || activePosModule === 'pickup_qr')
+    ) {
+      setActivePosModule('terminal');
+    }
+  }, [activePosRole, activePosModule]);
 
   // Responsive Catalog vs Cart tab for screens under 1024px (prevents crushing & overlap)
   const [activePane, setActivePane] = useState<'catalog' | 'cart'>('catalog');
@@ -536,52 +581,68 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     showNotification(`Added "${name}" (${formatINR(price)}) to bill.`, 'success');
   };
 
-  // Add product to cart helper
-  const addProductToCart = (prod: Product, variant?: string) => {
+  // Add product to cart helper (supports optional explicit qty for loose/weight-based items)
+  const commitProductToCart = (prod: Product, qtyToAdd: number, variant?: string) => {
     const existingIndex = cartItems.findIndex(
       (item) => item.productId === prod.id && item.selectedVariant === variant
     );
 
     const price = prod.dealPrice || prod.regularPrice;
     const gstRate = prod.gstRate || 18;
+    const loose = isLooseWeightProduct(prod);
+    const unit = prod.saleUnit || (loose ? 'kg' : 'pcs');
 
     if (existingIndex >= 0) {
       setCartItems((prev) =>
         prev.map((item, idx) => {
           if (idx === existingIndex) {
-            const newQty = item.quantity + 1;
-            const lineTotal = price * newQty;
+            const newQty = Math.round((item.quantity + qtyToAdd) * 1000) / 1000;
+            const lineTotal = Math.round(price * newQty * 100) / 100;
             return {
               ...item,
               quantity: newQty,
               total: lineTotal,
+              isLooseItem: loose,
+              saleUnit: unit,
             };
           }
           return item;
         })
       );
     } else {
+      const cleanQty = Math.round(qtyToAdd * 1000) / 1000;
+      const lineTotal = Math.round(price * cleanQty * 100) / 100;
       const newItem: POSCartItem = {
         id: `pos-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
         productId: prod.id,
         product: prod,
-        quantity: 1,
+        quantity: cleanQty,
         selectedVariant: variant || (prod.variants && prod.variants[0]?.name),
         unitPrice: price,
         discountType: 'none',
         discountValue: 0,
-        warrantyMonths: prod.warrantyMonths || 12,
+        warrantyMonths: loose ? 0 : prod.warrantyMonths || 12,
         hsnCode: prod.hsnCode || '8517',
         gstRate,
-        cgstAmount: Math.round(((price * (gstRate / 2)) / (100 + gstRate))),
-        sgstAmount: Math.round(((price * (gstRate / 2)) / (100 + gstRate))),
-        taxableValue: Math.round((price * 100) / (100 + gstRate)),
-        total: price,
+        cgstAmount: Math.round(((lineTotal * (gstRate / 2)) / (100 + gstRate))),
+        sgstAmount: Math.round(((lineTotal * (gstRate / 2)) / (100 + gstRate))),
+        taxableValue: Math.round((lineTotal * 100) / (100 + gstRate)),
+        total: lineTotal,
+        isLooseItem: loose,
+        saleUnit: unit,
       };
       setCartItems((prev) => [newItem, ...prev]);
     }
 
     playBeepSound('success');
+  };
+
+  const addProductToCart = (prod: Product, variant?: string) => {
+    if (isLooseWeightProduct(prod)) {
+      setWeightPickerProduct(prod);
+      return;
+    }
+    commitProductToCart(prod, 1, variant);
   };
 
   // Barcode scanner trigger (strictly scoped to active store inventory)
@@ -720,160 +781,172 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
   };
 
   // Complete Sale & Commit
-  const handleFinalizeSale = async () => {
+  const handleFinalizeSale = () => {
     const invNumber = `JE-POS-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
-    const nowIso = new Date().toISOString();
+    void confirmAction({
+      action: `finalize POS sale invoice ${invNumber} for ${formatINR(finalTotal)}`,
+      module: 'pos_billing',
+      targetId: invNumber,
+      onConfirm: async () => {
+        const nowIso = new Date().toISOString();
+        const changeDue = tenderMode === 'cash' ? Math.max(0, cashTendered - finalTotal) : 0;
 
-    const changeDue = tenderMode === 'cash' ? Math.max(0, cashTendered - finalTotal) : 0;
+        const tenderPayment: POSTenderPayment = {
+          mode: tenderMode,
+          cashTendered: tenderMode === 'cash' ? cashTendered : undefined,
+          changeDue,
+          cardLast4: tenderMode === 'card_pos' ? cardLast4 || '8821' : undefined,
+          cardAuthCode: tenderMode === 'card_pos' ? cardAuthCode || '928102' : undefined,
+          cardType: tenderMode === 'card_pos' ? cardType : undefined,
+          upiTxnRef: tenderMode === 'upi_qr' ? `TXN-UPI-${Math.floor(10000000 + Math.random() * 90000000)}` : undefined,
+          splitDetails:
+            tenderMode === 'split'
+              ? {
+                  cash: splitCash,
+                  upi: splitUpi,
+                  card: splitCard,
+                }
+              : undefined,
+          rewardPointsRedeemed: redeemPoints ? Math.min(customer.rewardPoints, finalTotal) : 0,
+        };
 
-    const tenderPayment: POSTenderPayment = {
-      mode: tenderMode,
-      cashTendered: tenderMode === 'cash' ? cashTendered : undefined,
-      changeDue,
-      cardLast4: tenderMode === 'card_pos' ? cardLast4 || '8821' : undefined,
-      cardAuthCode: tenderMode === 'card_pos' ? cardAuthCode || '928102' : undefined,
-      cardType: tenderMode === 'card_pos' ? cardType : undefined,
-      upiTxnRef: tenderMode === 'upi_qr' ? `TXN-UPI-${Math.floor(10000000 + Math.random() * 90000000)}` : undefined,
-      splitDetails:
-        tenderMode === 'split'
-          ? {
-              cash: splitCash,
-              upi: splitUpi,
-              card: splitCard,
-            }
-          : undefined,
-      rewardPointsRedeemed: redeemPoints ? Math.min(customer.rewardPoints, finalTotal) : 0,
-    };
+        setShiftSession((prev) => {
+          let addCash = 0;
+          let addUpi = 0;
+          let addCard = 0;
 
-    // Update shift metrics
-    setShiftSession((prev) => {
-      let addCash = 0;
-      let addUpi = 0;
-      let addCard = 0;
+          if (tenderMode === 'cash') addCash = finalTotal;
+          else if (tenderMode === 'upi_qr') addUpi = finalTotal;
+          else if (tenderMode === 'card_pos') addCard = finalTotal;
+          else if (tenderMode === 'split') {
+            addCash = splitCash;
+            addUpi = splitUpi;
+            addCard = splitCard;
+          }
 
-      if (tenderMode === 'cash') addCash = finalTotal;
-      else if (tenderMode === 'upi_qr') addUpi = finalTotal;
-      else if (tenderMode === 'card_pos') addCard = finalTotal;
-      else if (tenderMode === 'split') {
-        addCash = splitCash;
-        addUpi = splitUpi;
-        addCard = splitCard;
-      }
+          return {
+            ...prev,
+            cashSales: prev.cashSales + addCash,
+            upiSales: prev.upiSales + addUpi,
+            cardSales: prev.cardSales + addCard,
+            totalDiscounts: prev.totalDiscounts + discountTotal,
+            totalTransactions: prev.totalTransactions + 1,
+          };
+        });
 
-      return {
-        ...prev,
-        cashSales: prev.cashSales + addCash,
-        upiSales: prev.upiSales + addUpi,
-        cardSales: prev.cardSales + addCard,
-        totalDiscounts: prev.totalDiscounts + discountTotal,
-        totalTransactions: prev.totalTransactions + 1,
-      };
+        cartItems.forEach((ci) => {
+          const p = products.find((pr) => pr.id === ci.productId);
+          if (p) {
+            const newStock = Math.max(0, p.stock.onHand - ci.quantity);
+            adjustStock(p.id, newStock, `POS Counter Sale (Inv: ${invNumber})`, currentUser.name || 'POS Cashier');
+          }
+        });
+
+        try {
+          await createOrder({
+            customer: {
+              id: customer.id,
+              name: customer.name,
+              phone: customer.phone || '919876543210',
+              email: customer.email,
+              address: `Store Counter: ${activeOutlet?.address || settings.address}`,
+              area: activeOutlet?.name || 'Hazratganj Store',
+              city: 'Lucknow',
+              state: 'Uttar Pradesh',
+              pincode: activeOutlet?.pincode || settings.pincode,
+              isB2B: customer.isB2B,
+              businessName: customer.businessName,
+              gstin: customer.gstin,
+            },
+            deliveryType: 'store_pickup',
+            deliverySlot: 'Immediate POS Counter Delivery',
+            paymentMethod: tenderMode === 'cash' ? 'store_pickup_pay' : tenderMode === 'upi_qr' ? 'upi_qr' : 'online_razorpay',
+            isWhatsAppCheckout: false,
+          });
+        } catch (err) {
+          console.warn('POS Order sync warning:', err);
+        }
+
+        const receiptData: POSReceiptData = {
+          invoiceNumber: invNumber,
+          orderId: `JE-ORD-${invNumber.slice(-6)}`,
+          createdAt: nowIso,
+          outletName: activeOutlet?.name || 'Hazratganj Flagship Store',
+          outletAddress: activeOutlet?.address || '12-A, Hazratganj Market, Lucknow',
+          outletPhone: activeOutlet?.managerPhone || activeOutlet?.ownerPhone || settings.phone,
+          outletGstin: settings.gstin || '09AABPJ9876F1Z8',
+          cashierName: currentUser.name || 'Store Cashier',
+          registerId: shiftSession.registerId,
+          customer,
+          items: cartItems,
+          subtotal,
+          totalDiscount: discountTotal,
+          taxableAmount,
+          cgstAmount,
+          sgstAmount,
+          totalTax,
+          finalTotal,
+          tender: tenderPayment,
+          barcodeValue: invNumber,
+        };
+
+        setCompletedReceipt(receiptData);
+        setRecentReceipts((prev) => {
+          const updated = [receiptData, ...prev.slice(0, 19)];
+          try {
+            localStorage.setItem('je_pos_recent_receipts', JSON.stringify(updated));
+          } catch {}
+          return updated;
+        });
+        setShowTenderModal(false);
+        setCartItems([]);
+        setCartDiscountType('none');
+        setCartDiscountValue(0);
+        setCustomer({
+          id: 'walk-in',
+          name: 'Walk-in Customer',
+          phone: '',
+          rewardPoints: 120,
+          isB2B: false,
+        });
+        setRedeemPoints(false);
+        playBeepSound('success');
+        showNotification(`Invoice ${invNumber} generated successfully!`, 'success');
+        return { success: true, message: `Invoice ${invNumber} generated successfully.` };
+      },
     });
-
-    // Deduct stock for all purchased items
-    cartItems.forEach((ci) => {
-      const p = products.find((pr) => pr.id === ci.productId);
-      if (p) {
-        const newStock = Math.max(0, p.stock.onHand - ci.quantity);
-        adjustStock(p.id, newStock, `POS Counter Sale (Inv: ${invNumber})`, currentUser.name || 'POS Cashier');
-      }
-    });
-
-    // Create Order record in StoreContext
-    try {
-      await createOrder({
-        customer: {
-          id: customer.id,
-          name: customer.name,
-          phone: customer.phone || '919876543210',
-          email: customer.email,
-          address: `Store Counter: ${activeOutlet?.address || settings.address}`,
-          area: activeOutlet?.name || 'Hazratganj Store',
-          city: 'Lucknow',
-          state: 'Uttar Pradesh',
-          pincode: activeOutlet?.pincode || settings.pincode,
-          isB2B: customer.isB2B,
-          businessName: customer.businessName,
-          gstin: customer.gstin,
-        },
-        deliveryType: 'store_pickup',
-        deliverySlot: 'Immediate POS Counter Delivery',
-        paymentMethod: tenderMode === 'cash' ? 'store_pickup_pay' : tenderMode === 'upi_qr' ? 'upi_qr' : 'online_razorpay',
-        isWhatsAppCheckout: false,
-      });
-    } catch (err) {
-      console.warn('POS Order sync warning:', err);
-    }
-
-    const receiptData: POSReceiptData = {
-      invoiceNumber: invNumber,
-      orderId: `JE-ORD-${invNumber.slice(-6)}`,
-      createdAt: nowIso,
-      outletName: activeOutlet?.name || 'Hazratganj Flagship Store',
-      outletAddress: activeOutlet?.address || '12-A, Hazratganj Market, Lucknow',
-      outletPhone: activeOutlet?.managerPhone || activeOutlet?.ownerPhone || settings.phone,
-      outletGstin: settings.gstin || '09AABPJ9876F1Z8',
-      cashierName: currentUser.name || 'Store Cashier',
-      registerId: shiftSession.registerId,
-      customer,
-      items: cartItems,
-      subtotal,
-      totalDiscount: discountTotal,
-      taxableAmount,
-      cgstAmount,
-      sgstAmount,
-      totalTax,
-      finalTotal,
-      tender: tenderPayment,
-      barcodeValue: invNumber,
-    };
-
-    setCompletedReceipt(receiptData);
-    setRecentReceipts((prev) => {
-      const updated = [receiptData, ...prev.slice(0, 19)];
-      try {
-        localStorage.setItem('je_pos_recent_receipts', JSON.stringify(updated));
-      } catch {}
-      return updated;
-    });
-    setShowTenderModal(false);
-    setCartItems([]);
-    setCartDiscountType('none');
-    setCartDiscountValue(0);
-    setCustomer({
-      id: 'walk-in',
-      name: 'Walk-in Customer',
-      phone: '',
-      rewardPoints: 120,
-      isB2B: false,
-    });
-    setRedeemPoints(false);
-    playBeepSound('success');
-    showNotification(`Invoice ${invNumber} generated successfully!`, 'success');
   };
 
   const handleSaveAsQuotation = () => {
     if (cartItems.length === 0) return;
     const quoteNum = `JE-QT-${Date.now().toString().slice(-6)}`;
-    const newQuote: POSQuotation = {
-      id: `quote-${Date.now()}`,
-      quoteNumber: quoteNum,
-      createdAt: new Date().toISOString(),
-      validUntil: new Date(Date.now() + 15 * 86400000).toISOString(),
-      customer,
-      items: [...cartItems],
-      subtotal,
-      discountTotal,
-      taxTotal: totalTax,
-      finalTotal,
-      status: 'active',
-    };
-    const updated = [newQuote, ...quotations];
-    setQuotations(updated);
-    try {
-      localStorage.setItem('je_pos_quotations', JSON.stringify(updated));
-    } catch {}
-    showNotification(`Quotation ${quoteNum} saved for ${customer.name}!`, 'success');
+    void confirmAction({
+      action: `save POS quotation ${quoteNum} for ${customer.name}`,
+      module: 'pos_billing',
+      targetId: quoteNum,
+      onConfirm: () => {
+        const newQuote: POSQuotation = {
+          id: `quote-${Date.now()}`,
+          quoteNumber: quoteNum,
+          createdAt: new Date().toISOString(),
+          validUntil: new Date(Date.now() + 15 * 86400000).toISOString(),
+          customer,
+          items: [...cartItems],
+          subtotal,
+          discountTotal,
+          taxTotal: totalTax,
+          finalTotal,
+          status: 'active',
+        };
+        const updated = [newQuote, ...quotations];
+        setQuotations(updated);
+        try {
+          localStorage.setItem('je_pos_quotations', JSON.stringify(updated));
+        } catch {}
+        showNotification(`Quotation ${quoteNum} saved for ${customer.name}!`, 'success');
+        return { success: true, message: `Quotation ${quoteNum} saved.` };
+      },
+    });
   };
 
   const handleConvertQuotationToCart = (quote: POSQuotation) => {
@@ -1212,6 +1285,26 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
 
         {/* Outlet Switcher (Super Admin only) & Register Controls */}
         <div className="flex items-center gap-2 shrink-0">
+          {/* Active POS Role Switcher (Manager/Admin) or Role Indicator */}
+          {isPosManagerLevel ? (
+            <select
+              value={activePosRole}
+              onChange={(e) => setSelectedPosRoleOverride(e.target.value as PosStaffRole)}
+              className="bg-amber-50 text-amber-950 text-xs font-bold px-2.5 py-1.5 rounded-lg border-2 border-amber-300 focus:outline-none cursor-pointer"
+              title="Switch POS Role View"
+            >
+              {(Object.keys(POS_ROLE_LABELS) as PosStaffRole[]).map((roleKey) => (
+                <option key={roleKey} value={roleKey}>
+                  Role: {POS_ROLE_LABELS[roleKey]}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="hidden sm:flex items-center gap-1 bg-amber-50 text-amber-950 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-amber-300">
+              <span>{POS_ROLE_LABELS[activePosRole]}</span>
+            </div>
+          )}
+
           {isSuperAdmin ? (
             <select
               value={activeOutletId}
@@ -1294,69 +1387,122 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
         </div>
       </div>
 
-      {/* MODULE SWITCHER TABS: Terminal, Dashboard, Returns, Quotations, Hardware */}
+      {/* MODULE SWITCHER TABS (role-gated for Biller, Product Lister & Store Manager) */}
       <div className="bg-slate-100/90 px-3 sm:px-5 py-2 border-b border-slate-200 flex items-center justify-between gap-2 overflow-x-auto scrollbar-none shrink-0">
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setActivePosModule('terminal')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
-              activePosModule === 'terminal'
-                ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
-                : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
-            }`}
-          >
-            <Scan className="w-3.5 h-3.5" />
-            <span>Counter Terminal</span>
-          </button>
+          {canAccessBilling && (
+            <button
+              type="button"
+              onClick={() => setActivePosModule('terminal')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                activePosModule === 'terminal'
+                  ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
+                  : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
+              }`}
+            >
+              <Scan className="w-3.5 h-3.5" />
+              <span>Counter Terminal</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActivePosModule('dashboard')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
-              activePosModule === 'dashboard'
-                ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
-                : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
-            }`}
-          >
-            <LayoutDashboard className="w-3.5 h-3.5 text-amber-600" />
-            <span>POS Dashboard</span>
-          </button>
+          {canAccessQuickList && (
+            <button
+              type="button"
+              onClick={() => setActivePosModule('quick_list')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                activePosModule === 'quick_list'
+                  ? 'bg-emerald-200 text-emerald-950 border-2 border-emerald-500 font-black shadow-xs'
+                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-2 border-emerald-200/80 font-bold'
+              }`}
+            >
+              <PackagePlus className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Quick EAN / Loose List</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActivePosModule('returns')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
-              activePosModule === 'returns'
-                ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
-                : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
-            }`}
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
-            <span>Returns & Exchanges</span>
-          </button>
+          {canManagePosStore && (
+            <button
+              type="button"
+              onClick={() => setActivePosModule('dashboard')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                activePosModule === 'dashboard'
+                  ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
+                  : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
+              }`}
+            >
+              <LayoutDashboard className="w-3.5 h-3.5 text-amber-600" />
+              <span>POS Dashboard</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setShowQuotationModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 transition-all cursor-pointer"
-          >
-            <FileText className="w-3.5 h-3.5 text-purple-600" />
-            <span>Quotations ({quotations.length})</span>
-          </button>
+          {canAccessBilling && (
+            <button
+              type="button"
+              onClick={() => setActivePosModule('returns')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                activePosModule === 'returns'
+                  ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
+                  : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
+              <span>Returns & Exchanges</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActivePosModule('hardware')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
-              activePosModule === 'hardware'
-                ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
-                : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
-            }`}
-          >
-            <Cpu className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Hardware & Peripherals</span>
-          </button>
+          {canAccessBilling && (
+            <button
+              type="button"
+              onClick={() => setShowQuotationModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 transition-all cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-purple-600" />
+              <span>Quotations ({quotations.length})</span>
+            </button>
+          )}
+
+          {canManagePosStore && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActivePosModule('staff')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                  activePosModule === 'staff'
+                    ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
+                    : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 text-blue-700" />
+                <span>Staff Roles</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActivePosModule('pickup_qr')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                  activePosModule === 'pickup_qr'
+                    ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
+                    : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Pickup QR &amp; Orders</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActivePosModule('hardware')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer ${
+                  activePosModule === 'hardware'
+                    ? 'bg-sky-200 text-sky-950 border-2 border-yellow-400 font-black shadow-xs'
+                    : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-2 border-yellow-200/80 font-bold'
+                }`}
+              >
+                <Cpu className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Hardware & Peripherals</span>
+              </button>
+            </>
+          )}
         </div>
 
         <div className="hidden md:flex items-center gap-2 text-[11px] text-slate-500 shrink-0 font-mono">
@@ -1943,6 +2089,48 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
           setActivePosModule('terminal');
         }}
         onClose={() => setActivePosModule('terminal')}
+      />
+    </div>
+  )}
+
+  {/* POS QUICK EAN & LOOSE WEIGHT-BASED ITEM LISTING */}
+  {activePosModule === 'quick_list' && canAccessQuickList && (
+    <div className="flex-1 overflow-y-auto bg-slate-50">
+      <POSQuickListPanel
+        outletId={effectiveStoreId}
+        outletName={effectiveStoreOutlet?.name || 'Store Outlet'}
+        canToggleStorefrontVisibility={canManagePosStore}
+        onListed={(prod) => showNotification(`${prod.name} saved (POS only).`, 'success')}
+      />
+    </div>
+  )}
+
+  {/* POS STAFF ROLES MANAGEMENT */}
+  {activePosModule === 'staff' && canManagePosStore && (
+    <div className="flex-1 overflow-y-auto bg-slate-50">
+      <POSStaffAndQrPanel
+        mode="staff"
+        outletId={effectiveStoreId}
+        outletName={effectiveStoreOutlet?.name || 'Store Outlet'}
+        outletAddress={effectiveStoreOutlet?.address}
+      />
+    </div>
+  )}
+
+  {/* STORE PICKUP QR CODE & SCHEDULED PICKUP ORDERS */}
+  {activePosModule === 'pickup_qr' && canManagePosStore && (
+    <div className="flex-1 overflow-y-auto bg-slate-50">
+      <POSStaffAndQrPanel
+        mode="pickup_qr"
+        outletId={effectiveStoreId}
+        outletName={effectiveStoreOutlet?.name || 'Store Outlet'}
+        outletAddress={`${effectiveStoreOutlet?.address || ''}, ${effectiveStoreOutlet?.city || ''} ${effectiveStoreOutlet?.pincode || ''}`}
+        onOpenPickupStorefront={() => {
+          setPickupStoreQrOutletId(effectiveStoreId);
+          setActiveStoreMode('pickup');
+          onClose?.();
+          setActiveModal(null);
+        }}
       />
     </div>
   )}
@@ -3321,6 +3509,15 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
           </div>
         </div>
       )}
+      <POSWeightPickerModal
+        product={weightPickerProduct}
+        availableStock={weightPickerProduct ? storeStockMap.get(weightPickerProduct.id)?.available : undefined}
+        onConfirm={(prod, qty) => {
+          commitProductToCart(prod, qty);
+          showNotification(`Added ${qty} ${prod.saleUnit || 'kg'} ${prod.name}`, 'success');
+        }}
+        onClose={() => setWeightPickerProduct(null)}
+      />
     </div>
   );
 };

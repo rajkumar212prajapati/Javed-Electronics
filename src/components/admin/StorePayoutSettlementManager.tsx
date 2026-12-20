@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   StoreChargeSettings,
   StorePayoutRequest,
@@ -59,6 +60,7 @@ export const StorePayoutSettlementManager: React.FC = () => {
     rejectStorePayoutRequest,
     runWeeklyStorePayoutBatch,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
   const lockedStoreId = !isSuperAdmin ? currentUser?.storeId || activeOutletId : null;
@@ -247,21 +249,29 @@ export const StorePayoutSettlementManager: React.FC = () => {
   };
 
   const handleRaiseRequest = () => {
-    const res = raiseStorePayoutRequest({
-      outletId: effectiveOutletId,
-      orderIds: selectedOrderIds,
-      rtoOrderIds: selectedRtoOrderIds,
-      payoutCycleLabel: requestNote.trim() || undefined,
+    void confirmAction({
+      action: `raise store payout request for ${selectedOrderIds.length} order(s) (${formatINR(selectionTotals.netPayout)})`,
+      module: 'finance_accounting',
+      targetId: effectiveOutletId,
+      onConfirm: () => {
+        const res = raiseStorePayoutRequest({
+          outletId: effectiveOutletId,
+          orderIds: selectedOrderIds,
+          rtoOrderIds: selectedRtoOrderIds,
+          payoutCycleLabel: requestNote.trim() || undefined,
+        });
+        if (res.success) {
+          setSelectedOrderIds([]);
+          setSelectedRtoOrderIds([]);
+          setRequestNote('');
+          showToast(res.message, 'success');
+          setSubTab('requests');
+        } else {
+          showToast(res.message, 'error');
+        }
+        return res;
+      },
     });
-    if (res.success) {
-      setSelectedOrderIds([]);
-      setSelectedRtoOrderIds([]);
-      setRequestNote('');
-      showToast(res.message, 'success');
-      setSubTab('requests');
-    } else {
-      showToast(res.message, 'error');
-    }
   };
 
   const openReleaseModal = (req: StorePayoutRequest) => {
@@ -278,44 +288,76 @@ export const StorePayoutSettlementManager: React.FC = () => {
   const handleConfirmRelease = (e: React.FormEvent) => {
     e.preventDefault();
     if (!releasingRequest) return;
-    const res = releaseStorePayoutRequest(releasingRequest.id, {
-      commissionAmount: releaseCommission,
-      handlingCharges: releaseHandling,
-      platformCharges: releasePlatform,
-      rtoCharges: releaseRto,
-      otherDeductions: releaseOther,
-      utrNumber: releaseUtr.trim() || `UTR-${Date.now().toString().slice(-8)}`,
-      adminNotes: releaseNotes.trim() || undefined,
+    const req = releasingRequest;
+    void confirmAction({
+      action: `release store payout ${req.id} (UTR ${releaseUtr.trim() || 'auto'})`,
+      module: 'finance_accounting',
+      targetId: req.id,
+      onConfirm: () => {
+        const res = releaseStorePayoutRequest(req.id, {
+          commissionAmount: releaseCommission,
+          handlingCharges: releaseHandling,
+          platformCharges: releasePlatform,
+          rtoCharges: releaseRto,
+          otherDeductions: releaseOther,
+          utrNumber: releaseUtr.trim() || `UTR-${Date.now().toString().slice(-8)}`,
+          adminNotes: releaseNotes.trim() || undefined,
+        });
+        if (res.success) {
+          showToast(res.message, 'success');
+          setReleasingRequest(null);
+        } else {
+          showToast(res.message, 'error');
+        }
+        return res;
+      },
     });
-    if (res.success) {
-      showToast(res.message, 'success');
-      setReleasingRequest(null);
-    } else {
-      showToast(res.message, 'error');
-    }
   };
 
   const handleConfirmReject = (requestId: string) => {
-    const res = rejectStorePayoutRequest(requestId, rejectReason.trim() || 'Discrepancy found during audit');
-    if (res.success) {
-      showToast(res.message, 'success');
-      setRejectingId(null);
-      setRejectReason('');
-    } else {
-      showToast(res.message, 'error');
-    }
+    void confirmAction({
+      action: `reject store payout request ${requestId}`,
+      module: 'finance_accounting',
+      targetId: requestId,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = rejectStorePayoutRequest(requestId, rejectReason.trim() || 'Discrepancy found during audit');
+        if (res.success) {
+          showToast(res.message, 'success');
+          setRejectingId(null);
+          setRejectReason('');
+        } else {
+          showToast(res.message, 'error');
+        }
+        return res;
+      },
+    });
   };
 
   const handleSaveChargeSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    updateStoreChargeSettings(chargeDraft);
-    showToast('Commission, Platform, Handling, RTO & Weekly Payout settings saved and applied live!', 'success');
+    void confirmAction({
+      action: 'save store commission, platform, handling, RTO, and weekly payout settings',
+      module: 'finance_accounting',
+      onConfirm: () => {
+        updateStoreChargeSettings(chargeDraft);
+        showToast('Commission, Platform, Handling, RTO & Weekly Payout settings saved and applied live!', 'success');
+        return { success: true, message: 'Store charge settings saved.' };
+      },
+    });
   };
 
   const handleRunWeeklyBatch = () => {
-    const res = runWeeklyStorePayoutBatch();
-    showToast(res.message, res.createdCount > 0 ? 'success' : 'error');
-    if (res.createdCount > 0) setSubTab('requests');
+    void confirmAction({
+      action: 'run weekly store payout batch across eligible stores',
+      module: 'finance_accounting',
+      onConfirm: () => {
+        const res = runWeeklyStorePayoutBatch();
+        showToast(res.message, res.createdCount > 0 ? 'success' : 'error');
+        if (res.createdCount > 0) setSubTab('requests');
+        return { success: res.createdCount > 0, message: res.message };
+      },
+    });
   };
 
   // KPI metrics
@@ -349,15 +391,12 @@ export const StorePayoutSettlementManager: React.FC = () => {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                Store Payout Structure (Delivery + {holdingDays} Days)
+                Store Payouts
               </h2>
-              <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-extrabold uppercase">
-                Weekly Payout: {storeWeeklyDay}
+              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold">
+                Delivery + {holdingDays}d · {storeWeeklyDay}
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Stores can raise payouts strictly for orders completed <strong>Delivered + {holdingDays} Days</strong>. All Admin deductions (Commission, Handling, Platform &amp; RTO) are 100% itemized and visible to stores.
-            </p>
           </div>
         </div>
 

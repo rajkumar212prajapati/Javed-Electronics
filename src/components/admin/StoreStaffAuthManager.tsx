@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   Role,
   UserAccount,
@@ -66,6 +67,7 @@ export const StoreStaffAuthManager: React.FC = () => {
     liftAccountSanction,
     currentRole,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin' || currentUser.role === 'super_admin';
   const myStoreId = isSuperAdmin
@@ -108,7 +110,6 @@ export const StoreStaffAuthManager: React.FC = () => {
   // Password reset inline state
   const [editingPasswordId, setEditingPasswordId] = useState<string | null>(null);
   const [newPasswordValue, setNewPasswordValue] = useState('');
-  const [deletingAccountId, setDeletingAccountId] = useState<string | null>(null);
   const [rejectingPendingId, setRejectingPendingId] = useState<string | null>(null);
   const [rejectPendingReason, setRejectPendingReason] = useState('');
 
@@ -216,30 +217,38 @@ export const StoreStaffAuthManager: React.FC = () => {
       return;
     }
 
-    const res = createStoreStaffAccount({
-      name: staffName,
-      email: staffEmail,
-      phone: staffPhone,
-      password: staffPassword,
-      role: staffRole,
-      outletId: selectedOutletId || undefined,
-      posCounterCode: staffRole === 'pos_user' ? posCounterCode.trim() || 'POS-01' : undefined,
-    });
+    void confirmAction({
+      action: `create staff account "${staffName.trim()}" (${staffRole})`,
+      module: 'employee_hr',
+      targetId: staffEmail.trim(),
+      onConfirm: () => {
+        const res = createStoreStaffAccount({
+          name: staffName,
+          email: staffEmail,
+          phone: staffPhone,
+          password: staffPassword,
+          role: staffRole,
+          outletId: selectedOutletId || undefined,
+          posCounterCode: staffRole === 'pos_user' ? posCounterCode.trim() || 'POS-01' : undefined,
+        });
 
-    if (res.success) {
-      setFeedbackMsg({ type: 'success', text: res.message });
-      setCreateModalError(null);
-      setShowCreateModal(false);
-      setStaffName('');
-      setStaffEmail('');
-      setStaffPhone('+91 ');
-      setStaffPassword('store123');
-      setPosCounterCode('POS-01');
-      setTimeout(() => setFeedbackMsg(null), 4000);
-    } else {
-      setCreateModalError(res.message);
-      setFeedbackMsg({ type: 'error', text: res.message });
-    }
+        if (res.success) {
+          setFeedbackMsg({ type: 'success', text: res.message });
+          setCreateModalError(null);
+          setShowCreateModal(false);
+          setStaffName('');
+          setStaffEmail('');
+          setStaffPhone('+91 ');
+          setStaffPassword('store123');
+          setPosCounterCode('POS-01');
+          setTimeout(() => setFeedbackMsg(null), 4000);
+        } else {
+          setCreateModalError(res.message);
+          setFeedbackMsg({ type: 'error', text: res.message });
+        }
+        return res;
+      },
+    });
   };
 
   // Copy credentials helper
@@ -269,11 +278,20 @@ Login URL: ${window.location.origin}`;
   // Save new password
   const handleSaveNewPassword = (id: string) => {
     if (!newPasswordValue.trim()) return;
-    updateStoreStaffAccount(id, { password: newPasswordValue.trim() });
-    setEditingPasswordId(null);
-    setNewPasswordValue('');
-    setFeedbackMsg({ type: 'success', text: 'Password updated successfully!' });
-    setTimeout(() => setFeedbackMsg(null), 3000);
+    const targetAcc = accounts.find((a) => a.id === id);
+    void confirmAction({
+      action: `update login password for ${targetAcc?.name || 'staff account'}`,
+      module: 'employee_hr',
+      targetId: id,
+      onConfirm: () => {
+        const res = updateStoreStaffAccount(id, { password: newPasswordValue.trim() });
+        setEditingPasswordId(null);
+        setNewPasswordValue('');
+        setFeedbackMsg({ type: 'success', text: 'Password updated successfully!' });
+        setTimeout(() => setFeedbackMsg(null), 3000);
+        return res;
+      },
+    });
   };
 
   // Open Sanction Modal
@@ -303,42 +321,67 @@ Login URL: ${window.location.origin}`;
     }
 
     if (targetStatus === 'active') {
-      const res = liftAccountSanction(sanctionModalAccount.id, sanctionReason);
-      setFeedbackMsg({ type: 'success', text: res.message });
-      setSanctionModalAccount(null);
-      setTimeout(() => setFeedbackMsg(null), 4000);
+      void confirmAction({
+        action: `lift account sanction and reactivate ${sanctionModalAccount.name}`,
+        module: 'employee_hr',
+        targetId: sanctionModalAccount.id,
+        onConfirm: () => {
+          const res = liftAccountSanction(sanctionModalAccount.id, sanctionReason);
+          setFeedbackMsg({ type: 'success', text: res.message });
+          setSanctionModalAccount(null);
+          setTimeout(() => setFeedbackMsg(null), 4000);
+          return res;
+        },
+      });
       return;
     }
 
     const expiresAt = computeExpiryIso(sanctionDuration, customExpiryDate);
 
-    const res = applyAccountSanction(sanctionModalAccount.id, {
-      status: targetStatus,
-      reason: sanctionReason.trim(),
-      duration: sanctionDuration,
-      expiresAt,
-      reVerificationRequirements:
-        targetStatus === 're_verification' || selectedRequirements.length > 0
-          ? selectedRequirements
-          : undefined,
-      notes: sanctionInternalNotes.trim() || undefined,
+    void confirmAction({
+      action: `apply "${targetStatus.replace(/_/g, ' ')}" sanction to ${sanctionModalAccount.name}`,
+      module: 'employee_hr',
+      targetId: sanctionModalAccount.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = applyAccountSanction(sanctionModalAccount.id, {
+          status: targetStatus,
+          reason: sanctionReason.trim(),
+          duration: sanctionDuration,
+          expiresAt,
+          reVerificationRequirements:
+            targetStatus === 're_verification' || selectedRequirements.length > 0
+              ? selectedRequirements
+              : undefined,
+          notes: sanctionInternalNotes.trim() || undefined,
+        });
+
+        if (res.success) {
+          setFeedbackMsg({ type: 'success', text: res.message });
+          setSanctionModalAccount(null);
+        } else {
+          setFeedbackMsg({ type: 'error', text: res.message });
+        }
+
+        setTimeout(() => setFeedbackMsg(null), 4000);
+        return res;
+      },
     });
-
-    if (res.success) {
-      setFeedbackMsg({ type: 'success', text: res.message });
-      setSanctionModalAccount(null);
-    } else {
-      setFeedbackMsg({ type: 'error', text: res.message });
-    }
-
-    setTimeout(() => setFeedbackMsg(null), 4000);
   };
 
   // 1-Click Lift Sanction / Restore to Active
   const handleQuickLiftSanction = (acc: UserAccount) => {
-    const res = liftAccountSanction(acc.id, 'Sanction lifted directly by Super Admin.');
-    setFeedbackMsg({ type: 'success', text: res.message });
-    setTimeout(() => setFeedbackMsg(null), 4000);
+    void confirmAction({
+      action: `lift sanction and restore account for ${acc.name}`,
+      module: 'employee_hr',
+      targetId: acc.id,
+      onConfirm: () => {
+        const res = liftAccountSanction(acc.id, 'Sanction lifted directly by Super Admin.');
+        setFeedbackMsg({ type: 'success', text: res.message });
+        setTimeout(() => setFeedbackMsg(null), 4000);
+        return res;
+      },
+    });
   };
 
   // Format Status Badge
@@ -453,13 +496,10 @@ Login URL: ${window.location.origin}`;
               Store Staff Accounts: {scopedStoreAccounts.length}
             </span>
           </div>
-          <h2 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
-            <KeyRound className="w-5 h-5 text-blue-600 shrink-0" />
-            <span>User &amp; Staff Account Governance ({activeOutlet?.name || 'Selected Store'})</span>
+          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-slate-700 shrink-0" />
+            <span>Staff Accounts · {activeOutlet?.name || 'Selected Store'}</span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5 max-w-2xl">
-            Isolated staff and operational credentials for {activeOutlet?.name || 'the selected store'}.
-          </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -576,14 +616,23 @@ Login URL: ${window.location.origin}`;
                       <button
                         type="button"
                         onClick={() => {
-                          const res = rejectStaffAccountByAdmin(
-                            reqAcc.id,
-                            rejectPendingReason.trim() || 'Rejected by Super Admin during access review.'
-                          );
-                          setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
-                          setRejectingPendingId(null);
-                          setRejectPendingReason('');
-                          setTimeout(() => setFeedbackMsg(null), 4000);
+                          void confirmAction({
+                            action: `reject pending staff access request for ${reqAcc.name}`,
+                            module: 'employee_hr',
+                            targetId: reqAcc.id,
+                            variant: 'danger',
+                            onConfirm: () => {
+                              const res = rejectStaffAccountByAdmin(
+                                reqAcc.id,
+                                rejectPendingReason.trim() || 'Rejected by Super Admin during access review.'
+                              );
+                              setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
+                              setRejectingPendingId(null);
+                              setRejectPendingReason('');
+                              setTimeout(() => setFeedbackMsg(null), 4000);
+                              return res;
+                            },
+                          });
                         }}
                         className="flex-1 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold cursor-pointer"
                       >
@@ -606,9 +655,17 @@ Login URL: ${window.location.origin}`;
                     <button
                       type="button"
                       onClick={() => {
-                        const res = approveStaffAccountByAdmin(reqAcc.id, 'Approved by Super Admin');
-                        setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
-                        setTimeout(() => setFeedbackMsg(null), 4500);
+                        void confirmAction({
+                          action: `approve and activate staff login for ${reqAcc.name}`,
+                          module: 'employee_hr',
+                          targetId: reqAcc.id,
+                          onConfirm: () => {
+                            const res = approveStaffAccountByAdmin(reqAcc.id, 'Approved by Super Admin');
+                            setFeedbackMsg({ type: res.success ? 'success' : 'error', text: res.message });
+                            setTimeout(() => setFeedbackMsg(null), 4500);
+                            return res;
+                          },
+                        });
                       }}
                       className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                     >
@@ -1092,38 +1149,27 @@ Login URL: ${window.location.origin}`;
                     )}
 
                     {!isSuperAdminRole && (
-                      deletingAccountId === acc.id ? (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              deleteStoreStaffAccount(acc.id);
-                              setDeletingAccountId(null);
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void confirmAction({
+                            action: `delete staff account "${acc.name}" (${acc.email})`,
+                            module: 'employee_hr',
+                            targetId: acc.id,
+                            variant: 'danger',
+                            onConfirm: () => {
+                              const res = deleteStoreStaffAccount(acc.id);
                               setFeedbackMsg({ type: 'success', text: 'Account deleted.' });
                               setTimeout(() => setFeedbackMsg(null), 3000);
-                            }}
-                            className="text-[10px] font-bold text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded cursor-pointer"
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletingAccountId(null)}
-                            className="text-[10px] text-slate-500 cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setDeletingAccountId(acc.id)}
-                          className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer"
-                          title="Delete Account"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )
+                              return res;
+                            },
+                          });
+                        }}
+                        className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer"
+                        title="Delete Account"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     )}
                   </div>
                 </div>

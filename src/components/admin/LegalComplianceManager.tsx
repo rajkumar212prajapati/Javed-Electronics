@@ -69,6 +69,7 @@ import {
   ComplianceGovernancePanels,
   type GovernancePanelTab,
 } from './ComplianceGovernancePanels';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 
 interface LegalComplianceManagerProps {
   currentAdminId: string;
@@ -91,14 +92,6 @@ type ComplianceSubTab =
   | 'exports'
   | 'retention'
   | GovernancePanelTab;
-
-interface ConfirmDialogState {
-  title: string;
-  message: string;
-  confirmLabel: string;
-  tone: 'primary' | 'amber' | 'danger';
-  onConfirm: () => Promise<void>;
-}
 
 const STATUS_BADGE: Record<string, string> = {
   published: 'bg-emerald-50 text-emerald-800 border-emerald-200',
@@ -135,14 +128,11 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
   permissions,
   onShowToast,
 }) => {
+  const { confirmAction } = useActionConfirmation();
   const [subTab, setSubTab] = useState<ComplianceSubTab>('documents');
   const [governanceRefreshSignal, setGovernanceRefreshSignal] = useState(0);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
-
-  // Confirm Dialog
-  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
-  const [confirmBusy, setConfirmBusy] = useState(false);
 
   // =========================================================================
   // SUB-TAB 1: MANAGE LEGAL DOCUMENTS (CMS)
@@ -411,140 +401,157 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
     }
   };
 
-  const handleSaveEditor = async (andPublish: boolean) => {
+  const handleSaveEditor = (andPublish: boolean) => {
     if (!editorTitle.trim() || editorTitle.trim().length < 3) {
       notify('Document title must be at least 3 characters.', 'error');
       return;
     }
-    setEditorSaving(true);
-    try {
-      let savedVersion: LegalDocumentVersion;
-      if (editorMode === 'new') {
-        const res = await createAdminLegalDocumentDraft({
-          title: editorTitle.trim(),
-          documentType: editorDocType,
-          contentHtml: editorContentHtml,
-          effectiveDate: editorEffectiveDate,
-          isMandatory: editorIsMandatory,
-        });
-        savedVersion = res.version;
-      } else if (editingVersionId) {
-        const res = await updateAdminLegalDraft(editingVersionId, {
-          title: editorTitle.trim(),
-          contentHtml: editorContentHtml,
-          effectiveDate: editorEffectiveDate,
-          isMandatory: editorIsMandatory,
-        });
-        savedVersion = res.version;
-      } else {
-        throw new Error('Missing draft version identifier.');
-      }
+    void confirmAction({
+      action: andPublish
+        ? `save and publish legal document "${editorTitle.trim()}" live`
+        : `${editorMode === 'new' ? 'create' : 'update'} draft legal document "${editorTitle.trim()}"`,
+      module: 'legal_compliance',
+      targetId: editingVersionId || editorDocType,
+      onConfirm: async () => {
+        setEditorSaving(true);
+        try {
+          let savedVersion: LegalDocumentVersion;
+          if (editorMode === 'new') {
+            const res = await createAdminLegalDocumentDraft({
+              title: editorTitle.trim(),
+              documentType: editorDocType,
+              contentHtml: editorContentHtml,
+              effectiveDate: editorEffectiveDate,
+              isMandatory: editorIsMandatory,
+            });
+            savedVersion = res.version;
+          } else if (editingVersionId) {
+            const res = await updateAdminLegalDraft(editingVersionId, {
+              title: editorTitle.trim(),
+              contentHtml: editorContentHtml,
+              effectiveDate: editorEffectiveDate,
+              isMandatory: editorIsMandatory,
+            });
+            savedVersion = res.version;
+          } else {
+            throw new Error('Missing draft version identifier.');
+          }
 
-      if (andPublish) {
-        const pub = await publishAdminLegalVersion(savedVersion.id);
-        notify(`Published "${pub.version.title}" v${pub.version.versionNumber} live.`);
-      } else {
-        notify(`Saved Draft v${savedVersion.versionNumber} safely.`);
-      }
-      setEditorOpen(false);
-      await loadDocuments();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to save legal document.', 'error');
-    } finally {
-      setEditorSaving(false);
-    }
-  };
-
-  const requestConfirmation = (config: ConfirmDialogState) => {
-    setConfirmDialog(config);
-  };
-
-  const executeConfirmedAction = async () => {
-    if (!confirmDialog) return;
-    setConfirmBusy(true);
-    try {
-      await confirmDialog.onConfirm();
-      setConfirmDialog(null);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Action failed.', 'error');
-    } finally {
-      setConfirmBusy(false);
-    }
+          if (andPublish) {
+            const pub = await publishAdminLegalVersion(savedVersion.id);
+            notify(`Published "${pub.version.title}" v${pub.version.versionNumber} live.`);
+          } else {
+            notify(`Saved Draft v${savedVersion.versionNumber} safely.`);
+          }
+          setEditorOpen(false);
+          await loadDocuments();
+          return { success: true, message: andPublish ? 'Legal document published.' : 'Draft saved.' };
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to save legal document.', 'error');
+          throw err;
+        } finally {
+          setEditorSaving(false);
+        }
+      },
+    });
   };
 
   const handlePublishVersion = (doc: LegalDocument, version: LegalDocumentVersion) => {
-    requestConfirmation({
-      title: `Publish ${version.title} (v${version.versionNumber})?`,
-      message: doc.isMandatory
-        ? `Publishing v${version.versionNumber} will lock this content permanently with a SHA-256 hash, archive the previous published version, and require users to accept v${version.versionNumber} before continuing.`
-        : `Publishing v${version.versionNumber} will make it live immediately and archive the previous version. Because this document is optional, existing users will not be forced to re-accept.`,
-      confirmLabel: `Publish v${version.versionNumber} Now`,
-      tone: 'primary',
+    void confirmAction({
+      action: `publish legal document "${version.title}" v${version.versionNumber}${doc.isMandatory ? ' (mandatory re-acceptance)' : ''}`,
+      module: 'legal_compliance',
+      targetId: version.id,
       onConfirm: async () => {
-        await publishAdminLegalVersion(version.id);
-        notify(`Published "${version.title}" v${version.versionNumber}.`);
-        await loadDocuments();
+        try {
+          await publishAdminLegalVersion(version.id);
+          notify(`Published "${version.title}" v${version.versionNumber}.`);
+          await loadDocuments();
+          return { success: true, message: `Published v${version.versionNumber}.` };
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to publish version.', 'error');
+          throw err;
+        }
       },
     });
   };
 
   const handleUnpublishVersion = (version: LegalDocumentVersion) => {
-    requestConfirmation({
-      title: `Unpublish ${version.title} (v${version.versionNumber})?`,
-      message:
-        'This version will no longer appear to customers on legal pages. All historical user consent logs remain preserved.',
-      confirmLabel: 'Unpublish Version',
-      tone: 'amber',
+    void confirmAction({
+      action: `unpublish legal document "${version.title}" v${version.versionNumber}`,
+      module: 'legal_compliance',
+      targetId: version.id,
+      variant: 'danger',
       onConfirm: async () => {
-        await unpublishAdminLegalVersion(version.id);
-        notify(`Unpublished "${version.title}" v${version.versionNumber}.`, 'info');
-        await loadDocuments();
+        try {
+          await unpublishAdminLegalVersion(version.id);
+          notify(`Unpublished "${version.title}" v${version.versionNumber}.`, 'info');
+          await loadDocuments();
+          return { success: true, message: `Unpublished v${version.versionNumber}.` };
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to unpublish version.', 'error');
+          throw err;
+        }
       },
     });
   };
 
   const handleArchiveVersion = (version: LegalDocumentVersion) => {
-    requestConfirmation({
-      title: `Archive ${version.title} (v${version.versionNumber})?`,
-      message:
-        'Archiving marks this version as historical and read-only. Existing consent records referencing this version remain permanently intact.',
-      confirmLabel: 'Archive Version',
-      tone: 'amber',
+    void confirmAction({
+      action: `archive legal document "${version.title}" v${version.versionNumber}`,
+      module: 'legal_compliance',
+      targetId: version.id,
+      variant: 'danger',
       onConfirm: async () => {
-        await archiveAdminLegalVersion(version.id);
-        notify(`Archived "${version.title}" v${version.versionNumber}.`, 'info');
-        await loadDocuments();
+        try {
+          await archiveAdminLegalVersion(version.id);
+          notify(`Archived "${version.title}" v${version.versionNumber}.`, 'info');
+          await loadDocuments();
+          return { success: true, message: `Archived v${version.versionNumber}.` };
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to archive version.', 'error');
+          throw err;
+        }
       },
     });
   };
 
   const handleRestoreVersion = (version: LegalDocumentVersion) => {
-    requestConfirmation({
-      title: `Restore v${version.versionNumber} as a New Published Version?`,
-      message: `Restoring NEVER overwrites history. A brand-new immutable version (v+1) will be created with the exact text of v${version.versionNumber} and published live.`,
-      confirmLabel: 'Restore & Publish New Version',
-      tone: 'primary',
+    void confirmAction({
+      action: `restore "${version.title}" v${version.versionNumber} as a new published version`,
+      module: 'legal_compliance',
+      targetId: version.id,
       onConfirm: async () => {
-        const res = await restoreAdminLegalVersion(version.id);
-        notify(
-          `Restored content from v${version.versionNumber} as new live version v${res.version.versionNumber}.`
-        );
-        await loadDocuments();
+        try {
+          const res = await restoreAdminLegalVersion(version.id);
+          notify(
+            `Restored content from v${version.versionNumber} as new live version v${res.version.versionNumber}.`
+          );
+          await loadDocuments();
+          return { success: true, message: `Restored as v${res.version.versionNumber}.` };
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to restore version.', 'error');
+          throw err;
+        }
       },
     });
   };
 
   const handleDeleteDraft = (version: LegalDocumentVersion) => {
-    requestConfirmation({
-      title: `Delete Draft v${version.versionNumber}?`,
-      message:
-        'Only unreferenced drafts can be deleted. Published versions and versions with user consent logs are permanently protected.',
-      confirmLabel: 'Delete Draft Permanently',
-      tone: 'danger',
+    void confirmAction({
+      action: `permanently delete legal draft "${version.title}" v${version.versionNumber}`,
+      module: 'legal_compliance',
+      targetId: version.id,
+      variant: 'danger',
       onConfirm: async () => {
-        await deleteAdminLegalDraft(version.id);
-        notify(`Deleted unreferenced draft v${version.versionNumber}.`, 'info');
-        await loadDocuments();
+        try {
+          await deleteAdminLegalDraft(version.id);
+          notify(`Deleted unreferenced draft v${version.versionNumber}.`, 'info');
+          await loadDocuments();
+          return { success: true, message: `Deleted draft v${version.versionNumber}.` };
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to delete draft.', 'error');
+          throw err;
+        }
       },
     });
   };
@@ -577,23 +584,33 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
     }
   };
 
-  const handleToggleLegalHold = async (consentId: string, nextHold: boolean) => {
-    try {
-      await toggleAdminConsentLegalHold(
-        consentId,
-        nextHold,
-        nextHold ? 'Protected under compliance legal hold' : undefined
-      );
-      notify(
-        nextHold
-          ? 'Legal Hold enabled — record is permanently shielded from retention cleanup.'
-          : 'Legal Hold removed from consent record.',
-        'info'
-      );
-      await loadTracker();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to update legal hold.', 'error');
-    }
+  const handleToggleLegalHold = (consentId: string, nextHold: boolean) => {
+    void confirmAction({
+      action: `${nextHold ? 'enable' : 'remove'} legal hold on consent record ${consentId}`,
+      module: 'legal_compliance',
+      targetId: consentId,
+      variant: nextHold ? 'default' : 'danger',
+      onConfirm: async () => {
+        try {
+          await toggleAdminConsentLegalHold(
+            consentId,
+            nextHold,
+            nextHold ? 'Protected under compliance legal hold' : undefined
+          );
+          notify(
+            nextHold
+              ? 'Legal Hold enabled — record is permanently shielded from retention cleanup.'
+              : 'Legal Hold removed from consent record.',
+            'info'
+          );
+          await loadTracker();
+          return { success: true, message: nextHold ? 'Legal Hold enabled.' : 'Legal Hold removed.' };
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to update legal hold.', 'error');
+          throw err;
+        }
+      },
+    });
   };
 
   const handleExportXlsx = async () => {
@@ -649,47 +666,63 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
   // =========================================================================
   // RETENTION ACTIONS
   // =========================================================================
-  const handleSaveRetention = async () => {
-    setRetentionSaving(true);
-    try {
-      const updated = await updateAdminLegalRetention({
-        retentionDays: retDaysInput,
-        autoCleanupEnabled: retAutoCleanupInput,
-        preserveActiveVersionConsents: retPreserveActiveInput,
-        preserveLegalHold: retPreserveHoldInput,
-        dpdpReviewAcknowledged: retDpdpAckInput,
-        dpdpReviewNotes: retDpdpNotesInput,
-      });
-      if (updated?.settings) setRetentionSettings(updated.settings);
-      setRetentionRuns(Array.isArray(updated?.runs) ? updated.runs : []);
-      setEligiblePreviewCount(typeof updated?.eligiblePreviewCount === 'number' ? updated.eligiblePreviewCount : 0);
-      setProtectedCount(typeof updated?.protectedCount === 'number' ? updated.protectedCount : 0);
-      notify('Retention & DPDP compliance settings saved.');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to save retention settings.', 'error');
-    } finally {
-      setRetentionSaving(false);
-    }
+  const handleSaveRetention = () => {
+    void confirmAction({
+      action: `update DPDP data retention settings (${retDaysInput} days)`,
+      module: 'legal_compliance',
+      targetId: 'dpdp_retention_settings',
+      onConfirm: async () => {
+        setRetentionSaving(true);
+        try {
+          const updated = await updateAdminLegalRetention({
+            retentionDays: retDaysInput,
+            autoCleanupEnabled: retAutoCleanupInput,
+            preserveActiveVersionConsents: retPreserveActiveInput,
+            preserveLegalHold: retPreserveHoldInput,
+            dpdpReviewAcknowledged: retDpdpAckInput,
+            dpdpReviewNotes: retDpdpNotesInput,
+          });
+          if (updated?.settings) setRetentionSettings(updated.settings);
+          setRetentionRuns(Array.isArray(updated?.runs) ? updated.runs : []);
+          setEligiblePreviewCount(typeof updated?.eligiblePreviewCount === 'number' ? updated.eligiblePreviewCount : 0);
+          setProtectedCount(typeof updated?.protectedCount === 'number' ? updated.protectedCount : 0);
+          notify('Retention & DPDP compliance settings saved.');
+          return { success: true, message: 'Retention settings saved.' };
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Failed to save retention settings.', 'error');
+          throw err;
+        } finally {
+          setRetentionSaving(false);
+        }
+      },
+    });
   };
 
   const handleRunCleanupNow = () => {
-    requestConfirmation({
-      title: 'Run Safe Retention Cleanup Now?',
-      message: `This will only remove expired, superseded consent records older than ${retDaysInput} days. Active-version consents, records on Legal Hold, and records before their retention deadline are strictly protected. Currently eligible: ${eligiblePreviewCount} record(s).`,
-      confirmLabel: 'Execute Safe Cleanup',
-      tone: 'amber',
+    void confirmAction({
+      action: `run DPDP retention cleanup for ${eligiblePreviewCount} eligible expired consent record(s)`,
+      module: 'legal_compliance',
+      targetId: 'dpdp_retention_cleanup',
+      variant: 'danger',
       onConfirm: async () => {
-        const res = await runAdminLegalRetentionCleanup();
-        if (res?.settings) setRetentionSettings(res.settings);
-        setRetentionRuns(Array.isArray(res?.runs) ? res.runs : []);
-        setEligiblePreviewCount(typeof res?.eligiblePreviewCount === 'number' ? res.eligiblePreviewCount : 0);
-        setProtectedCount(typeof res?.protectedCount === 'number' ? res.protectedCount : 0);
-        if (res?.run?.status === 'skipped') {
-          notify(res.run.errorMessage || 'Cleanup skipped pending DPDP review.', 'error');
-        } else {
-          notify(
-            `Cleanup finished: ${res?.run?.deletedCount ?? 0} expired record(s) removed, ${res?.run?.preservedCount ?? 0} protected.`
-          );
+        try {
+          const res = await runAdminLegalRetentionCleanup();
+          if (res?.settings) setRetentionSettings(res.settings);
+          setRetentionRuns(Array.isArray(res?.runs) ? res.runs : []);
+          setEligiblePreviewCount(typeof res?.eligiblePreviewCount === 'number' ? res.eligiblePreviewCount : 0);
+          setProtectedCount(typeof res?.protectedCount === 'number' ? res.protectedCount : 0);
+          if (res?.run?.status === 'skipped') {
+            notify(res.run.errorMessage || 'Cleanup skipped pending DPDP review.', 'error');
+            return { success: false, message: res.run.errorMessage || 'Cleanup skipped.' };
+          } else {
+            notify(
+              `Cleanup finished: ${res?.run?.deletedCount ?? 0} expired record(s) removed, ${res?.run?.preservedCount ?? 0} protected.`
+            );
+            return { success: true, message: 'Retention cleanup completed.' };
+          }
+        } catch (err) {
+          notify(err instanceof Error ? err.message : 'Cleanup failed.', 'error');
+          throw err;
         }
       },
     });
@@ -709,11 +742,8 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
               </div>
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">
-                  Legal Compliance &amp; User Consent Center
+                  Legal &amp; Compliance
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Immutable legal document versioning, mandatory consent enforcement, XLSX audit exports, and DPDP-aware retention.
-                </p>
               </div>
             </div>
           </div>
@@ -757,8 +787,7 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
         {/* Inline Server Admin Unlock Card when Bearer token is missing or expired */}
         <div className="mt-3">
           <ServerAdminSessionUnlockCard
-            title="Unlock Server Admin Session for Legal Compliance"
-            description="Legal documents, consent logs, grievances, DPDP deletion requests, and compliance scanners are protected by server-side RBAC. Unlock your server admin session once to load live data."
+            title="Legal & Compliance"
             onUnlocked={() => {
               setBannerError(null);
               if (subTab === 'documents') void loadDocuments();
@@ -2076,41 +2105,6 @@ export const LegalComplianceManager: React.FC<LegalComplianceManagerProps> = ({
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* INLINE CONFIRMATION DIALOG (ZERO window.confirm)                   */}
-      {/* ================================================================= */}
-      {confirmDialog && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4">
-            <h4 className="text-sm font-extrabold text-slate-900">{confirmDialog.title}</h4>
-            <p className="text-xs text-slate-600 leading-relaxed">{confirmDialog.message}</p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={confirmBusy}
-                onClick={() => setConfirmDialog(null)}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={confirmBusy}
-                onClick={() => void executeConfirmedAction()}
-                className={`px-4 py-2 text-xs font-bold text-white rounded-lg disabled:opacity-50 ${
-                  confirmDialog.tone === 'danger'
-                    ? 'bg-rose-600 hover:bg-rose-700'
-                    : confirmDialog.tone === 'amber'
-                      ? 'bg-amber-600 hover:bg-amber-700'
-                      : 'bg-emerald-700 hover:bg-emerald-800'
-                }`}
-              >
-                {confirmBusy ? 'Processing...' : confirmDialog.confirmLabel}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

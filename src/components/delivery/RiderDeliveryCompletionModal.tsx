@@ -31,6 +31,7 @@ import { getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
 import { isOrderEligibleForOpenBox, OPEN_BOX_TERMS } from '../../utils/openBoxDelivery';
 import { OpenBoxDeliveryModal } from '../orders/OpenBoxDeliveryModal';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { isNoRiderCodModel } from '../../utils/settlementCalculator';
 import { generateQrDataUrl } from '../../utils/qrcode';
 
@@ -79,6 +80,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
   onDeliveryCompleted,
 }) => {
   const { requestDeliveryApprovalWithoutOtp, outlets, products, settings } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const resolveItemImage = (item: Order['items'][number]) => {
     if (item.image && item.image.trim()) return item.image;
@@ -327,18 +329,26 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
       return;
     }
 
-    requestDeliveryApprovalWithoutOtp({
-      orderId: order.id,
-      riderId: rider.id,
-      riderName: rider.name,
-      riderPhone: rider.phone,
-      podImageUrl,
-      note: deliveryNote || 'Handed over at customer doorstep (Customer declined OTP)',
-      collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
-      paymentMethodCollected,
-    });
+    void confirmAction({
+      action: `submit OTP-bypass delivery approval request for order ${order.id}`,
+      module: 'rider_delivery',
+      targetId: order.id,
+      onConfirm: () => {
+        requestDeliveryApprovalWithoutOtp({
+          orderId: order.id,
+          riderId: rider.id,
+          riderName: rider.name,
+          riderPhone: rider.phone,
+          podImageUrl,
+          note: deliveryNote || 'Handed over at customer doorstep (Customer declined OTP)',
+          collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
+          paymentMethodCollected,
+        });
 
-    setStep(5);
+        setStep(5);
+        return { success: true, message: `Approval request submitted for order ${order.id}.` };
+      },
+    });
   };
 
   // Step 3 -> Mark Delivered! (Feedback is collected in Customer App)
@@ -347,54 +357,69 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
       return;
     }
 
-    onDeliveryCompleted({
-      collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
-      paymentMethodCollected,
-      paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
-      receiverName: receiverName || order.customer.name,
-      note:
-        deliveryNote ||
-        (customerDeniedOtp
-          ? 'Delivered at doorstep (Customer denied to share OTP)'
-          : 'Handed over package safely'),
-      podImageUrl,
-      deliveryPinEntered: customerDeniedOtp ? 'OTP_DENIED_BY_CUSTOMER' : otpDigits.join(''),
-      verifiedOtp: !customerDeniedOtp && isOtpVerified,
-    });
+    void confirmAction({
+      action: `mark order ${order.id} as delivered`,
+      module: 'rider_delivery',
+      targetId: order.id,
+      onConfirm: () => {
+        onDeliveryCompleted({
+          collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
+          paymentMethodCollected,
+          paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
+          receiverName: receiverName || order.customer.name,
+          note:
+            deliveryNote ||
+            (customerDeniedOtp
+              ? 'Delivered at doorstep (Customer denied to share OTP)'
+              : 'Handed over package safely'),
+          podImageUrl,
+          deliveryPinEntered: customerDeniedOtp ? 'OTP_DENIED_BY_CUSTOMER' : otpDigits.join(''),
+          verifiedOtp: !customerDeniedOtp && isOtpVerified,
+        });
 
-    setStep(5);
+        setStep(5);
+        return { success: true, message: `Order ${order.id} marked as delivered.` };
+      },
+    });
   };
 
   // Step 4 -> Complete with Customer Feedback
   const handleSubmitCustomerFeedback = () => {
-    setIsSubmitting(true);
-    const feedback: CustomerDeliveryFeedback = {
-      rating: customerRating,
-      tags: selectedTags,
-      comment: customerComments.trim() || undefined,
-      submittedAt: new Date().toISOString(),
-    };
+    void confirmAction({
+      action: `complete delivery and submit feedback for order ${order.id}`,
+      module: 'rider_delivery',
+      targetId: order.id,
+      onConfirm: async () => {
+        setIsSubmitting(true);
+        const feedback: CustomerDeliveryFeedback = {
+          rating: customerRating,
+          tags: selectedTags,
+          comment: customerComments.trim() || undefined,
+          submittedAt: new Date().toISOString(),
+        };
 
-    onDeliveryCompleted({
-      collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
-      paymentMethodCollected,
-      paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
-      receiverName: receiverName || order.customer.name,
-      note:
-        deliveryNote ||
-        (customerDeniedOtp
-          ? 'Delivered at doorstep (Customer denied to share OTP)'
-          : 'Handed over package safely'),
-      podImageUrl,
-      deliveryPinEntered: customerDeniedOtp ? 'OTP_DENIED_BY_CUSTOMER' : otpDigits.join(''),
-      verifiedOtp: !customerDeniedOtp && isOtpVerified,
-      feedback,
+        onDeliveryCompleted({
+          collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
+          paymentMethodCollected,
+          paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
+          receiverName: receiverName || order.customer.name,
+          note:
+            deliveryNote ||
+            (customerDeniedOtp
+              ? 'Delivered at doorstep (Customer denied to share OTP)'
+              : 'Handed over package safely'),
+          podImageUrl,
+          deliveryPinEntered: customerDeniedOtp ? 'OTP_DENIED_BY_CUSTOMER' : otpDigits.join(''),
+          verifiedOtp: !customerDeniedOtp && isOtpVerified,
+          feedback,
+        });
+
+        await new Promise((r) => setTimeout(r, 300));
+        setIsSubmitting(false);
+        setStep(5);
+        return { success: true, message: `Delivery completed for order ${order.id}.` };
+      },
     });
-
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setStep(5);
-    }, 600);
   };
 
   // Dynamic reaction texts based on rating

@@ -172,15 +172,7 @@ export const SeoMarketingHub: React.FC = () => {
       <div className="bg-white text-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200/90">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-              <span>SEO &amp; Growth Engine</span>
-              <span aria-hidden="true">·</span>
-              <span>Google Crawler · XML Sitemaps · Backlinks · Ad Pixels</span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-semibold text-slate-900 mt-1">SEO, Crawler &amp; Marketing Hub</h2>
-            <p className="text-xs text-slate-500 max-w-xl mt-1 leading-relaxed">
-              Google crawler indexing directives, live dynamic XML sitemaps, localized backlink management, Google Analytics &amp; Meta tracking pixels, and omnichannel ad ROI tracking for Mumbai Nalasopara 401209.
-            </p>
+            <h2 className="text-lg sm:text-xl font-semibold text-slate-900">SEO &amp; Marketing</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <a

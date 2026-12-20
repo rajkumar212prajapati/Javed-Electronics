@@ -3,11 +3,16 @@ export type PermissionAction =
   | 'create'
   | 'edit'
   | 'delete'
-  | 'approve'
+  | 'assign'
+  | 'accept'
   | 'reject'
+  | 'process'
+  | 'approve'
+  | 'cancel'
+  | 'refund'
   | 'export'
   | 'import'
-  | 'assign'
+  | 'override'
   | 'manage'
   | 'publish'
   | 'configure';
@@ -17,11 +22,16 @@ export const ALL_PERMISSION_ACTIONS: PermissionAction[] = [
   'create',
   'edit',
   'delete',
-  'approve',
+  'assign',
+  'accept',
   'reject',
+  'process',
+  'approve',
+  'cancel',
+  'refund',
   'export',
   'import',
-  'assign',
+  'override',
   'manage',
   'publish',
   'configure',
@@ -35,11 +45,16 @@ export const PERMISSION_ACTION_META: Record<
   create: { label: 'Create', shortLabel: 'Create', description: 'Can create new records' },
   edit: { label: 'Edit', shortLabel: 'Edit', description: 'Can modify existing records' },
   delete: { label: 'Delete', shortLabel: 'Delete', description: 'Can delete records' },
-  approve: { label: 'Approve', shortLabel: 'Approve', description: 'Can approve requests or settlements' },
-  reject: { label: 'Reject', shortLabel: 'Reject', description: 'Can reject requests or submissions' },
+  assign: { label: 'Assign', shortLabel: 'Assign', description: 'Can assign tasks, orders, or users' },
+  accept: { label: 'Accept', shortLabel: 'Accept', description: 'Can accept orders, packing, or relay tasks' },
+  reject: { label: 'Reject', shortLabel: 'Reject', description: 'Can reject requests, handovers, or submissions' },
+  process: { label: 'Process', shortLabel: 'Process', description: 'Can process fulfilment, packing, or delivery stages' },
+  approve: { label: 'Approve', shortLabel: 'Approve', description: 'Can approve requests, transfers, or settlements' },
+  cancel: { label: 'Cancel', shortLabel: 'Cancel', description: 'Can cancel eligible orders or tasks' },
+  refund: { label: 'Refund', shortLabel: 'Refund', description: 'Can initiate or approve customer refunds' },
   export: { label: 'Export', shortLabel: 'Export', description: 'Can export CSV/XLSX/PDF reports' },
   import: { label: 'Import', shortLabel: 'Import', description: 'Can upload or bulk import data' },
-  assign: { label: 'Assign', shortLabel: 'Assign', description: 'Can assign tasks, orders, or users' },
+  override: { label: 'Override', shortLabel: 'Override', description: 'Can execute audited supervisor or operational overrides' },
   manage: { label: 'Manage', shortLabel: 'Manage', description: 'Can manage module operations and policies' },
   publish: { label: 'Publish', shortLabel: 'Publish', description: 'Can publish campaigns, pages, or catalog items' },
   configure: { label: 'Configure', shortLabel: 'Config', description: 'Can change system or module configurations' },

@@ -3,6 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
 import { formatINR, calculateSavings, calculateTaxBreakdown } from '../../utils/currency';
 import { getProductEans } from '../../utils/ean';
+import { isStorefrontVisibleProduct } from '../../utils/productVisibility';
 import { getWhatsAppClickToChatUrl, generateProductInquiryMessage } from '../../utils/whatsapp';
 import { AutoplaySilentVideo, isVideoMediaUrl } from '../common/AutoplaySilentVideo';
 import {
@@ -13,6 +14,7 @@ import {
   RotateCcw,
   Truck,
   ShoppingCart,
+  Heart,
   MessageCircle,
   QrCode,
   Check,
@@ -89,6 +91,8 @@ export const ProductDetailModal: React.FC = () => {
     buyTogetherCombos,
     openPolicyModal,
     activeOutlet,
+    wishlist,
+    toggleWishlist,
   } = useStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -406,7 +410,7 @@ export const ProductDetailModal: React.FC = () => {
 
     const prodPrice = product.dealPrice || product.regularPrice;
     const otherProducts = products.filter(
-      (p) => p.id !== product.id && p.status === 'published'
+      (p) => p.id !== product.id && isStorefrontVisibleProduct(p)
     );
 
     const sameCategory = otherProducts.filter((p) => p.categoryId === product.categoryId);
@@ -621,6 +625,28 @@ export const ProductDetailModal: React.FC = () => {
 
           {/* Action icons & Cart */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Wishlist */}
+            <button
+              type="button"
+              onClick={() => toggleWishlist(product.id)}
+              aria-pressed={wishlist.includes(product.id)}
+              className={`p-2 sm:px-3 sm:py-1.5 border rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                wishlist.includes(product.id)
+                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-600 border-rose-200'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+              title={wishlist.includes(product.id) ? 'Remove from Wishlist' : 'Add to Wishlist'}
+            >
+              <Heart
+                className={`w-4 h-4 ${
+                  wishlist.includes(product.id) ? 'fill-rose-500 text-rose-500' : 'text-slate-600'
+                }`}
+              />
+              <span className="hidden sm:inline">
+                {wishlist.includes(product.id) ? 'Saved' : 'Wishlist'}
+              </span>
+            </button>
+
             {/* Share */}
             <button
               type="button"
@@ -1447,8 +1473,8 @@ export const ProductDetailModal: React.FC = () => {
                         <div className="sm:col-span-2">
                           <span className="text-[10px] font-bold uppercase text-slate-400 block">Fulfilling Seller &amp; GSTIN</span>
                           <span className="font-semibold text-slate-800">
-                            {activeOutlet?.name || 'Javed Electronics Flagship Store'} · {activeOutlet?.address || settings.address}, {activeOutlet?.city || settings.city} - {activeOutlet?.pincode || settings.pincode} · GSTIN:{' '}
-                            <strong className="font-mono">{activeOutlet?.gstin || settings.gstin}</strong>
+                            {settings.storeName || 'Javed Electronics'} · GSTIN:{' '}
+                            <strong className="font-mono">{settings.gstin}</strong>
                           </span>
                         </div>
                       </div>

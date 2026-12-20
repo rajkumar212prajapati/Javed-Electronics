@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { BrandingSettings, BrandingTheme } from '../../types';
 import {
   Palette,
@@ -87,6 +88,7 @@ export const AdminBrandingManager: React.FC = () => {
     rollbackBrandingSettings,
     currentRole,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin =
     currentRole === 'super_admin' ||
@@ -209,41 +211,57 @@ export const AdminBrandingManager: React.FC = () => {
       },
     };
 
-    updateBrandingSettings(updatedSettings, changeReason);
-
-    setSaveSuccessMsg(true);
-    setTimeout(() => setSaveSuccessMsg(false), 3000);
+    void confirmAction({
+      action: `publish platform branding and theme settings for "${brandName || 'storefront'}"`,
+      module: 'system_settings',
+      targetId: 'branding_settings',
+      onConfirm: () => {
+        updateBrandingSettings(updatedSettings, changeReason);
+        setSaveSuccessMsg(true);
+        setTimeout(() => setSaveSuccessMsg(false), 3000);
+        return { success: true, message: 'Branding settings published.' };
+      },
+    });
   };
 
   // Rollback to prior version
   const handleRollback = (ver: number) => {
     if (!isSuperAdmin) return;
-    rollbackBrandingSettings(ver);
-    const target = brandingHistory.find((h) => h.version === ver);
-    if (target) {
-      const snap = target.settingsSnapshot;
-      setBrandName(snap.brandName);
-      setTagline(snap.tagline);
-      setLogoUrl(snap.logoUrl);
-      setFaviconUrl(snap.faviconUrl || '');
-      setSupportPhone(snap.supportPhone);
-      setSupportWhatsApp(snap.supportWhatsApp);
-      setSupportEmail(snap.supportEmail);
-      setBusinessAddress(snap.businessAddress);
-      setGstin(snap.gstin);
-      setPan(snap.pan);
-      setPromotionalTicker(snap.promotionalTicker);
-      setHeroHeadline(snap.heroHeadline);
-      setHeroSubheadline(snap.heroSubheadline);
-      setFooterAbout(snap.footerAbout);
-      setBusinessHours(snap.businessHours);
-      setPrimaryColor(snap.theme.primaryColor);
-      setSecondaryColor(snap.theme.secondaryColor);
-      setAccentColor(snap.theme.accentColor);
-      setFontFamily(snap.theme.fontFamily);
-      setBorderRadius(snap.theme.borderRadius);
-      setThemeMode(snap.theme.mode);
-    }
+    void confirmAction({
+      action: `rollback platform branding settings to version v${ver}`,
+      module: 'system_settings',
+      targetId: `branding_v${ver}`,
+      variant: 'danger',
+      onConfirm: () => {
+        rollbackBrandingSettings(ver);
+        const target = brandingHistory.find((h) => h.version === ver);
+        if (target) {
+          const snap = target.settingsSnapshot;
+          setBrandName(snap.brandName);
+          setTagline(snap.tagline);
+          setLogoUrl(snap.logoUrl);
+          setFaviconUrl(snap.faviconUrl || '');
+          setSupportPhone(snap.supportPhone);
+          setSupportWhatsApp(snap.supportWhatsApp);
+          setSupportEmail(snap.supportEmail);
+          setBusinessAddress(snap.businessAddress);
+          setGstin(snap.gstin);
+          setPan(snap.pan);
+          setPromotionalTicker(snap.promotionalTicker);
+          setHeroHeadline(snap.heroHeadline);
+          setHeroSubheadline(snap.heroSubheadline);
+          setFooterAbout(snap.footerAbout);
+          setBusinessHours(snap.businessHours);
+          setPrimaryColor(snap.theme.primaryColor);
+          setSecondaryColor(snap.theme.secondaryColor);
+          setAccentColor(snap.theme.accentColor);
+          setFontFamily(snap.theme.fontFamily);
+          setBorderRadius(snap.theme.borderRadius);
+          setThemeMode(snap.theme.mode);
+        }
+        return { success: true, message: `Rolled back branding to v${ver}.` };
+      },
+    });
   };
 
   // Export Theme JSON

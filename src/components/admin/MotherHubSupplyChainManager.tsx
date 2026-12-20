@@ -48,6 +48,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   SupplyChainPO,
   SupplyChainPOType,
@@ -131,6 +132,7 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
     assignFbaRequestToPacker,
     assignFbaGrnPutawayToPacker,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin';
   const isMotherHubRole = currentRole === 'mother_hub_admin' || currentRole === 'mother_hub_user';
@@ -495,16 +497,35 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
 
   const handleBulkAcceptPOs = () => {
     if (selectedPoIds.length === 0) return;
-    const res = bulkAcceptSupplyChainPOs(selectedPoIds, currentUser.name);
-    triggerNotice(res.message);
-    setSelectedPoIds([]);
+    const ids = [...selectedPoIds];
+    void confirmAction({
+      action: `accept ${ids.length} selected purchase order(s)`,
+      module: 'purchase_management',
+      targetId: ids.join(', '),
+      onConfirm: () => {
+        const res = bulkAcceptSupplyChainPOs(ids, currentUser.name);
+        triggerNotice(res.message);
+        setSelectedPoIds([]);
+        return res;
+      },
+    });
   };
 
   const handleBulkCancelPOs = () => {
     if (selectedPoIds.length === 0) return;
-    const res = bulkCancelSupplyChainPOs(selectedPoIds, 'Cancelled via batch operation');
-    triggerNotice(res.message);
-    setSelectedPoIds([]);
+    const ids = [...selectedPoIds];
+    void confirmAction({
+      action: `cancel ${ids.length} selected purchase order(s)`,
+      module: 'purchase_management',
+      targetId: ids.join(', '),
+      variant: 'danger',
+      onConfirm: () => {
+        const res = bulkCancelSupplyChainPOs(ids, 'Cancelled via batch operation');
+        triggerNotice(res.message);
+        setSelectedPoIds([]);
+        return res;
+      },
+    });
   };
 
   // -------------------------------------------------------------
@@ -524,16 +545,35 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
 
   const handleBulkDeletePallets = () => {
     if (selectedPalletIds.length === 0) return;
-    const res = bulkDeleteMotherHubPallets(selectedPalletIds);
-    triggerNotice(res.message);
-    setSelectedPalletIds([]);
+    const ids = [...selectedPalletIds];
+    void confirmAction({
+      action: `delete ${ids.length} selected pallet(s)`,
+      module: 'warehouse_wms',
+      targetId: ids.join(', '),
+      variant: 'danger',
+      onConfirm: () => {
+        const res = bulkDeleteMotherHubPallets(ids);
+        triggerNotice(res.message);
+        setSelectedPalletIds([]);
+        return res;
+      },
+    });
   };
 
   const handleBulkSetPalletStatus = (status: MotherHubPallet['status']) => {
     if (selectedPalletIds.length === 0) return;
-    const res = bulkUpdateMotherHubPalletsStatus(selectedPalletIds, status);
-    triggerNotice(res.message);
-    setSelectedPalletIds([]);
+    const ids = [...selectedPalletIds];
+    void confirmAction({
+      action: `update status of ${ids.length} pallet(s) to "${status}"`,
+      module: 'warehouse_wms',
+      targetId: ids.join(', '),
+      onConfirm: () => {
+        const res = bulkUpdateMotherHubPalletsStatus(ids, status);
+        triggerNotice(res.message);
+        setSelectedPalletIds([]);
+        return res;
+      },
+    });
   };
 
   // -------------------------------------------------------------
@@ -1434,22 +1474,13 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
               <Boxes className="w-4 h-4" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900">
-                  {isStoreRole
-                    ? 'Raise FBA Request'
-                    : isB2bDealerRole
-                    ? `${myB2bDealer?.shortName || 'B2B Dealer'} Portal`
-                    : 'HubOS & B2B Supply Chain'}
-                </h1>
-              </div>
-              <p className="text-xs text-slate-500">
+              <h1 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900">
                 {isStoreRole
-                  ? myStoreOutlet?.name || 'Store'
+                  ? `FBA Requests · ${myStoreOutlet?.name || 'Store'}`
                   : isB2bDealerRole
-                  ? 'Procurement · Dispatch · Financial Settlement'
-                  : 'Procurement · Warehousing · Pallet Racks · Receiving · Financial Settlement'}
-              </p>
+                  ? `${myB2bDealer?.shortName || 'B2B Dealer'} Portal`
+                  : 'HubOS & B2B Supply Chain'}
+              </h1>
             </div>
           </div>
 
@@ -1682,8 +1713,7 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
             {/* Header */}
             <div className="bg-white rounded-xl p-4 sm:p-5 text-slate-900 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs text-slate-500">Assigned Store Supply · FBA · Picklists · Dispatch</div>
-                <h2 className="text-lg font-semibold tracking-tight text-slate-900 mt-0.5 truncate">
+                <h2 className="text-lg font-semibold tracking-tight text-slate-900 truncate">
                   Mother Hub Overview
                 </h2>
               </div>
@@ -2423,8 +2453,16 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const res = acceptSupplyChainPO(po.id);
-                                    triggerNotice(res.message);
+                                    void confirmAction({
+                                      action: `accept purchase order ${po.id}`,
+                                      module: 'purchase_management',
+                                      targetId: po.id,
+                                      onConfirm: () => {
+                                        const res = acceptSupplyChainPO(po.id);
+                                        triggerNotice(res.message);
+                                        return res;
+                                      },
+                                    });
                                   }}
                                   className="px-2 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded font-bold text-[11px] cursor-pointer"
                                 >
@@ -3424,8 +3462,17 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
                             <button
                               type="button"
                               onClick={() => {
-                                const res = deleteMotherHub(hub.id);
-                                triggerNotice(res.message);
+                                void confirmAction({
+                                  action: `delete mother hub "${hub.name}"`,
+                                  module: 'warehouse_wms',
+                                  targetId: hub.id,
+                                  variant: 'danger',
+                                  onConfirm: () => {
+                                    const res = deleteMotherHub(hub.id);
+                                    triggerNotice(res.message);
+                                    return res;
+                                  },
+                                });
                               }}
                               className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-slate-100 rounded"
                               title="Delete Hub"
@@ -3812,8 +3859,17 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
                         <button
                           type="button"
                           onClick={() => {
-                            const res = deleteB2BDealer(dealer.id);
-                            triggerNotice(res.message);
+                            void confirmAction({
+                              action: `delete B2B dealer "${dealer.name || dealer.id}"`,
+                              module: 'vendor_management',
+                              targetId: dealer.id,
+                              variant: 'danger',
+                              onConfirm: () => {
+                                const res = deleteB2BDealer(dealer.id);
+                                triggerNotice(res.message);
+                                return res;
+                              },
+                            });
                           }}
                           className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-slate-100 rounded"
                           title="Delete Dealer"

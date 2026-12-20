@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { MahaSaleParticipation, MahaSaleSlot, MahaSaleStatus, Product } from '../../types';
 import { formatINR } from '../../utils/currency';
 import {
@@ -51,12 +52,12 @@ export const MahaSaleCampaignManager: React.FC = () => {
     getProductJeAssuredHealth,
     setActiveModal,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin =
     currentRole === 'super_admin' ||
     currentRole === 'marketing_manager' ||
     currentRole === 'marketing_staff';
-  const [confirmDeleteSlotId, setConfirmDeleteSlotId] = useState<string | null>(null);
 
   // Live timer tick state (updates every second for accurate countdown display)
   const [nowMs, setNowMs] = useState<number>(Date.now());
@@ -94,7 +95,6 @@ export const MahaSaleCampaignManager: React.FC = () => {
   const [slotMinDiscountPct, setSlotMinDiscountPct] = useState<number>(10);
   const [slotDiscountTypeAllowed, setSlotDiscountTypeAllowed] = useState<'both' | 'percentage' | 'fixed_value'>('both');
   const [slotStatus, setSlotStatus] = useState<'active' | 'upcoming' | 'completed'>('active');
-  const [pendingEndDealId, setPendingEndDealId] = useState<string | null>(null);
 
   const handleOpenCreateSlot = () => {
     setEditingSlotId(null);
@@ -134,37 +134,47 @@ export const MahaSaleCampaignManager: React.FC = () => {
     const startIso = new Date(slotStartTime).toISOString();
     const endIso = new Date(new Date(slotStartTime).getTime() + slotDurationHours * 3600 * 1000).toISOString();
 
-    if (editingSlotId) {
-      updateMahaSaleSlot(editingSlotId, {
-        title: slotTitle.trim(),
-        tagline: slotTagline.trim(),
-        badgeText: slotBadgeText.trim(),
-        bannerGradient: slotBannerGradient,
-        startTime: startIso,
-        endTime: endIso,
-        durationHours: slotDurationHours,
-        minDiscountPct: slotMinDiscountPct,
-        discountTypeAllowed: slotDiscountTypeAllowed,
-        status: slotStatus,
-      });
-      showNotification('success', `Maha Sale slot "${slotTitle}" updated!`);
-    } else {
-      createMahaSaleSlot({
-        title: slotTitle.trim(),
-        tagline: slotTagline.trim(),
-        badgeText: slotBadgeText.trim(),
-        bannerGradient: slotBannerGradient,
-        startTime: startIso,
-        endTime: endIso,
-        durationHours: slotDurationHours,
-        minDiscountPct: slotMinDiscountPct,
-        discountTypeAllowed: slotDiscountTypeAllowed,
-        status: slotStatus,
-      });
-      showNotification('success', `New Maha Sale slot "${slotTitle}" created! Stores can now participate.`);
-    }
+    void confirmAction({
+      action: editingSlotId
+        ? `update Maha Sale campaign slot "${slotTitle.trim()}"`
+        : `create Maha Sale campaign slot "${slotTitle.trim()}"`,
+      module: 'campaigns_promotions',
+      targetId: editingSlotId || slotTitle.trim(),
+      onConfirm: () => {
+        if (editingSlotId) {
+          updateMahaSaleSlot(editingSlotId, {
+            title: slotTitle.trim(),
+            tagline: slotTagline.trim(),
+            badgeText: slotBadgeText.trim(),
+            bannerGradient: slotBannerGradient,
+            startTime: startIso,
+            endTime: endIso,
+            durationHours: slotDurationHours,
+            minDiscountPct: slotMinDiscountPct,
+            discountTypeAllowed: slotDiscountTypeAllowed,
+            status: slotStatus,
+          });
+          showNotification('success', `Maha Sale slot "${slotTitle}" updated!`);
+        } else {
+          createMahaSaleSlot({
+            title: slotTitle.trim(),
+            tagline: slotTagline.trim(),
+            badgeText: slotBadgeText.trim(),
+            bannerGradient: slotBannerGradient,
+            startTime: startIso,
+            endTime: endIso,
+            durationHours: slotDurationHours,
+            minDiscountPct: slotMinDiscountPct,
+            discountTypeAllowed: slotDiscountTypeAllowed,
+            status: slotStatus,
+          });
+          showNotification('success', `New Maha Sale slot "${slotTitle}" created! Stores can now participate.`);
+        }
 
-    setShowCreateSlotModal(false);
+        setShowCreateSlotModal(false);
+        return { success: true, message: `Maha Sale slot "${slotTitle.trim()}" saved.` };
+      },
+    });
   };
 
   // ==========================================
@@ -265,24 +275,32 @@ export const MahaSaleCampaignManager: React.FC = () => {
         return;
       }
 
-      const res = participateInMahaSaleSlot({
-        slotId: targetSlot.id,
-        items: [
-          {
-            productId: selectedSingleProduct.id,
-            discountType: singleDiscountType,
-            discountValue: singleDiscountValue,
-          },
-        ],
-        storeNotes: singleNotes || `Single deal in ${targetSlot.title}`,
-      });
+      void confirmAction({
+        action: `submit "${selectedSingleProduct.name}" to Maha Sale slot "${targetSlot.title}"`,
+        module: 'campaigns_promotions',
+        targetId: targetSlot.id,
+        onConfirm: () => {
+          const res = participateInMahaSaleSlot({
+            slotId: targetSlot.id,
+            items: [
+              {
+                productId: selectedSingleProduct.id,
+                discountType: singleDiscountType,
+                discountValue: singleDiscountValue,
+              },
+            ],
+            storeNotes: singleNotes || `Single deal in ${targetSlot.title}`,
+          });
 
-      if (res.success) {
-        showNotification('success', res.message);
-        setShowParticipationModal(false);
-      } else {
-        showNotification('error', res.message);
-      }
+          if (res.success) {
+            showNotification('success', res.message);
+            setShowParticipationModal(false);
+          } else {
+            showNotification('error', res.message);
+          }
+          return res;
+        },
+      });
     } else {
       // Bulk Mode
       if (selectedProductIds.length === 0) {
@@ -299,18 +317,26 @@ export const MahaSaleCampaignManager: React.FC = () => {
         };
       });
 
-      const res = participateInMahaSaleSlot({
-        slotId: targetSlot.id,
-        items: itemsToSubmit,
-        storeNotes: `Bulk participation (${itemsToSubmit.length} products) in ${targetSlot.title}`,
-      });
+      void confirmAction({
+        action: `submit ${itemsToSubmit.length} products to Maha Sale slot "${targetSlot.title}"`,
+        module: 'campaigns_promotions',
+        targetId: targetSlot.id,
+        onConfirm: () => {
+          const res = participateInMahaSaleSlot({
+            slotId: targetSlot.id,
+            items: itemsToSubmit,
+            storeNotes: `Bulk participation (${itemsToSubmit.length} products) in ${targetSlot.title}`,
+          });
 
-      if (res.success) {
-        showNotification('success', res.message);
-        setShowParticipationModal(false);
-      } else {
-        showNotification('error', res.message);
-      }
+          if (res.success) {
+            showNotification('success', res.message);
+            setShowParticipationModal(false);
+          } else {
+            showNotification('error', res.message);
+          }
+          return res;
+        },
+      });
     }
   };
 
@@ -391,17 +417,9 @@ export const MahaSaleCampaignManager: React.FC = () => {
       <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-              <span>Restructured Maha Sale Engine</span>
-              <span aria-hidden="true">·</span>
-              <span>Auto-Approved Flash Deals · % or ₹ Discounts</span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
-              Maha Sale Slots &amp; Store Participation Hub
+            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
+              Maha Sale Campaigns
             </h2>
-            <p className="text-slate-500 text-xs mt-1 max-w-2xl">
-              Store Admin creates high-visibility sale slots. Stores choose products one-by-one or in bulk with percentage or fixed-value discounts. Deals are <strong className="text-slate-700 font-semibold">auto-approved</strong> and go live instantly.
-            </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -635,37 +653,26 @@ export const MahaSaleCampaignManager: React.FC = () => {
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
-                        {confirmDeleteSlotId === slot.id ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void confirmAction({
+                              action: `delete Maha Sale slot "${slot.title}"`,
+                              module: 'campaigns_promotions',
+                              targetId: slot.id,
+                              variant: 'danger',
+                              onConfirm: () => {
                                 deleteMahaSaleSlot(slot.id);
-                                setConfirmDeleteSlotId(null);
                                 showNotification('success', 'Slot deleted');
-                              }}
-                              className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer"
-                            >
-                              Confirm
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteSlotId(null)}
-                              className="px-2 py-1 bg-slate-100 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteSlotId(slot.id)}
-                            className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
-                            title="Delete Slot"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                                return { success: true, message: `Deleted slot "${slot.title}".` };
+                              },
+                            });
+                          }}
+                          className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          title="Delete Slot"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     )}
                   </div>
@@ -820,36 +827,25 @@ export const MahaSaleCampaignManager: React.FC = () => {
 
                           <td className="py-3 px-4 text-right">
                             {isLive && (
-                              pendingEndDealId === item.id ? (
-                                <div className="inline-flex items-center gap-1 justify-end">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void confirmAction({
+                                    action: `end Maha Sale deal early for "${item.productName}"`,
+                                    module: 'campaigns_promotions',
+                                    targetId: item.id,
+                                    variant: 'danger',
+                                    onConfirm: () => {
                                       endMahaSaleEarly(item.id);
-                                      setPendingEndDealId(null);
                                       showNotification('success', `Deal ended early for ${item.productName}`);
-                                    }}
-                                    className="px-2 py-1 text-[10px] font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-md cursor-pointer"
-                                  >
-                                    Confirm End
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPendingEndDealId(null)}
-                                    className="px-2 py-1 text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md cursor-pointer"
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setPendingEndDealId(item.id)}
-                                  className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg cursor-pointer"
-                                >
-                                  End Early
-                                </button>
-                              )
+                                      return { success: true, message: `Deal ended early for ${item.productName}.` };
+                                    },
+                                  });
+                                }}
+                                className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg cursor-pointer"
+                              >
+                                End Early
+                              </button>
                             )}
                           </td>
                         </tr>

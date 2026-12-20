@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   InHouseRider,
   RiderDeliverySlot,
@@ -61,6 +62,7 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
     createBatchRiderPayouts,
     processRiderPayoutStatus,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const [activeSection, setActiveSection] = useState<'structure' | 'slots' | 'payouts'>(
     initialSection
@@ -111,15 +113,31 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
   const handleSaveRiderEarningsOverride = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRiderEarnings) return;
-    const res = updateIndividualRiderEarnings(editingRiderEarnings.id, riderEditForm);
-    notify(res.message, res.success ? 'success' : 'error');
-    setEditingRiderEarnings(null);
+    const rider = editingRiderEarnings;
+    void confirmAction({
+      action: `override earnings for rider "${rider.name}"`,
+      module: 'rider_delivery',
+      targetId: rider.id,
+      onConfirm: () => {
+        const res = updateIndividualRiderEarnings(rider.id, riderEditForm);
+        notify(res.message, res.success ? 'success' : 'error');
+        setEditingRiderEarnings(null);
+        return res;
+      },
+    });
   };
 
   const handleSaveStructure = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = updateRiderEarningStructure(draftStructure);
-    notify(res.message, 'success');
+    void confirmAction({
+      action: 'update master rider earning structure',
+      module: 'rider_delivery',
+      onConfirm: () => {
+        const res = updateRiderEarningStructure(draftStructure);
+        notify(res.message, 'success');
+        return res;
+      },
+    });
   };
 
   const handleAddIncentiveTier = () => {
@@ -127,27 +145,43 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
       notify('Please enter valid target orders, bonus amount, and label.', 'error');
       return;
     }
-    const nextTiers = [
-      ...draftStructure.dailyIncentiveTiers,
-      {
-        id: `inc-${Date.now().toString().slice(-4)}`,
-        minOrders: Number(newTierMinOrders),
-        bonusAmount: Number(newTierBonus),
-        label: newTierLabel.trim(),
-      },
-    ].sort((a, b) => a.minOrders - b.minOrders);
+    void confirmAction({
+      action: `add daily incentive tier "${newTierLabel.trim()}"`,
+      module: 'rider_delivery',
+      onConfirm: () => {
+        const nextTiers = [
+          ...draftStructure.dailyIncentiveTiers,
+          {
+            id: `inc-${Date.now().toString().slice(-4)}`,
+            minOrders: Number(newTierMinOrders),
+            bonusAmount: Number(newTierBonus),
+            label: newTierLabel.trim(),
+          },
+        ].sort((a, b) => a.minOrders - b.minOrders);
 
-    setDraftStructure({ ...draftStructure, dailyIncentiveTiers: nextTiers });
-    updateRiderEarningStructure({ dailyIncentiveTiers: nextTiers });
-    setNewTierLabel('');
-    notify('Daily incentive tier added to Earning Structure!', 'success');
+        setDraftStructure({ ...draftStructure, dailyIncentiveTiers: nextTiers });
+        updateRiderEarningStructure({ dailyIncentiveTiers: nextTiers });
+        setNewTierLabel('');
+        notify('Daily incentive tier added to Earning Structure!', 'success');
+        return { success: true, message: 'Daily incentive tier added.' };
+      },
+    });
   };
 
   const handleRemoveIncentiveTier = (id: string) => {
-    const nextTiers = draftStructure.dailyIncentiveTiers.filter((t) => t.id !== id);
-    setDraftStructure({ ...draftStructure, dailyIncentiveTiers: nextTiers });
-    updateRiderEarningStructure({ dailyIncentiveTiers: nextTiers });
-    notify('Incentive tier removed.', 'success');
+    void confirmAction({
+      action: 'delete daily incentive tier from earning structure',
+      module: 'rider_delivery',
+      targetId: id,
+      variant: 'danger',
+      onConfirm: () => {
+        const nextTiers = draftStructure.dailyIncentiveTiers.filter((t) => t.id !== id);
+        setDraftStructure({ ...draftStructure, dailyIncentiveTiers: nextTiers });
+        updateRiderEarningStructure({ dailyIncentiveTiers: nextTiers });
+        notify('Incentive tier removed.', 'success');
+        return { success: true, message: 'Incentive tier removed.' };
+      },
+    });
   };
 
   const handleAddMilestoneTier = () => {
@@ -155,27 +189,43 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
       notify('Please enter valid milestone target orders, reward, and title.', 'error');
       return;
     }
-    const nextMs = [
-      ...draftStructure.milestoneTiers,
-      {
-        id: `ms-${Date.now().toString().slice(-4)}`,
-        targetOrders: Number(newMsTargetOrders),
-        period: newMsPeriod,
-        rewardAmount: Number(newMsReward),
-        title: newMsTitle.trim(),
+    void confirmAction({
+      action: `add milestone reward tier "${newMsTitle.trim()}"`,
+      module: 'rider_delivery',
+      onConfirm: () => {
+        const nextMs = [
+          ...draftStructure.milestoneTiers,
+          {
+            id: `ms-${Date.now().toString().slice(-4)}`,
+            targetOrders: Number(newMsTargetOrders),
+            period: newMsPeriod,
+            rewardAmount: Number(newMsReward),
+            title: newMsTitle.trim(),
+          },
+        ];
+        setDraftStructure({ ...draftStructure, milestoneTiers: nextMs });
+        updateRiderEarningStructure({ milestoneTiers: nextMs });
+        setNewMsTitle('');
+        notify('Milestone tier added to Earning Structure!', 'success');
+        return { success: true, message: 'Milestone tier added.' };
       },
-    ];
-    setDraftStructure({ ...draftStructure, milestoneTiers: nextMs });
-    updateRiderEarningStructure({ milestoneTiers: nextMs });
-    setNewMsTitle('');
-    notify('Milestone tier added to Earning Structure!', 'success');
+    });
   };
 
   const handleRemoveMilestoneTier = (id: string) => {
-    const nextMs = draftStructure.milestoneTiers.filter((m) => m.id !== id);
-    setDraftStructure({ ...draftStructure, milestoneTiers: nextMs });
-    updateRiderEarningStructure({ milestoneTiers: nextMs });
-    notify('Milestone reward tier removed.', 'success');
+    void confirmAction({
+      action: 'delete milestone reward tier from earning structure',
+      module: 'rider_delivery',
+      targetId: id,
+      variant: 'danger',
+      onConfirm: () => {
+        const nextMs = draftStructure.milestoneTiers.filter((m) => m.id !== id);
+        setDraftStructure({ ...draftStructure, milestoneTiers: nextMs });
+        updateRiderEarningStructure({ milestoneTiers: nextMs });
+        notify('Milestone reward tier removed.', 'success');
+        return { success: true, message: 'Milestone reward tier removed.' };
+      },
+    });
   };
 
   // ============================================================================
@@ -262,25 +312,35 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
         ? 'All Mumbai Nalasopara, Vasai & Virar Hubs'
         : matchedOutlet?.name || 'Shop 09 Sai Dham Apt Vijaynagar Nalasopara East 401209';
 
-    if (editingSlot) {
-      const res = updateRiderSlot(editingSlot.id, {
-        ...slotForm,
-        outletName,
-      });
-      notify(res.message, 'success');
-    } else {
-      const res = createRiderSlot({
-        ...slotForm,
-        outletName,
-      });
-      notify(res.message, 'success');
-    }
-    setIsSlotModalOpen(false);
+    void confirmAction({
+      action: editingSlot
+        ? `update rider delivery slot "${slotForm.title.trim()}"`
+        : `create rider delivery slot "${slotForm.title.trim()}"`,
+      module: 'rider_delivery',
+      targetId: editingSlot?.id,
+      onConfirm: () => {
+        const res = editingSlot
+          ? updateRiderSlot(editingSlot.id, { ...slotForm, outletName })
+          : createRiderSlot({ ...slotForm, outletName });
+        notify(res.message, 'success');
+        setIsSlotModalOpen(false);
+        return res;
+      },
+    });
   };
 
   const handleDeleteSlot = (slot: RiderDeliverySlot) => {
-    const res = deleteRiderSlot(slot.id);
-    notify(res.message, 'success');
+    void confirmAction({
+      action: `delete rider delivery slot "${slot.title}"`,
+      module: 'rider_delivery',
+      targetId: slot.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = deleteRiderSlot(slot.id);
+        notify(res.message, 'success');
+        return res;
+      },
+    });
   };
 
   // ============================================================================
@@ -313,33 +373,51 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
   const handleCreateSinglePayoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!payoutModalRider) return;
-    const res = createRiderPayout({
-      riderId: payoutModalRider.id,
-      periodLabel: payoutPeriodLabel,
-      paymentMethod: payoutMethod,
-      codDeductionsOrPenalties: payoutDeductions,
-      utrReference: payoutUtr,
-      notes: payoutNotes,
-      markPaidImmediately,
+    const rider = payoutModalRider;
+    void confirmAction({
+      action: `create payout for rider "${rider.name}" (${payoutPeriodLabel})`,
+      module: 'finance_accounting',
+      targetId: rider.id,
+      onConfirm: () => {
+        const res = createRiderPayout({
+          riderId: rider.id,
+          periodLabel: payoutPeriodLabel,
+          paymentMethod: payoutMethod,
+          codDeductionsOrPenalties: payoutDeductions,
+          utrReference: payoutUtr,
+          notes: payoutNotes,
+          markPaidImmediately,
+        });
+        notify(res.message, res.success ? 'success' : 'error');
+        if (res.success) {
+          setPayoutModalRider(null);
+        }
+        return res;
+      },
     });
-    notify(res.message, res.success ? 'success' : 'error');
-    if (res.success) {
-      setPayoutModalRider(null);
-    }
   };
 
   const handleApprovePayoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!approvingPayout) return;
-    const res = processRiderPayoutStatus(
-      approvingPayout.id,
-      'paid',
-      approveUtrInput.trim() || `IMPS${Date.now().toString().slice(-8)}`,
-      undefined,
-      approveNotesInput.trim() || 'Verified bank transfer to rider account.'
-    );
-    notify(res.message, res.success ? 'success' : 'error');
-    setApprovingPayout(null);
+    const payout = approvingPayout;
+    void confirmAction({
+      action: `approve and disburse rider payout ${payout.id}`,
+      module: 'finance_accounting',
+      targetId: payout.id,
+      onConfirm: () => {
+        const res = processRiderPayoutStatus(
+          payout.id,
+          'paid',
+          approveUtrInput.trim() || `IMPS${Date.now().toString().slice(-8)}`,
+          undefined,
+          approveNotesInput.trim() || 'Verified bank transfer to rider account.'
+        );
+        notify(res.message, res.success ? 'success' : 'error');
+        setApprovingPayout(null);
+        return res;
+      },
+    });
   };
 
   // KPI calculations
@@ -401,9 +479,16 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
                 <button
                   type="button"
                   onClick={() => {
-                    updateRiderEarningStructure(draftStructure);
-                    const res = recalculateAllRidersEarningsFromStructure();
-                    notify(res.message, 'success');
+                    void confirmAction({
+                      action: 'apply earning structure and recalculate all riders earnings',
+                      module: 'rider_delivery',
+                      onConfirm: () => {
+                        updateRiderEarningStructure(draftStructure);
+                        const res = recalculateAllRidersEarningsFromStructure();
+                        notify(res.message, 'success');
+                        return res;
+                      },
+                    });
                   }}
                   className="px-3.5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs cursor-pointer"
                 >

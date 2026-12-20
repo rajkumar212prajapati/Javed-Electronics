@@ -9,13 +9,28 @@ interface LegalDocumentRendererProps {
   className?: string;
 }
 
+const NO_WHITESPACE_CHILD_TAGS = new Set([
+  'table',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'colgroup',
+  'ul',
+  'ol',
+]);
+
 function renderAstNode(node: LegalHtmlAstNode, key: string): React.ReactNode {
   if (node.type === 'text') {
     return node.text || '';
   }
 
   const tag = node.tag || 'p';
-  const children = (node.children || []).map((child, idx) =>
+  const rawChildren = node.children || [];
+  const filteredChildren = NO_WHITESPACE_CHILD_TAGS.has(tag)
+    ? rawChildren.filter((child) => !(child.type === 'text' && !(child.text || '').trim()))
+    : rawChildren;
+  const children = filteredChildren.map((child, idx) =>
     renderAstNode(child, `${key}-${idx}`)
   );
 

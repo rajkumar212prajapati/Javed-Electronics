@@ -1,6 +1,10 @@
 import React, { Suspense } from 'react';
+import { MapPin } from 'lucide-react';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { StoreProvider, useStore } from './context/StoreContext';
+import { ActionConfirmationProvider } from './context/ActionConfirmationContext';
+import { RealtimeFulfilmentProvider } from './context/RealtimeFulfilmentContext';
+import { OperationalAudioAlertOverlay } from './components/common/OperationalAudioAlertOverlay';
 import { RoleSwitcherBanner } from './components/common/RoleSwitcherBanner';
 import { Header } from './components/common/Header';
 import { Footer } from './components/common/Footer';
@@ -16,6 +20,9 @@ import { MobileBottomNav } from './components/common/MobileBottomNav';
 import { MapplsMapsProvider } from './components/common/MapplsMapsProvider';
 import { PromotionalHomepageSlot } from './components/storefront/PromotionalHomepageSlots';
 import { CategoryPills } from './components/storefront/CategoryPills';
+import { BrandBaseSection } from './components/storefront/sections/BrandBaseSection';
+import { PriceSaleBaseSection } from './components/storefront/sections/PriceSaleBaseSection';
+import { WishlistCarouselSection } from './components/storefront/sections/WishlistCarouselSection';
 import { StorefrontSurgeBanner } from './components/common/StorefrontSurgeBanner';
 import { LiveNotificationToast } from './components/common/NotificationCenter';
 import { AccessDeniedView } from './components/common/AccessDeniedView';
@@ -27,6 +34,8 @@ import { DomainRoutingProvider, useDomainRouting } from './context/DomainRouting
 import { evaluateDomainModuleAccess } from './utils/domainRouter';
 import { DomainUnknown404Page } from './components/common/DomainUnknown404Page';
 import { DomainAuthGate } from './components/common/DomainAuthGate';
+import { OPEN_PLAYLIST_EVENT, extractPlaylistSlugFromUrl } from './utils/heroBannerPlaylistStore';
+import { subscribeFirebaseAuthState, testConnection } from './firebase';
 
 // Lazy-loaded heavy storefront modals & dialogs (with stale-chunk recovery)
 const FullScreenCategoryModal = lazyWithRetry(() =>
@@ -64,6 +73,10 @@ const PincodeCheckModal = lazyWithRetry(() =>
 const PolicyModal = lazyWithRetry(() =>
   import('./components/common/PolicyModal').then((m) => ({ default: m.PolicyModal })),
   'PolicyModal'
+);
+const HelpSupportModal = lazyWithRetry(() =>
+  import('./components/common/HelpSupportModal').then((m) => ({ default: m.HelpSupportModal })),
+  'HelpSupportModal'
 );
 const AuthModal = lazyWithRetry(() =>
   import('./components/common/AuthModal').then((m) => ({ default: m.AuthModal })),
@@ -115,6 +128,14 @@ const ServiceStoreView = lazyWithRetry(() =>
   import('./components/storefront/ServiceStoreView').then((m) => ({ default: m.ServiceStoreView })),
   'ServiceStoreView'
 );
+const StorePickupStorefront = lazyWithRetry(() =>
+  import('./components/storefront/StorePickupStorefront').then((m) => ({ default: m.StorePickupStorefront })),
+  'StorePickupStorefront'
+);
+const ProductPlaylistView = lazyWithRetry(() =>
+  import('./components/storefront/ProductPlaylistView').then((m) => ({ default: m.ProductPlaylistView })),
+  'ProductPlaylistView'
+);
 const ServiceProviderHub = lazyWithRetry(() =>
   import('./components/admin/ServiceProviderHub').then((m) => ({ default: m.ServiceProviderHub })),
   'ServiceProviderHub'
@@ -158,6 +179,10 @@ const AppContent: React.FC = () => {
     logoutUser,
     searchQuery,
     selectedCategory,
+    setSelectedCategory,
+    products,
+    categories,
+    setSelectedProductForDetail,
     activeBudgetFilter,
     activeStoreMode,
     openPolicyModal,
@@ -167,6 +192,9 @@ const AppContent: React.FC = () => {
     logRbacAudit,
     sessionRevocationNotice,
     dismissSessionRevocationNotice,
+    customerLocation,
+    locationServiceability,
+    pickupStoreQrOutletId,
   } = useStore();
 
   const {
@@ -182,6 +210,44 @@ const AppContent: React.FC = () => {
     reason: string;
     requiredPermission: string;
   } | null>(null);
+
+  const [activePlaylistSlug, setActivePlaylistSlug] = React.useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return extractPlaylistSlugFromUrl(`${window.location.pathname}${window.location.hash}`);
+  });
+
+  React.useEffect(() => {
+    void testConnection();
+    const unsub = subscribeFirebaseAuthState(() => {
+      // Keeps Firebase Phone Auth session readiness synced
+    });
+    return () => unsub();
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromUrl = () => {
+      setActivePlaylistSlug(
+        extractPlaylistSlugFromUrl(`${window.location.pathname}${window.location.hash}`)
+      );
+    };
+    const onOpenPlaylist = (event: Event) => {
+      const detail = (event as CustomEvent<{ slug?: string }>).detail;
+      if (detail?.slug) {
+        setActivePlaylistSlug(detail.slug);
+      } else {
+        syncFromUrl();
+      }
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    window.addEventListener('hashchange', syncFromUrl);
+    window.addEventListener(OPEN_PLAYLIST_EVENT, onOpenPlaylist);
+    return () => {
+      window.removeEventListener('popstate', syncFromUrl);
+      window.removeEventListener('hashchange', syncFromUrl);
+      window.removeEventListener(OPEN_PLAYLIST_EVENT, onOpenPlaylist);
+    };
+  }, []);
 
   const isHostnameMatched = domainContext.resolutionStatus === 'matched' && Boolean(domainContext.mapping);
   const activeDomainModule = isHostnameMatched ? domainContext.module : null;
@@ -245,10 +311,58 @@ const AppContent: React.FC = () => {
   const showHeroBanner =
     !searchQuery.trim() && selectedCategory === 'all' && activeBudgetFilter === null;
 
-  // Capture affiliate/influencer ?ref= tracking parameters on storefront visits
+  // Capture affiliate/influencer ?ref= tracking parameters and open deep-linked product/category on storefront visits
+  const deepLinkAppliedRef = React.useRef(false);
   React.useEffect(() => {
     void captureStorefrontReferralFromUrl();
   }, []);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || deepLinkAppliedRef.current) return;
+    if (products.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const productParam = (
+      params.get('product') ||
+      params.get('productId') ||
+      params.get('sku') ||
+      ''
+    ).trim();
+    const pathMatch = window.location.pathname.match(/\/(?:product|products|item|p)\/([^/?#]+)/i);
+    const rawTarget = productParam || (pathMatch ? decodeURIComponent(pathMatch[1]).trim() : '');
+
+    if (rawTarget) {
+      const normalized = rawTarget.toLowerCase();
+      const matchedProduct = products.find((p) => {
+        const slug = p.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '');
+        return (
+          p.id.toLowerCase() === normalized ||
+          p.sku.toLowerCase() === normalized ||
+          slug === normalized ||
+          p.name.toLowerCase() === normalized
+        );
+      });
+      if (matchedProduct) {
+        deepLinkAppliedRef.current = true;
+        setSelectedProductForDetail(matchedProduct);
+        return;
+      }
+    }
+
+    const categoryParam = (params.get('category') || params.get('cat') || '').trim();
+    if (categoryParam) {
+      const normCat = categoryParam.toLowerCase();
+      const matchedCat = categories.find(
+        (c) => c.id.toLowerCase() === normCat || c.name.toLowerCase() === normCat
+      );
+      if (matchedCat) {
+        deepLinkAppliedRef.current = true;
+        setSelectedCategory(matchedCat.id);
+      }
+    }
+  }, [products, categories, setSelectedProductForDetail, setSelectedCategory]);
 
   // Handle PWA / TWA Home Screen App Shortcuts, Statutory Policy Deep-Links & Direct URL RBAC Route Protection
   React.useEffect(() => {
@@ -295,7 +409,15 @@ const AppContent: React.FC = () => {
       }
     } else if (shortcutAction === 'deals') {
       setActiveModal('maha_sale');
+    } else if (shortcutAction === 'support' || shortcutAction === 'help') {
+      setActiveModal('help_support');
     }
+
+    const handleOpenSupportForm = () => setActiveModal('help_support');
+    window.addEventListener('open-help-support-form', handleOpenSupportForm);
+    return () => {
+      window.removeEventListener('open-help-support-form', handleOpenSupportForm);
+    };
   }, [setActiveModal, openPolicyModal, currentRbacSubject, rbacRoles, isAuthenticated]);
 
   // 1. Unknown domain -> Dedicated HTTP 404 Unknown Domain Page
@@ -467,8 +589,32 @@ const AppContent: React.FC = () => {
         currentRole !== 'influencer' &&
         currentRole !== 'influencer_manager');
 
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = React.useState(false);
+
+  React.useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   return (
     <div className={`min-h-screen flex flex-col bg-white text-slate-900 font-sans w-full max-w-full overflow-x-clip ${isDashboardView || isPartnerPortalOpen ? 'pb-0' : 'pb-16 md:pb-0'}`}>
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
       {domainContext.isSimulated && domainContext.mapping && (
         <div className="bg-slate-900 text-white px-4 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 z-50">
           <div className="flex items-center gap-2 min-w-0">
@@ -572,40 +718,92 @@ const AppContent: React.FC = () => {
                   <ServiceStoreView />
                 </Suspense>
               </ErrorBoundary>
+            ) : activeStoreMode === 'pickup' && Boolean(pickupStoreQrOutletId) ? (
+              <ErrorBoundary sectionName="Store Pickup">
+                <Suspense fallback={<PortalLoadingFallback />}>
+                  <StorePickupStorefront />
+                </Suspense>
+              </ErrorBoundary>
+            ) : activePlaylistSlug ? (
+              <ErrorBoundary sectionName="Product Playlist">
+                <Suspense fallback={<PortalLoadingFallback />}>
+                  <ProductPlaylistView
+                    slug={activePlaylistSlug}
+                    onBack={() => {
+                      setActivePlaylistSlug(null);
+                      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/playlist/')) {
+                        window.history.pushState({}, '', '/');
+                      }
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             ) : (
               <>
-                {/* TOP HOMEPAGE PROMOTIONAL SPACE (Announcement Bar / Banner / Badge) */}
-                <PromotionalHomepageSlot position="top" />
-
-                {previewFestivalCampaign ? (
-                  <Suspense fallback={<PortalLoadingFallback />}>
-                    <FestivalHomepage
-                      activeCampaign={previewFestivalCampaign}
-                      previewCampaign={previewFestivalCampaign}
-                      onExitPreview={() => setPreviewFestivalCampaign(null)}
-                    />
-                  </Suspense>
+                {customerLocation && !locationServiceability.isServiceable ? (
+                  <div className="max-w-7xl mx-auto px-4 py-16 sm:py-24">
+                    <div className="max-w-md mx-auto rounded-2xl bg-white border border-slate-200 shadow-xs p-8 text-center">
+                      <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto mb-3">
+                        <MapPin className="w-6 h-6 text-rose-600" />
+                      </div>
+                      <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                        We are unavailable in your area
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setActiveModal('pincode_check')}
+                        className="mt-5 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>Change Location</span>
+                      </button>
+                    </div>
+                  </div>
                 ) : (
-                  showHeroBanner && <HeroBanner />
+                  <>
+                    {/* TOP HOMEPAGE PROMOTIONAL SPACE (Announcement Bar / Banner / Badge) */}
+                    <PromotionalHomepageSlot position="top" />
+
+                    {previewFestivalCampaign ? (
+                      <Suspense fallback={<PortalLoadingFallback />}>
+                        <FestivalHomepage
+                          activeCampaign={previewFestivalCampaign}
+                          previewCampaign={previewFestivalCampaign}
+                          onExitPreview={() => setPreviewFestivalCampaign(null)}
+                        />
+                      </Suspense>
+                    ) : (
+                      showHeroBanner && <HeroBanner />
+                    )}
+
+                    {/* STOREFRONT ALL CATEGORIES CAROUSEL SECTION */}
+                    <CategoryPills />
+
+                    {/* SHOP BY BRAND CAROUSEL SECTION */}
+                    <BrandBaseSection />
+
+                    {/* SHOP BY SALE PRICE (₹99, ₹199, ₹299, ₹399+) CAROUSEL SECTION */}
+                    <PriceSaleBaseSection />
+
+                    {/* WISHLIST ITEMS CAROUSEL SECTION */}
+                    <WishlistCarouselSection />
+
+                    {/* MIDDLE HOMEPAGE PROMOTIONAL SPACE (Interactive Cards / Deals / Sale Grids) */}
+                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-2 mb-4">
+                      <PromotionalHomepageSlot position="middle" />
+                    </div>
+
+                    {/* Clean Product Catalog Grid */}
+                    <div id="products-section" className="scroll-mt-4">
+                      <ProductGrid />
+                    </div>
+
+                    {/* BOTTOM HOMEPAGE PROMOTIONAL SPACE (Showcase / Mega Banner / Festival Teaser) */}
+                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
+                      <PromotionalHomepageSlot position="bottom" />
+                    </div>
+                  </>
                 )}
-
-                {/* STOREFRONT ALL CATEGORIES SECTION (Click any category to view all items in full screen) */}
-                <CategoryPills />
-
-                {/* MIDDLE HOMEPAGE PROMOTIONAL SPACE (Interactive Cards / Deals / Sale Grids) */}
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-2 mb-4">
-                  <PromotionalHomepageSlot position="middle" />
-                </div>
-
-                {/* Clean Product Catalog Grid */}
-                <div id="products-section" className="scroll-mt-4">
-                  <ProductGrid />
-                </div>
-
-                {/* BOTTOM HOMEPAGE PROMOTIONAL SPACE (Showcase / Mega Banner / Festival Teaser) */}
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
-                  <PromotionalHomepageSlot position="bottom" />
-                </div>
               </>
             )}
           </main>
@@ -665,6 +863,11 @@ const AppContent: React.FC = () => {
       {activeModal === 'policy' && (
         <Suspense fallback={null}>
           <PolicyModal />
+        </Suspense>
+      )}
+      {activeModal === 'help_support' && (
+        <Suspense fallback={null}>
+          <HelpSupportModal />
         </Suspense>
       )}
       {activeModal === 'auth' && (
@@ -779,9 +982,14 @@ export default function App() {
     <ErrorBoundary sectionName="Javed Electronics">
       <DomainRoutingProvider>
         <StoreProvider>
-          <MapplsMapsProvider>
-            <AppContent />
-          </MapplsMapsProvider>
+          <ActionConfirmationProvider>
+            <RealtimeFulfilmentProvider>
+              <MapplsMapsProvider>
+                <AppContent />
+                <OperationalAudioAlertOverlay />
+              </MapplsMapsProvider>
+            </RealtimeFulfilmentProvider>
+          </ActionConfirmationProvider>
         </StoreProvider>
       </DomainRoutingProvider>
     </ErrorBoundary>

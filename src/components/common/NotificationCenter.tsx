@@ -14,7 +14,9 @@ import {
   X,
   ArrowRight,
   BellRing,
+  Truck,
 } from 'lucide-react';
+import { doesOrderBelongToCustomer, isActiveOrderStatus } from '../../utils/orderSecurity';
 
 const getNotificationMeta = (type: StoreNotificationType) => {
   switch (type) {
@@ -78,6 +80,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ compact 
     setSelectedProductForDetail,
     setSelectedCategory,
     setActiveModal,
+    isAuthenticated,
+    currentUser,
+    orders,
+    setSelectedOrderForModal,
   } = useStore();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -87,7 +93,15 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ compact 
   );
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const unreadCount = storeNotifications.filter((n) => !n.isRead).length;
+  const activeCustomerOrders = React.useMemo(() => {
+    if (!isAuthenticated || !currentUser?.id) return [];
+    return orders.filter(
+      (o) => doesOrderBelongToCustomer(o, currentUser) && isActiveOrderStatus(o.orderStatus)
+    );
+  }, [isAuthenticated, currentUser, orders]);
+
+  const unreadStoreCount = storeNotifications.filter((n) => !n.isRead).length;
+  const unreadCount = unreadStoreCount + activeCustomerOrders.length;
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -95,10 +109,19 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ compact 
         setIsOpen(false);
       }
     };
+    const handleExternalOpen = () => {
+      if (containerRef.current && containerRef.current.offsetParent !== null) {
+        setIsOpen(true);
+      }
+    };
     if (isOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('open-notifications-center', handleExternalOpen);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('open-notifications-center', handleExternalOpen);
+    };
   }, [isOpen]);
 
   const handleRequestBrowserAlerts = async () => {
@@ -241,9 +264,42 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({ compact 
             ))}
           </div>
 
+          {/* Live Active Order Delivery Updates */}
+          {activeCustomerOrders.length > 0 && (
+            <div className="bg-emerald-50/70 border-b border-emerald-200 divide-y divide-emerald-100">
+              {activeCustomerOrders.slice(0, 2).map((ord) => (
+                <button
+                  key={ord.id}
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    setSelectedOrderForModal(ord);
+                    setActiveModal('order_tracking');
+                  }}
+                  className="w-full px-4 py-2.5 text-left hover:bg-emerald-100/60 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                      <Truck className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-extrabold text-emerald-950 truncate">
+                        Order {ord.id} · {ord.orderStatus.replace(/_/g, ' ')}
+                      </div>
+                      <p className="text-[11px] text-emerald-800 truncate">
+                        Tap to view live delivery progress &amp; tracking updates
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Notification List */}
           <div className="max-h-[360px] overflow-y-auto divide-y divide-slate-100">
-            {visibleNotifications.length === 0 ? (
+            {visibleNotifications.length === 0 && activeCustomerOrders.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500 space-y-1.5">
                 <Bell className="w-7 h-7 text-slate-300 mx-auto" />
                 <p className="font-bold text-slate-700">No notifications yet</p>

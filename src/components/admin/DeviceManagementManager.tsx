@@ -51,6 +51,7 @@ import type {
 } from '../../types/device';
 import { getAdminServerToken } from '../../utils/adminServerAuth';
 import { ServerAdminSessionUnlockCard } from './ServerAdminSessionUnlockCard';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 
 const DEVICE_CATEGORIES: Array<'all' | DeviceCategory> = [
   'all',
@@ -157,6 +158,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export const DeviceManagementManager: React.FC = () => {
+  const { confirmAction } = useActionConfirmation();
   const [innerTab, setInnerTab] = useState<'registry' | 'suspicious'>('registry');
   const [serverUnlocked, setServerUnlocked] = useState<boolean>(() =>
     Boolean(getAdminServerToken())
@@ -337,89 +339,118 @@ export const DeviceManagementManager: React.FC = () => {
     }
   };
 
-  const executePendingAction = async () => {
+  const executePendingAction = () => {
     if (!pendingAction) return;
-    setActionBusy(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    try {
-      if (pendingAction.kind === 'deactivate_device') {
-        const res = await deactivateAdminDevice(
-          pendingAction.targetId,
-          pendingAction.reasonInput?.trim() || 'Deactivated by security administrator.'
-        );
-        setSuccessMsg(
-          `Device deactivated (${res.revokedSessionsCount} active session(s) immediately invalidated).`
-        );
-        if (deviceDetail?.device.deviceId === pendingAction.targetId) {
-          await openDeviceDetail(pendingAction.targetId);
+    const actionSnapshot = { ...pendingAction };
+    const actionTextMap: Record<typeof actionSnapshot.kind, string> = {
+      deactivate_device: `deactivate device ${actionSnapshot.targetId.slice(0, 12)} and revoke all active sessions`,
+      reactivate_device: `reactivate device ${actionSnapshot.targetId.slice(0, 12)}`,
+      revoke_session: `revoke device session ${actionSnapshot.targetId.slice(0, 12)}`,
+      revoke_all_user: `revoke all active device sessions for user ${actionSnapshot.targetId}`,
+      remove_association: `remove user-device association for device ${actionSnapshot.targetId.slice(0, 12)}`,
+    };
+
+    confirmAction({
+      action: actionTextMap[actionSnapshot.kind],
+      module: 'device_security',
+      targetId: actionSnapshot.targetId,
+      variant: actionSnapshot.kind === 'reactivate_device' ? 'default' : 'danger',
+      onConfirm: async () => {
+        setActionBusy(true);
+        setErrorMsg(null);
+        setSuccessMsg(null);
+        try {
+          if (actionSnapshot.kind === 'deactivate_device') {
+            const res = await deactivateAdminDevice(
+              actionSnapshot.targetId,
+              actionSnapshot.reasonInput?.trim() || 'Deactivated by security administrator.'
+            );
+            setSuccessMsg(
+              `Device deactivated (${res.revokedSessionsCount} active session(s) immediately invalidated).`
+            );
+            if (deviceDetail?.device.deviceId === actionSnapshot.targetId) {
+              await openDeviceDetail(actionSnapshot.targetId);
+            }
+          } else if (actionSnapshot.kind === 'reactivate_device') {
+            await reactivateAdminDevice(actionSnapshot.targetId);
+            setSuccessMsg('Device reactivated and eligible for login again.');
+            if (deviceDetail?.device.deviceId === actionSnapshot.targetId) {
+              await openDeviceDetail(actionSnapshot.targetId);
+            }
+          } else if (actionSnapshot.kind === 'revoke_session') {
+            await revokeAdminDeviceSession(
+              actionSnapshot.targetId,
+              actionSnapshot.reasonInput?.trim() || 'Session revoked by security administrator.'
+            );
+            setSuccessMsg('Device session revoked immediately on the server.');
+            if (deviceDetail) {
+              await openDeviceDetail(deviceDetail.device.deviceId);
+            }
+            if (userDevicesModal) {
+              await openUserDevices(userDevicesModal.userId, userDevicesModal.userName);
+            }
+          } else if (actionSnapshot.kind === 'revoke_all_user') {
+            const res = await revokeAllAdminUserSessions(
+              actionSnapshot.targetId,
+              actionSnapshot.reasonInput?.trim() || 'All user sessions revoked by security administrator.'
+            );
+            setSuccessMsg(`Revoked ${res.revokedCount} active session(s) across all devices for this user.`);
+            if (userDevicesModal?.userId === actionSnapshot.targetId) {
+              await openUserDevices(userDevicesModal.userId, userDevicesModal.userName);
+            }
+            if (deviceDetail) {
+              await openDeviceDetail(deviceDetail.device.deviceId);
+            }
+          } else if (actionSnapshot.kind === 'remove_association' && actionSnapshot.secondaryId) {
+            const res = await removeAdminDeviceAssociation(
+              actionSnapshot.targetId,
+              actionSnapshot.secondaryId
+            );
+            setSuccessMsg(
+              `Removed user-device association (${res.revokedCount} active session(s) closed).`
+            );
+            if (deviceDetail?.device.deviceId === actionSnapshot.targetId) {
+              await openDeviceDetail(actionSnapshot.targetId);
+            }
+          }
+          setPendingAction(null);
+          await loadRegistry();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Security action failed.';
+          setErrorMsg(msg);
+          throw err;
+        } finally {
+          setActionBusy(false);
         }
-      } else if (pendingAction.kind === 'reactivate_device') {
-        await reactivateAdminDevice(pendingAction.targetId);
-        setSuccessMsg('Device reactivated and eligible for login again.');
-        if (deviceDetail?.device.deviceId === pendingAction.targetId) {
-          await openDeviceDetail(pendingAction.targetId);
-        }
-      } else if (pendingAction.kind === 'revoke_session') {
-        await revokeAdminDeviceSession(
-          pendingAction.targetId,
-          pendingAction.reasonInput?.trim() || 'Session revoked by security administrator.'
-        );
-        setSuccessMsg('Device session revoked immediately on the server.');
-        if (deviceDetail) {
-          await openDeviceDetail(deviceDetail.device.deviceId);
-        }
-        if (userDevicesModal) {
-          await openUserDevices(userDevicesModal.userId, userDevicesModal.userName);
-        }
-      } else if (pendingAction.kind === 'revoke_all_user') {
-        const res = await revokeAllAdminUserSessions(
-          pendingAction.targetId,
-          pendingAction.reasonInput?.trim() || 'All user sessions revoked by security administrator.'
-        );
-        setSuccessMsg(`Revoked ${res.revokedCount} active session(s) across all devices for this user.`);
-        if (userDevicesModal?.userId === pendingAction.targetId) {
-          await openUserDevices(userDevicesModal.userId, userDevicesModal.userName);
-        }
-        if (deviceDetail) {
-          await openDeviceDetail(deviceDetail.device.deviceId);
-        }
-      } else if (pendingAction.kind === 'remove_association' && pendingAction.secondaryId) {
-        const res = await removeAdminDeviceAssociation(
-          pendingAction.targetId,
-          pendingAction.secondaryId
-        );
-        setSuccessMsg(
-          `Removed user-device association (${res.revokedCount} active session(s) closed).`
-        );
-        if (deviceDetail?.device.deviceId === pendingAction.targetId) {
-          await openDeviceDetail(pendingAction.targetId);
-        }
-      }
-      setPendingAction(null);
-      await loadRegistry();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Security action failed.');
-    } finally {
-      setActionBusy(false);
-    }
+      },
+    });
   };
 
-  const handleSaveRiskConfig = async (e: React.FormEvent) => {
+  const handleSaveRiskConfig = (e: React.FormEvent) => {
     e.preventDefault();
     if (!riskConfig) return;
-    setSavingConfig(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    try {
-      const res = await updateAdminDeviceRiskConfig(riskConfig);
-      setRiskConfig(res.riskConfig);
-      setSuccessMsg('Suspicious activity risk thresholds updated.');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to update risk configuration.');
-    } finally {
-      setSavingConfig(false);
-    }
+    const configSnapshot = { ...riskConfig };
+    confirmAction({
+      action: 'update suspicious device risk thresholds',
+      module: 'device_security',
+      targetId: 'device_risk_config',
+      onConfirm: async () => {
+        setSavingConfig(true);
+        setErrorMsg(null);
+        setSuccessMsg(null);
+        try {
+          const res = await updateAdminDeviceRiskConfig(configSnapshot);
+          setRiskConfig(res.riskConfig);
+          setSuccessMsg('Suspicious activity risk thresholds updated.');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to update risk configuration.';
+          setErrorMsg(msg);
+          throw err;
+        } finally {
+          setSavingConfig(false);
+        }
+      },
+    });
   };
 
   const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
@@ -433,13 +464,9 @@ export const DeviceManagementManager: React.FC = () => {
             <Smartphone className="w-5 h-5 text-emerald-400" />
           </div>
           <div>
-            <h3 className="text-lg font-extrabold text-slate-900">
-              Device Detection, Registration &amp; Multi-Device Activity
+            <h3 className="text-base font-bold text-slate-900">
+              Device Security
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Transparent installation UUID tracking (zero covert fingerprinting), multi-device &amp;
-              shared-device session ledger, and instant server-side session revocation.
-            </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -484,11 +511,9 @@ export const DeviceManagementManager: React.FC = () => {
         </div>
       </div>
 
-      {/* Inline Server Session Unlock Card (eliminates 401 Bearer errors) */}
       {!serverUnlocked && (
         <ServerAdminSessionUnlockCard
-          title="Unlock Server Session for Device Security Management"
-          description="Device Registry, IP address audit records, and remote session revocation require an active in-memory server Bearer session. Unlock below to load live device telemetry."
+          title="Device Security"
           onUnlocked={() => {
             setServerUnlocked(true);
             setErrorMsg(null);
@@ -533,14 +558,14 @@ export const DeviceManagementManager: React.FC = () => {
         </div>
       )}
 
-      {/* Inline Action Confirmation Card */}
+      {/* Security Action Reason Card */}
       {pendingAction && (
         <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3 shadow-xs">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
               <div>
-                <h4 className="text-sm font-extrabold text-amber-950">Confirm Security Action</h4>
+                <h4 className="text-sm font-extrabold text-amber-950">Security Action Details</h4>
                 <p className="text-xs text-amber-900 mt-0.5">{pendingAction.label}</p>
               </div>
             </div>
@@ -576,15 +601,15 @@ export const DeviceManagementManager: React.FC = () => {
               disabled={actionBusy}
               className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
             >
-              Cancel
+              Dismiss
             </button>
             <button
               type="button"
-              onClick={() => void executePendingAction()}
+              onClick={() => executePendingAction()}
               disabled={actionBusy}
               className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             >
-              {actionBusy ? 'Applying...' : 'Confirm & Execute'}
+              {actionBusy ? 'Applying...' : 'Continue'}
             </button>
           </div>
         </div>

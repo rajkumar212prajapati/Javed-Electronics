@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { StockTransfer, StockTransferStatus } from '../../types';
 import {
   ArrowLeftRight,
@@ -20,6 +21,7 @@ import {
 
 export const StockTransfersManager: React.FC = () => {
   const { stockTransfers, requestStockTransfer, processStockTransfer, outlets, activeOutlet, currentUser, products, currentRole } = useStore();
+  const { confirmAction } = useActionConfirmation();
   const isSuperAdmin = currentRole === 'super_admin' || currentUser.role === 'super_admin';
   const myStoreId = isSuperAdmin
     ? activeOutlet?.id || outlets[0]?.id || 'out_hazratganj'
@@ -81,23 +83,40 @@ export const StockTransfersManager: React.FC = () => {
     }
     setRequestError(null);
 
-    requestStockTransfer({
-      sourceOutletId,
-      destinationOutletId,
-      productId,
-      quantity: Number(quantity),
-      requestedBy: isSuperAdmin ? 'Super Admin' : 'Store Manager',
-      notes: courierNote,
+    void confirmAction({
+      action: `request stock transfer of ${quantity} unit(s)`,
+      module: 'inventory',
+      targetId: productId,
+      onConfirm: () => {
+        requestStockTransfer({
+          sourceOutletId,
+          destinationOutletId,
+          productId,
+          quantity: Number(quantity),
+          requestedBy: isSuperAdmin ? 'Super Admin' : 'Store Manager',
+          notes: courierNote,
+        });
+        setShowRequestModal(false);
+        return { success: true, message: 'Stock transfer request created.' };
+      },
     });
-
-    setShowRequestModal(false);
   };
 
   const handleUpdateStatus = (newStatus: StockTransferStatus) => {
     if (!selectedTransfer) return;
-    processStockTransfer(selectedTransfer.id, newStatus, actionStaffNote);
-    setSelectedTransfer(null);
-    setActionStaffNote('');
+    const transfer = selectedTransfer;
+    void confirmAction({
+      action: `mark stock transfer ${transfer.id} as "${newStatus.replace(/_/g, ' ')}"`,
+      module: 'inventory',
+      targetId: transfer.id,
+      variant: newStatus === 'rejected' || newStatus === 'discrepancy' ? 'danger' : 'default',
+      onConfirm: () => {
+        processStockTransfer(transfer.id, newStatus, actionStaffNote);
+        setSelectedTransfer(null);
+        setActionStaffNote('');
+        return { success: true, message: `Stock transfer ${transfer.id} updated to ${newStatus}.` };
+      },
+    });
   };
 
   return (
@@ -106,12 +125,9 @@ export const StockTransfersManager: React.FC = () => {
       <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-            <ArrowLeftRight className="w-5 h-5 text-blue-600" />
-            <span>Store-to-Store Stock Transfers</span>
+            <ArrowLeftRight className="w-4 h-4 text-slate-700" />
+            <span>Stock Transfers</span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Transfer inventory strictly between retail store outlets with chain-of-custody tracking.
-          </p>
         </div>
         <button
           onClick={() => setShowRequestModal(true)}

@@ -17,6 +17,27 @@ export interface POSCartItem {
   sgstAmount: number;
   taxableValue: number;
   total: number;
+  isLooseItem?: boolean;
+  saleUnit?: string;
+}
+
+export type PosStaffRole = 'biller' | 'product_lister' | 'store_manager';
+
+export const POS_ROLE_LABELS: Record<PosStaffRole, string> = {
+  biller: 'Biller',
+  product_lister: 'Product Lister',
+  store_manager: 'Store Manager',
+};
+
+export interface PosStaffMember {
+  id: string;
+  name: string;
+  phone: string;
+  role: PosStaffRole;
+  outletId: string;
+  pin?: string;
+  isActive: boolean;
+  createdAt: string;
 }
 
 export interface POSCustomer {

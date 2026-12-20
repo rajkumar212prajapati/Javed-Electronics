@@ -6,6 +6,7 @@ import {
   DispatchFulfillmentType,
 } from '../../types';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { formatINR } from '../../utils/currency';
 import { isNoRiderCodModel } from '../../utils/settlementCalculator';
 import { getSafeExternalUrl } from '../../utils/safeUrl';
@@ -55,6 +56,7 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
     syncShiprocketOrderStatus,
     outlets,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isCod = order.paymentMethod === 'cod';
   const orderOutlet = outlets.find((o) => o.id === order.outletId);
@@ -124,47 +126,58 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
   };
 
   // 1-Click Auto Generate AWB via Shiprocket API
-  const handleGenerateShiprocketAwb = async () => {
-    setIsGeneratingAwb(true);
-    setErrorMsg(null);
-    setSyncFeedback(null);
+  const handleGenerateShiprocketAwb = () => {
+    void confirmAction({
+      action: `generate ${carrier} shipment and AWB for order ${order.id}`,
+      module: 'delivery_dispatch',
+      targetId: order.id,
+      onConfirm: async () => {
+        setIsGeneratingAwb(true);
+        setErrorMsg(null);
+        setSyncFeedback(null);
 
-    try {
-      if (carrier === 'Shiprocket') {
-        // Step 1: Create ad-hoc order on Shiprocket
-        const orderRes = await createShiprocketOrder(order, {
-          pickupLocation: order.outletName || 'Hazratganj Flagship Store',
-          dimensions: { length: 18, breadth: 14, height: 8, weight: packageWeight },
-        });
+        try {
+          if (carrier === 'Shiprocket') {
+            const orderRes = await createShiprocketOrder(order, {
+              pickupLocation: order.outletName || 'Hazratganj Flagship Store',
+              dimensions: { length: 18, breadth: 14, height: 8, weight: packageWeight },
+            });
 
-        // Step 2: Assign courier & generate AWB
-        const awbRes = await generateShiprocketAWB(orderRes.shipment_id || Date.now());
-        const finalAwb = awbRes.awb_code || `SR${Math.floor(10000000 + Math.random() * 90000000)}IN`;
+            const awbRes = await generateShiprocketAWB(orderRes.shipment_id || Date.now());
+            const finalAwb = awbRes.awb_code || `SR${Math.floor(10000000 + Math.random() * 90000000)}IN`;
 
-        setAwbNumber(finalAwb);
-        setTrackingUrl(`https://shiprocket.co/tracking/${finalAwb}`);
-        setSyncFeedback(`Shipment & AWB ${finalAwb} created via Shiprocket (${awbRes.courier_name || 'Express Courier'})`);
-      } else {
-        const randomSuffix = Math.floor(1000000 + Math.random() * 9000000);
-        const generatedAwb = carrier === 'Delhivery'
-          ? `DLV${randomSuffix}`
-          : carrier === 'Blue Dart'
-          ? `BD${randomSuffix}`
-          : `EXP${randomSuffix}`;
+            setAwbNumber(finalAwb);
+            setTrackingUrl(`https://shiprocket.co/tracking/${finalAwb}`);
+            const msg = `Shipment & AWB ${finalAwb} created via Shiprocket (${awbRes.courier_name || 'Express Courier'})`;
+            setSyncFeedback(msg);
+            return { success: true, message: msg };
+          } else {
+            const randomSuffix = Math.floor(1000000 + Math.random() * 9000000);
+            const generatedAwb = carrier === 'Delhivery'
+              ? `DLV${randomSuffix}`
+              : carrier === 'Blue Dart'
+              ? `BD${randomSuffix}`
+              : `EXP${randomSuffix}`;
 
-        setAwbNumber(generatedAwb);
-        if (carrier === 'Delhivery') {
-          setTrackingUrl(`https://www.delhivery.com/track/package/${generatedAwb}`);
-        } else {
-          setTrackingUrl(`https://track.electromart.in/shipment/${generatedAwb}`);
+            setAwbNumber(generatedAwb);
+            if (carrier === 'Delhivery') {
+              setTrackingUrl(`https://www.delhivery.com/track/package/${generatedAwb}`);
+            } else {
+              setTrackingUrl(`https://track.electromart.in/shipment/${generatedAwb}`);
+            }
+            const msg = `Generated ${carrier} AWB: ${generatedAwb}`;
+            setSyncFeedback(msg);
+            return { success: true, message: msg };
+          }
+        } catch (err: any) {
+          const msg = err.message || 'Failed to generate AWB';
+          setErrorMsg(msg);
+          return { success: false, message: msg };
+        } finally {
+          setIsGeneratingAwb(false);
         }
-        setSyncFeedback(`Generated ${carrier} AWB: ${generatedAwb}`);
-      }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to generate AWB');
-    } finally {
-      setIsGeneratingAwb(false);
-    }
+      },
+    });
   };
 
   // Live status synchronization with Shiprocket API
@@ -237,13 +250,21 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
         codCollectedStatus: isCod ? 'pending' : 'collected',
       };
 
-      const res = assignOrderDelivery(order.id, dispatchDetails);
-      if (res.success) {
-        if (onSuccess) onSuccess();
-        onClose();
-      } else {
-        setErrorMsg(res.message);
-      }
+      void confirmAction({
+        action: `dispatch order ${order.id} via ${carrier} (AWB ${awbNumber.trim()})`,
+        module: 'delivery_dispatch',
+        targetId: order.id,
+        onConfirm: () => {
+          const res = assignOrderDelivery(order.id, dispatchDetails);
+          if (res.success) {
+            if (onSuccess) onSuccess();
+            onClose();
+          } else {
+            setErrorMsg(res.message);
+          }
+          return res;
+        },
+      });
     } else {
       // In-House Rider
       if (isRiderCodDisallowed) {
@@ -275,13 +296,21 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
         codCollectedStatus: isCod ? 'pending' : 'collected',
       };
 
-      const res = assignOrderDelivery(order.id, dispatchDetails);
-      if (res.success) {
-        if (onSuccess) onSuccess();
-        onClose();
-      } else {
-        setErrorMsg(res.message);
-      }
+      void confirmAction({
+        action: `assign rider "${customRiderName.trim()}" and dispatch order ${order.id}`,
+        module: 'delivery_dispatch',
+        targetId: order.id,
+        onConfirm: () => {
+          const res = assignOrderDelivery(order.id, dispatchDetails);
+          if (res.success) {
+            if (onSuccess) onSuccess();
+            onClose();
+          } else {
+            setErrorMsg(res.message);
+          }
+          return res;
+        },
+      });
     }
   };
 

@@ -24,6 +24,7 @@ import {
   Info,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { Product } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { isPromotionalPageCurrentlyActive } from '../../utils/promotionalEngine';
@@ -60,6 +61,7 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
     updateSkuCostAndGuardrail,
     autoClampStoreCatalogueToSafeMargin,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   // Determine selected store scope: locked to store if Store Manager, otherwise follows activeOutletId or local selector
   const [selectedOutletId, setSelectedOutletId] = useState<string>(() => {
@@ -596,26 +598,34 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
   };
 
   const handleSaveRow = (row: (typeof analyzedCatalogue)[number]) => {
-    const res = updateSkuCostAndGuardrail({
-      outletId: selectedOutletId,
-      productId: row.product.id,
-      purchasePrice: row.purchasePrice,
-      landedPrice: row.landedPrice,
-      sellingPrice: row.sellingPrice,
-      activeSalePrice: row.activeSalePrice !== null ? row.activeSalePrice : undefined,
-      minDiscountPct: row.minDiscountPct,
-      maxDiscountPct: row.maxDiscountPct,
-      minSafeMarginPct: row.minSafeMarginPct,
-      updatedBy: currentUser?.name || 'Admin',
-    });
+    void confirmAction({
+      action: `update SKU cost and pricing guardrails for "${row.product.name}"`,
+      module: 'pricing_cost_engine',
+      targetId: row.product.id,
+      onConfirm: () => {
+        const res = updateSkuCostAndGuardrail({
+          outletId: selectedOutletId,
+          productId: row.product.id,
+          purchasePrice: row.purchasePrice,
+          landedPrice: row.landedPrice,
+          sellingPrice: row.sellingPrice,
+          activeSalePrice: row.activeSalePrice !== null ? row.activeSalePrice : undefined,
+          minDiscountPct: row.minDiscountPct,
+          maxDiscountPct: row.maxDiscountPct,
+          minSafeMarginPct: row.minSafeMarginPct,
+          updatedBy: currentUser?.name || 'Admin',
+        });
 
-    setRowEdits((prev) => {
-      const copy = { ...prev };
-      delete copy[row.rowKey];
-      return copy;
-    });
+        setRowEdits((prev) => {
+          const copy = { ...prev };
+          delete copy[row.rowKey];
+          return copy;
+        });
 
-    showToast(res.success ? 'success' : 'warning', res.message);
+        showToast(res.success ? 'success' : 'warning', res.message);
+        return res;
+      },
+    });
   };
 
   const handleClampSingleRow = (row: (typeof analyzedCatalogue)[number]) => {
@@ -629,30 +639,37 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
         ? Math.min(clampedSelling, Math.max(row.activeSalePrice, row.safeFloorPrice))
         : undefined;
 
-    const res = updateSkuCostAndGuardrail({
-      outletId: selectedOutletId,
-      productId: row.product.id,
-      purchasePrice: row.purchasePrice,
-      landedPrice: row.landedPrice,
-      sellingPrice: clampedSelling,
-      activeSalePrice: clampedSale,
-      minDiscountPct: row.minDiscountPct,
-      maxDiscountPct: row.maxDiscountPct,
-      minSafeMarginPct: row.minSafeMarginPct,
-      updatedBy: currentUser?.name || 'Safe Margin Engine',
-    });
+    void confirmAction({
+      action: `auto-clamp "${row.product.name}" selling price to safe floor (${formatINR(row.safeFloorPrice)})`,
+      module: 'pricing_cost_engine',
+      targetId: row.product.id,
+      onConfirm: () => {
+        const res = updateSkuCostAndGuardrail({
+          outletId: selectedOutletId,
+          productId: row.product.id,
+          purchasePrice: row.purchasePrice,
+          landedPrice: row.landedPrice,
+          sellingPrice: clampedSelling,
+          activeSalePrice: clampedSale,
+          minDiscountPct: row.minDiscountPct,
+          maxDiscountPct: row.maxDiscountPct,
+          minSafeMarginPct: row.minSafeMarginPct,
+          updatedBy: currentUser?.name || 'Safe Margin Engine',
+        });
 
-    setRowEdits((prev) => {
-      const copy = { ...prev };
-      delete copy[row.rowKey];
-      return copy;
-    });
+        setRowEdits((prev) => {
+          const copy = { ...prev };
+          delete copy[row.rowKey];
+          return copy;
+        });
 
-    showToast(
-      'success',
-      `Clamped "${row.product.name}" to Safe Floor (${formatINR(row.safeFloorPrice)}) — Profit & Margin protected.`
-    );
-    return res;
+        showToast(
+          'success',
+          `Clamped "${row.product.name}" to Safe Floor (${formatINR(row.safeFloorPrice)}) — Profit & Margin protected.`
+        );
+        return res;
+      },
+    });
   };
 
   const handleExportCsv = () => {
@@ -730,23 +747,13 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
       {/* Top Header & Store Scope Selector */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
-                <Calculator className="w-4 h-4 text-emerald-400" />
-              </div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-                Cost Manage Engine &amp; Store-Wise Safe Margin Guardrails
-              </h2>
-              <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                P&amp;L · Landed Cost · Active Sale Audit
-              </span>
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+              <Calculator className="w-4 h-4 text-emerald-400" />
             </div>
-            <p className="text-xs text-slate-500 max-w-3xl">
-              Inspect every catalogue SKU store-wise to see real-time <strong>Profit or Loss</strong> across{' '}
-              <strong>Purchase Price</strong>, <strong>Landed Price</strong>, <strong>Regular Selling Price</strong>, and{' '}
-              <strong>Active Sale Price</strong>. Configure store-wise <strong>Minimum &amp; Maximum Discount %</strong> to protect safe profit margins.
-            </p>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+              Cost &amp; Margin Controls
+            </h2>
           </div>
 
           {/* Store Selector / Locked Store Badge */}
@@ -851,8 +858,16 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
             <button
               type="button"
               onClick={() => {
-                const res = updateStoreDiscountGuardrail(selectedOutletId, guardrailForm, false);
-                showToast('success', res.message);
+                void confirmAction({
+                  action: `save store discount guardrails (${guardrailForm.minDiscountPct}%–${guardrailForm.maxDiscountPct}%, safe margin ${guardrailForm.minSafeMarginPct}%)`,
+                  module: 'pricing_cost_engine',
+                  targetId: selectedOutletId,
+                  onConfirm: () => {
+                    const res = updateStoreDiscountGuardrail(selectedOutletId, guardrailForm, false);
+                    showToast('success', res.message);
+                    return res;
+                  },
+                });
               }}
               className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
             >
@@ -863,9 +878,17 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
             <button
               type="button"
               onClick={() => {
-                const res = updateStoreDiscountGuardrail(selectedOutletId, guardrailForm, true);
-                setRowEdits({});
-                showToast('success', res.message);
+                void confirmAction({
+                  action: `apply min/max discount guardrails to all store SKUs`,
+                  module: 'pricing_cost_engine',
+                  targetId: selectedOutletId,
+                  onConfirm: () => {
+                    const res = updateStoreDiscountGuardrail(selectedOutletId, guardrailForm, true);
+                    setRowEdits({});
+                    showToast('success', res.message);
+                    return res;
+                  },
+                });
               }}
               className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
             >
@@ -876,9 +899,17 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
             <button
               type="button"
               onClick={() => {
-                const res = autoClampStoreCatalogueToSafeMargin(selectedOutletId);
-                setRowEdits({});
-                showToast(res.clampedCount > 0 ? 'success' : 'warning', res.message);
+                void confirmAction({
+                  action: `auto-clamp ${summaryStats.lossCount + summaryStats.breachCount} store SKUs to safe margin floors`,
+                  module: 'pricing_cost_engine',
+                  targetId: selectedOutletId,
+                  onConfirm: () => {
+                    const res = autoClampStoreCatalogueToSafeMargin(selectedOutletId);
+                    setRowEdits({});
+                    showToast(res.clampedCount > 0 ? 'success' : 'warning', res.message);
+                    return res;
+                  },
+                });
               }}
               className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
             >

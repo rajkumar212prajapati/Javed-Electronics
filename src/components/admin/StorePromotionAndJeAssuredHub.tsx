@@ -469,17 +469,8 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
       {/* TOP HEADER */}
       <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
-              <Flame className="w-3.5 h-3.5 fill-amber-600 text-amber-600" />
-              <span>Promotion Sale Architecture</span>
-            </span>
-            <span className="text-xs text-slate-500 font-medium">
-              Admin manages types &amp; slots · Store uploads banner &amp; links product
-            </span>
-          </div>
-          <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight mt-1">
-            Promotion Slots &amp; Store Banner Hub
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+            Promotion Slots &amp; Banners
           </h2>
         </div>
 

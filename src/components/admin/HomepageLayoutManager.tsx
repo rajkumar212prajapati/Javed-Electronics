@@ -223,17 +223,9 @@ export const HomepageLayoutManager: React.FC = () => {
       {/* Top Header & Feedback */}
       <div className="bg-white rounded-xl p-4 sm:p-5 text-slate-900 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-slate-200/90">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <span>Homepage Architect &amp; CMS</span>
-            <span aria-hidden="true">·</span>
-            <span>100% Admin Configurable</span>
-          </div>
-          <h2 className="text-lg sm:text-xl font-semibold mt-1 tracking-tight text-slate-900">
-            Customise All 9 Homepage Sections &amp; Layout
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+            Homepage Layout
           </h2>
-          <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-            Reorder sections, toggle visibility, customize festive campaigns, flash sales, budget slabs, companion combos, and bank offers with instant live reflection on the storefront.
-          </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">

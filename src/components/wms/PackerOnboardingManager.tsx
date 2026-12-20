@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { WmsPackerRequest, WmsPermissions } from '../../types';
 import { PackerFacilityType } from '../../types/wms';
 import {
@@ -61,6 +62,7 @@ export const PackerOnboardingManager: React.FC<PackerOnboardingManagerProps> = (
     rejectPackerRequest,
     updatePackerPermissions,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const [activeTab, setActiveTab] = useState<'requests' | 'new_request' | 'staff_permissions'>(
     initialMode
@@ -344,18 +346,37 @@ export const PackerOnboardingManager: React.FC<PackerOnboardingManagerProps> = (
 
   const handleConfirmApproval = () => {
     if (!reviewingRequest) return;
-    const res = approvePackerRequest(reviewingRequest.id, permissionsState);
-    setReviewingRequest(null);
-    setFeedback({ type: 'success', message: res.message });
-    setTimeout(() => setFeedback(null), 3000);
+    const req = reviewingRequest;
+    void confirmAction({
+      action: `approve packer onboarding for "${req.packerName}"`,
+      module: 'warehouse_wms',
+      targetId: req.id,
+      onConfirm: () => {
+        const res = approvePackerRequest(req.id, permissionsState);
+        setReviewingRequest(null);
+        setFeedback({ type: 'success', message: res.message });
+        setTimeout(() => setFeedback(null), 3000);
+        return res;
+      },
+    });
   };
 
   const handleConfirmReject = () => {
     if (!rejectModalReq) return;
-    const res = rejectPackerRequest(rejectModalReq.id, rejectionReason);
-    setRejectModalReq(null);
-    setFeedback({ type: 'success', message: res.message });
-    setTimeout(() => setFeedback(null), 3000);
+    const req = rejectModalReq;
+    void confirmAction({
+      action: `reject packer onboarding for "${req.packerName}"`,
+      module: 'warehouse_wms',
+      targetId: req.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = rejectPackerRequest(req.id, rejectionReason);
+        setRejectModalReq(null);
+        setFeedback({ type: 'success', message: res.message });
+        setTimeout(() => setFeedback(null), 3000);
+        return res;
+      },
+    });
   };
 
   return (

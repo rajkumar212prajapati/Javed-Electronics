@@ -4,7 +4,7 @@ import {
   Coordinates,
   DEFAULT_STORE_COORDINATES,
   calculateHaversineDistanceKm,
-  getMapplsNavigationUrl,
+  getGoogleMapsNavigationUrl,
   generateSuggestedRouteSteps,
   generateArterialRouteWaypoints,
   interpolateCoordinates,
@@ -145,7 +145,7 @@ export const RiderOrderRouteMap: React.FC<RiderOrderRouteMapProps> = ({
     );
   }, [computedRoadSteps, riderCustomOrigin, order.outletName, order.customer.area, totalDistanceKm]);
 
-  const mapplsNavUrl = getMapplsNavigationUrl(
+  const googleMapsNavUrl = getGoogleMapsNavigationUrl(
     currentRiderCoord,
     destCoords,
     order.customer.name
@@ -308,7 +308,7 @@ export const RiderOrderRouteMap: React.FC<RiderOrderRouteMapProps> = ({
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="font-semibold text-sm text-slate-900">Rider Suggested Route (MapmyIndia)</h4>
+              <h4 className="font-semibold text-sm text-slate-900">Rider Suggested Route (Leaflet Map)</h4>
               <span className="text-xs font-mono font-medium text-[#0F7652]">
                 · Order #{order.id}
               </span>
@@ -331,13 +331,13 @@ export const RiderOrderRouteMap: React.FC<RiderOrderRouteMapProps> = ({
           </button>
 
           <a
-            href={mapplsNavUrl}
+            href={googleMapsNavUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition-colors"
           >
             <Navigation className="w-3.5 h-3.5 text-[#0F7652]" />
-            <span>Open MapmyIndia Nav</span>
+            <span>Open Google Maps</span>
             <ExternalLink className="w-3 h-3 text-slate-400" />
           </a>
         </div>

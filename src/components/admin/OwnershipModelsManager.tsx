@@ -64,18 +64,13 @@ export const OwnershipModelsManager: React.FC = () => {
     <div className="space-y-4 sm:space-y-6">
       {/* Intro Header */}
       <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Briefcase className="w-5 h-5 text-blue-600" />
-              <span>Multi-Outlet Business & Ownership Frameworks</span>
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Configure contractual agreements, revenue shares, inventory liability, and royalty payouts across COCO, FOCO, FOFO, and Dealer models.
-            </p>
-          </div>
-          <span className="self-start sm:self-center px-3 py-1 bg-blue-50 text-blue-700 text-xs font-semibold rounded-full border border-blue-200">
-            {ownershipModels.length} Active Enterprise Models
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-slate-700" />
+            <span>Ownership Models</span>
+          </h2>
+          <span className="text-xs font-medium text-slate-500 tabular-nums">
+            {ownershipModels.length} active models
           </span>
         </div>
       </div>

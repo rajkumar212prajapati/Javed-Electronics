@@ -335,7 +335,11 @@ export const affiliateApi = {
   },
 
   async createLink(
-    payload: Partial<ReferralLinkRecord> & { influencerId?: string },
+    payload: Partial<ReferralLinkRecord> & {
+      influencerId?: string;
+      sourceUrl?: string;
+      baseOrigin?: string;
+    },
     preview?: AffiliatePreviewScope
   ): Promise<{ link: ReferralLinkRecord }> {
     const res = await fetch('/api/affiliate/links', {
@@ -589,6 +593,9 @@ export function getStoredAffiliateAttribution(): {
   referralCode: string;
   visitorHash: string;
   sessionId: string;
+  productId?: string;
+  category?: string;
+  landingUrl?: string;
   utmSource?: string;
   utmMedium?: string;
   utmCampaign?: string;
@@ -597,7 +604,18 @@ export function getStoredAffiliateAttribution(): {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY_REF) || localStorage.getItem(STORAGE_KEY_REF);
     if (!raw) return null;
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!parsed?.referralCode) return null;
+    // Enforce 30-day client attribution window safety check (server also validates authoritative window)
+    if (parsed.capturedAt) {
+      const ageMs = Date.now() - new Date(parsed.capturedAt).getTime();
+      if (Number.isFinite(ageMs) && ageMs > 30 * 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(STORAGE_KEY_REF);
+        sessionStorage.removeItem(STORAGE_KEY_REF);
+        return null;
+      }
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -621,10 +639,15 @@ export async function captureStorefrontReferralFromUrl(): Promise<void> {
       `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     sessionStorage.setItem('je_affiliate_session_id', sessionId);
 
+    const productId = (params.get('product') || params.get('productId') || params.get('sku') || '').trim() || undefined;
+    const category = (params.get('category') || params.get('cat') || '').trim() || undefined;
+
     const payload = {
       referralCode: ref,
       visitorHash,
       sessionId,
+      productId,
+      category,
       deviceFingerprint: `${navigator.language || 'en'}_${screen.width}x${screen.height}`,
       referrerUrl: document.referrer || undefined,
       landingUrl: window.location.href,
@@ -655,4 +678,72 @@ export function trackStorefrontAffiliateFunnel(eventType: 'add_to_cart' | 'check
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ referralCode: attr.referralCode, eventType }),
   }).catch(() => {});
+}
+
+export async function recordStorefrontAffiliateConversion(order: {
+  orderId: string;
+  customerId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  orderTotal: number;
+  paymentMethod: string;
+  couponCode?: string;
+  isFirstCustomerOrder?: boolean;
+  branchId?: string;
+  orderTimestamp?: string;
+  items: Array<{
+    productId: string;
+    productName: string;
+    category: string;
+    quantity: number;
+    unitPrice: number;
+    lineTotal: number;
+  }>;
+}): Promise<{ attributed: boolean; referralCode?: string; grossCommission?: number; netCommission?: number }> {
+  try {
+    const attr = getStoredAffiliateAttribution();
+    if (!attr?.referralCode && !order.couponCode) {
+      return { attributed: false };
+    }
+    const res = await fetch('/api/affiliate/track/conversion', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...order,
+        referralCode: attr?.referralCode,
+        visitorHash: attr?.visitorHash,
+        sessionId: attr?.sessionId,
+      }),
+    });
+    if (!res.ok) return { attributed: false };
+    const data = await res.json().catch(() => ({}));
+    return {
+      attributed: Boolean(data?.attributed),
+      referralCode: data?.referralCode,
+      grossCommission: typeof data?.grossCommission === 'number' ? data.grossCommission : undefined,
+      netCommission: typeof data?.netCommission === 'number' ? data.netCommission : undefined,
+    };
+  } catch {
+    return { attributed: false };
+  }
+}
+
+export async function syncStorefrontAffiliateOrderStatus(
+  orderId: string,
+  status: 'delivered' | 'cancelled' | 'returned'
+): Promise<void> {
+  try {
+    await fetch('/api/affiliate/orders/lifecycle', {
+      method: 'POST',
+      headers: buildHeaders(),
+      body: JSON.stringify({
+        idempotencyKey: `${status}:${orderId}`,
+        eventType: status,
+        orderId,
+      }),
+    });
+  } catch {
+    // Non-blocking order status sync
+  }
 }

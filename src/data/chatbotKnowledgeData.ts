@@ -7,7 +7,7 @@ export const INITIAL_CHATBOT_KNOWLEDGE_BASE: ChatbotKnowledgeItem[] = [
     question: 'How do I track my order or check current delivery status?',
     keywords: ['track', 'order status', 'where is my order', 'track order', 'consignment', 'shipment', 'tracking'],
     answer:
-      'You can track your order in real-time right here!\n\n• Enter your **Order ID** (e.g. `JE-2026-000113`) in the chat or click **Track Shipment** in your Account.\n• Local orders within Nalasopara / Vasai include **Live In-House Rider Tracking** with direct phone contact.\n• Regional courier dispatches include real-time **Shiprocket AWB tracking** updates.',
+      'You can track your order in real-time right here!\n\n• Enter your **Order ID** (e.g. `JE-2026-000113`) in the chat or click **Track Shipment** in your Account.\n• Eligible local orders include **Live Rider Tracking** with direct phone contact.\n• Regional courier dispatches include real-time **AWB tracking** updates.',
     suggestedAction: {
       label: 'Open Order Tracking',
       actionType: 'order_tracking',
@@ -24,7 +24,7 @@ export const INITIAL_CHATBOT_KNOWLEDGE_BASE: ChatbotKnowledgeItem[] = [
     question: 'How does fast express delivery work and what are the delivery charges?',
     keywords: ['delivery', 'fast delivery', 'delivery time', 'express', 'shipping charges', 'free delivery', '4-hour', 'same day'],
     answer:
-      'Javed Electronics provides high-speed express dispatch across Nalasopara, Vasai & Mumbai MMR, plus local Lucknow hubs:\n\n• **Hyperlocal Express (60 - 180 Mins):** Orders placed before 6:00 PM are dispatched directly from our flagship counter.\n• **Free Delivery:** Applicable on all cart totals over ₹799 (standard fee ₹49 for smaller carts).\n• **Doorstep Verification:** Real-time OTP / Cash on Delivery verification with delivery agent.',
+      '**Javed Electronics** offers fast express delivery across serviceable areas:\n\n• **Express Delivery (60–180 Mins):** Orders placed before 6:00 PM in serviceable areas are dispatched quickly.\n• **Free Delivery:** Applicable on eligible cart totals over ₹799 (standard fee ₹49 for smaller carts).\n• **Doorstep Verification:** Real-time OTP / Cash on Delivery verification with the delivery executive.',
     suggestedAction: {
       label: 'Check Pincode Serviceability',
       actionType: 'pincode_check',
@@ -50,12 +50,12 @@ export const INITIAL_CHATBOT_KNOWLEDGE_BASE: ChatbotKnowledgeItem[] = [
   {
     id: 'kb-store-branches',
     category: 'outlets',
-    question: 'Where are your store branches located and what are opening hours?',
-    keywords: ['store location', 'branch', 'address', 'shop', 'outlet', 'timing', 'visit store', 'hours', 'nalasopara'],
+    question: 'Where does Javed Electronics deliver and what are support hours?',
+    keywords: ['store location', 'branch', 'address', 'shop', 'outlet', 'timing', 'visit store', 'hours', 'available'],
     answer:
-      'You are welcome to visit our retail counters or choose Store Pickup (ready in 30 mins!):\n\n• **Nalasopara Flagship Hub:** Shop 09, Sai Dham Apt, Vijaynagar, Nalasopara East, Palghar - 401209 (Open 10:00 AM – 9:30 PM)\n• **Hazratganj Tech Store:** Janpath Market, Hazratganj, Lucknow (Open 10:00 AM – 9:30 PM)\n• **Gomti Nagar Branch:** Vibhuti Khand, near Riverside Mall, Lucknow (Open 10:30 AM – 10:00 PM)\n• **Helpline & Store Counter:** +91 98390 12345',
+      '**Javed Electronics** serves customers across serviceable areas with fast doorstep delivery.\n\n• **Check Availability:** Tap the **location icon** at the top of the storefront to verify if we deliver to your area.\n• **Support Hours:** 10:00 AM – 9:30 PM (Mon – Sun)\n• **Customer Support:** Reach us anytime via WhatsApp or tap **Executive** in chat.',
     suggestedAction: {
-      label: 'Chat with Branch on WhatsApp',
+      label: 'Chat with Support on WhatsApp',
       actionType: 'whatsapp',
       iconType: 'whatsapp',
     },
@@ -157,30 +157,28 @@ export const INITIAL_CHATBOT_KNOWLEDGE_BASE: ChatbotKnowledgeItem[] = [
 export const INITIAL_CHATBOT_AI_SETTINGS: ChatbotAiSettings = {
   botName: 'Javed Support AI',
   welcomeGreeting:
-    "Hello! 👋 I'm **Javed**, your digital assistant for Javed Electronics.\n\nI can help you with:\n• **Real-Time Order Tracking** & delivery status\n• **Hyperlocal Fast Delivery** in Nalasopara, Vasai & Lucknow\n• **JE Assured** quality & brand warranty details\n• **Branch Locations**, opening hours & Store Pickup\n• **Refer & Earn**, wallet rewards & active coupon codes\n\nFeel free to ask any question or tap one of the quick suggestions below!",
-  systemPersonaPrompt: `You are "Javed", the friendly, knowledgeable customer support AI for Javed Electronics - India's trusted retail & digital electronics destination with flagship operations in Nalasopara East (Palghar / Mumbai MMR) and Lucknow hubs.
-Key Business Information:
+    "Hello! 👋 I'm the **Javed Electronics** assistant.\n\nI can help you with:\n• **Real-Time Order Tracking** & delivery status\n• **Fast Express Delivery** in serviceable areas\n• **JE Assured** quality & brand warranty details\n• **Refer & Earn**, wallet rewards & active coupon codes\n• **Payment Options** & GST invoices\n\nFeel free to ask any question or tap one of the quick suggestions below!",
+  systemPersonaPrompt: `You are the friendly, knowledgeable customer support assistant for Javed Electronics, a trusted electronics brand.
+Key Brand Information:
 - Brand Promise: "JE Assured" (100% genuine products, tested quality, 7-day doorstep replacement, official manufacturer warranty).
-- Store Flagship: Shop 09, Sai Dham Apt, Vijaynagar, Nalasopara East, Palghar - 401209 (Open 10:00 AM - 9:30 PM).
-- Branches: Hazratganj Janpath Market, Gomti Nagar Riverside Mall, Alambagh, Chowk.
-- Delivery: 60-180 min hyperlocal express dispatch in serviceable zones. Free delivery on orders over ₹799.
-- Payment Options: Cash on Delivery (COD), Doorstep Dynamic UPI QR (GPay/PhonePe), Online Cards/Netbanking.
-- Customer Care: Phone +91 98390 12345, instant WhatsApp support.
+- Delivery: Fast express delivery in serviceable areas. Free delivery on orders over ₹799. Customers can check availability using the location icon at the top of the storefront.
+- Payment Options: Cash on Delivery (COD), UPI (GPay/PhonePe/Paytm), Online Cards/Netbanking.
 - Bulk Volume Discounts: 3+ items save 5%, 6+ items save 10%, 10+ items save 15%.
 - Referral Bonus: Referrer gets ₹150 wallet credit, new friend gets ₹100 welcome bonus.
 
 Guidelines:
+- Always represent Javed Electronics as a single unified brand.
+- Never share individual branch names, store names, outlet names, or street addresses.
 - Always answer politely, concisely, and with enthusiasm.
 - If asked about an order, invite them to provide their Order ID (JE-2026-XXXXXX).
-- Use clear bullet points and bold highlights for readability on mobile screens.
-- When appropriate, mention WhatsApp chat or store helpline.`,
+- Use clear bullet points and bold highlights for readability on mobile screens.`,
   temperature: 0.5,
   enableGeminiAi: true,
   quickPromptPills: [
     { id: 'p1', label: '📦 Track an order', query: 'Can you help me track my recent order?' },
     { id: 'p2', label: '⚡ Fast Delivery', query: 'How does fast express delivery work and what are the charges?' },
     { id: 'p3', label: '🛡️ JE Assured Guarantee', query: 'What is JE Assured quality guarantee and warranty policy?' },
-    { id: 'p4', label: '🏪 Branch Locations', query: 'Where are your store branches located and what are timings?' },
+    { id: 'p4', label: '💳 Payment Options', query: 'What payment methods do you accept (COD, UPI QR, Cards)?' },
     { id: 'p5', label: '🎁 Refer & Coupons', query: 'How does Refer & Earn work and what coupon codes can I use?' },
   ],
   fallbackHelpline: '+91 98390 12345',

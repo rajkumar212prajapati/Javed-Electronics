@@ -3,6 +3,7 @@ import { useStore } from '../../../context/StoreContext';
 import { FestivalCampaignRecord } from '../../../types/festivalCampaign';
 import { Sparkles, ShoppingBag, Eye } from 'lucide-react';
 import { formatINR } from '../../../utils/currency';
+import { isStorefrontVisibleProduct } from '../../../utils/productVisibility';
 
 interface Props {
   campaign: FestivalCampaignRecord;
@@ -18,7 +19,7 @@ export const FestivalPromoSection: React.FC<Props> = ({ campaign }) => {
     <div className="w-full max-w-7xl mx-auto px-2.5 sm:px-4 mt-6 sm:mt-8 space-y-6 box-border">
       {sections.map((sec) => {
         const matchingProducts = products.filter((p) =>
-          sec.product_ids?.includes(p.id)
+          isStorefrontVisibleProduct(p) && sec.product_ids?.includes(p.id)
         );
 
         if (matchingProducts.length === 0) return null;

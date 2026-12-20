@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Order, OrderStatus, ORDER_STATUS_PROGRESSION_RANK, CustomerSegment, CUSTOMER_SEGMENT_CONFIGS } from '../../types';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { formatINR } from '../../utils/currency';
 import { getSafeExternalUrl } from '../../utils/safeUrl';
 import {
@@ -64,6 +65,7 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
     approveDeliveryWithoutOtp,
     rejectDeliveryWithoutOtp,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const currentOrder = orders.find((o) => o.id === order.id) || order;
 
@@ -127,12 +129,22 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
       setTimeout(() => setFeedback(null), 3000);
       return;
     }
-    const noteToSubmit = statusNote.trim() || `Status updated to ${selectedStatus.replace(/_/g, ' ')}`;
-    onStatusUpdate(selectedStatus, noteToSubmit);
-    setFeedback(`Order status updated to ${selectedStatus.replace(/_/g, ' ')}!`);
-    setShowStatusUpdateConfirm(false);
-    setStatusNote('');
-    setTimeout(() => setFeedback(null), 3000);
+    const label = selectedStatus.replace(/_/g, ' ');
+    void confirmAction({
+      action: `update order ${currentOrder.id} status to "${label}"`,
+      module: 'order_management',
+      targetId: currentOrder.id,
+      variant: selectedStatus === 'cancelled' || selectedStatus === 'returned' ? 'danger' : 'default',
+      onConfirm: () => {
+        const noteToSubmit = statusNote.trim() || `Status updated to ${label}`;
+        onStatusUpdate(selectedStatus, noteToSubmit);
+        setFeedback(`Order status updated to ${label}!`);
+        setShowStatusUpdateConfirm(false);
+        setStatusNote('');
+        setTimeout(() => setFeedback(null), 3000);
+        return { success: true, message: `Order ${currentOrder.id} status updated to ${label}.` };
+      },
+    });
   };
 
   const handleConfirmPackerAssignment = (e: React.FormEvent) => {
@@ -141,11 +153,20 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
       setFeedback('Please select a packer to assign.');
       return;
     }
-    const res = assignOrReassignPacker(currentOrder.id, targetPackerId, packerReason);
-    setFeedback(res.message);
-    setShowPackerModal(false);
-    setPackerReason('');
-    setTimeout(() => setFeedback(null), 4000);
+    const packerName = wmsStaff.find((s) => s.id === targetPackerId)?.name || targetPackerId;
+    void confirmAction({
+      action: `assign packer "${packerName}" to order ${currentOrder.id}`,
+      module: 'order_management',
+      targetId: currentOrder.id,
+      onConfirm: () => {
+        const res = assignOrReassignPacker(currentOrder.id, targetPackerId, packerReason);
+        setFeedback(res.message);
+        setShowPackerModal(false);
+        setPackerReason('');
+        setTimeout(() => setFeedback(null), 4000);
+        return res;
+      },
+    });
   };
 
   const handleConfirmRiderAssignment = (e: React.FormEvent) => {
@@ -154,11 +175,20 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
       setFeedback('Please select a rider to assign.');
       return;
     }
-    const res = assignOrReassignRider(currentOrder.id, targetRiderId, riderReason);
-    setFeedback(res.message);
-    setShowRiderModal(false);
-    setRiderReason('');
-    setTimeout(() => setFeedback(null), 4000);
+    const riderName = ridersList.find((r) => r.id === targetRiderId)?.name || targetRiderId;
+    void confirmAction({
+      action: `assign rider "${riderName}" to order ${currentOrder.id}`,
+      module: 'delivery_dispatch',
+      targetId: currentOrder.id,
+      onConfirm: () => {
+        const res = assignOrReassignRider(currentOrder.id, targetRiderId, riderReason);
+        setFeedback(res.message);
+        setShowRiderModal(false);
+        setRiderReason('');
+        setTimeout(() => setFeedback(null), 4000);
+        return res;
+      },
+    });
   };
 
   const getStatusBadgeStyle = (status: OrderStatus) => {

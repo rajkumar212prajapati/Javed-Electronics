@@ -4,6 +4,8 @@ import { Order, Role } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { cleanCustomerName } from '../../utils/cleaners';
 import { OrderDispatchModal } from '../admin/OrderDispatchModal';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
+import { OperationalFormConsentGuard } from '../common/OperationalFormConsentGuard';
 import {
   Truck,
   Package,
@@ -45,6 +47,7 @@ export const DispatchDashboard: React.FC = () => {
     approveRiderStoreTransfer,
     rejectRiderStoreTransfer,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isDispatchManager =
     currentRole === 'dispatch_manager' || currentUser.role === 'super_admin';
@@ -136,18 +139,34 @@ export const DispatchDashboard: React.FC = () => {
   );
 
   const handleAutoAssign = () => {
-    const res = autoAssignOrdersToRiders();
-    showNotice(res.count > 0 ? 'success' : 'error', res.message);
+    void confirmAction({
+      action: 'auto-assign packed orders to available riders',
+      module: 'delivery_dispatch',
+      onConfirm: () => {
+        const res = autoAssignOrdersToRiders();
+        showNotice(res.count > 0 ? 'success' : 'error', res.message);
+        return { success: res.count > 0, message: res.message };
+      },
+    });
   };
 
   const handleRtoDecision = (orderId: string, decision: 'approved' | 'rejected') => {
-    const note =
-      rtoNotesMap[orderId]?.trim() ||
-      (decision === 'approved'
-        ? `RTO approved by ${currentUser.name} (${currentRole.replace(/_/g, ' ')}).`
-        : `RTO rejected by ${currentUser.name} — rider instructed to re-attempt customer delivery.`);
-    const res = reviewOrderRto(orderId, decision, note);
-    showNotice(res.success ? 'success' : 'error', res.message);
+    void confirmAction({
+      action: decision === 'approved' ? `approve RTO for order ${orderId}` : `reject RTO and instruct re-attempt for order ${orderId}`,
+      module: 'delivery_dispatch',
+      targetId: orderId,
+      variant: decision === 'approved' ? 'danger' : 'default',
+      onConfirm: () => {
+        const note =
+          rtoNotesMap[orderId]?.trim() ||
+          (decision === 'approved'
+            ? `RTO approved by ${currentUser.name} (${currentRole.replace(/_/g, ' ')}).`
+            : `RTO rejected by ${currentUser.name} — rider instructed to re-attempt customer delivery.`);
+        const res = reviewOrderRto(orderId, decision, note);
+        showNotice(res.success ? 'success' : 'error', res.message);
+        return res;
+      },
+    });
   };
 
   const handleCreateDispatchStaffRequest = (e: React.FormEvent) => {
@@ -165,50 +184,55 @@ export const DispatchDashboard: React.FC = () => {
       return;
     }
 
-    const res = createStoreStaffAccount({
-      name: staffName.trim(),
-      email: staffEmail.trim(),
-      phone: staffPhone.trim(),
-      password: staffPassword.trim(),
-      role: staffRoleChoice,
-      outletId: staffOutletId,
-      department: 'dispatch',
-      requireAdminApproval: currentUser.role !== 'super_admin',
-    });
+    void confirmAction({
+      action: `submit dispatch staff account request for ${staffName.trim()}`,
+      module: 'delivery_dispatch',
+      targetId: staffEmail.trim(),
+      onConfirm: () => {
+        const res = createStoreStaffAccount({
+          name: staffName.trim(),
+          email: staffEmail.trim(),
+          phone: staffPhone.trim(),
+          password: staffPassword.trim(),
+          role: staffRoleChoice,
+          outletId: staffOutletId,
+          department: 'dispatch',
+          requireAdminApproval: currentUser.role !== 'super_admin',
+        });
 
-    if (res.success) {
-      showNotice('success', res.message);
-      setStaffName('');
-      setStaffEmail('');
-      setStaffPhone('+91 ');
-      setStaffPassword('');
-    } else {
-      showNotice('error', res.message);
-    }
+        if (res.success) {
+          showNotice('success', res.message);
+          setStaffName('');
+          setStaffEmail('');
+          setStaffPhone('+91 ');
+          setStaffPassword('');
+        } else {
+          showNotice('error', res.message);
+        }
+        return res;
+      },
+    });
   };
 
   return (
+    <OperationalFormConsentGuard module="delivery_dispatch">
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5">
       {/* Top Dispatch Command Bar */}
       <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <h1 className="text-lg font-semibold tracking-tight text-slate-900">
+              Dispatch Management
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {currentUser.name} ({currentUser.email}) ·{' '}
               <span className="text-[#0F7652] font-medium">
                 {currentRole === 'dispatch_manager'
                   ? 'Dispatch Manager'
                   : currentRole === 'dispatch_staff'
                   ? 'Dispatch Staff'
-                  : 'Super Admin Preview'}
+                  : 'Super Admin'}
               </span>
-              <span aria-hidden="true">·</span>
-              <span>Dedicated Order Routing, Rider Allocation &amp; RTO Control</span>
-            </div>
-            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
-              Dispatch Management Dashboard
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Signed in as <strong className="text-slate-800 font-medium">{currentUser.name}</strong> ({currentUser.email})
             </p>
           </div>
 
@@ -425,13 +449,21 @@ export const DispatchDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            updateOrderStatus(
-                              order.id,
-                              'packed',
-                              `Packed and cleared for dispatch by ${currentUser.name}`,
-                              `${currentUser.name} (Dispatch)`
-                            );
-                            showNotice('success', `Order ${order.id} marked Packed & ready for rider assignment.`);
+                            void confirmAction({
+                              action: `mark order ${order.id} as packed`,
+                              module: 'delivery_dispatch',
+                              targetId: order.id,
+                              onConfirm: () => {
+                                updateOrderStatus(
+                                  order.id,
+                                  'packed',
+                                  `Packed and cleared for dispatch by ${currentUser.name}`,
+                                  `${currentUser.name} (Dispatch)`
+                                );
+                                showNotice('success', `Order ${order.id} marked Packed & ready for rider assignment.`);
+                                return { success: true, message: `Order ${order.id} marked Packed.` };
+                              },
+                            });
                           }}
                           className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
                         >
@@ -495,7 +527,17 @@ export const DispatchDashboard: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => toggleRiderOnlineStatus(rider.id, !rider.isOnline)}
+                  onClick={() => {
+                    void confirmAction({
+                      action: `set rider "${rider.name}" ${rider.isOnline ? 'offline' : 'online'}`,
+                      module: 'delivery_dispatch',
+                      targetId: rider.id,
+                      onConfirm: () => {
+                        toggleRiderOnlineStatus(rider.id, !rider.isOnline);
+                        return { success: true, message: `Rider "${rider.name}" set ${rider.isOnline ? 'offline' : 'online'}.` };
+                      },
+                    });
+                  }}
                   className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer border ${
                     rider.isOnline
                       ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
@@ -542,8 +584,16 @@ export const DispatchDashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          const res = approveRiderStoreTransfer(rider.id);
-                          showNotice(res.success ? 'success' : 'error', res.message);
+                          void confirmAction({
+                            action: `approve store transfer for rider "${rider.name}"`,
+                            module: 'delivery_dispatch',
+                            targetId: rider.id,
+                            onConfirm: () => {
+                              const res = approveRiderStoreTransfer(rider.id);
+                              showNotice(res.success ? 'success' : 'error', res.message);
+                              return res;
+                            },
+                          });
                         }}
                         className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
                       >
@@ -552,8 +602,17 @@ export const DispatchDashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          const res = rejectRiderStoreTransfer(rider.id, 'Retained at current hub due to peak load');
-                          showNotice(res.success ? 'success' : 'error', res.message);
+                          void confirmAction({
+                            action: `reject store transfer for rider "${rider.name}"`,
+                            module: 'delivery_dispatch',
+                            targetId: rider.id,
+                            variant: 'danger',
+                            onConfirm: () => {
+                              const res = rejectRiderStoreTransfer(rider.id, 'Retained at current hub due to peak load');
+                              showNotice(res.success ? 'success' : 'error', res.message);
+                              return res;
+                            },
+                          });
                         }}
                         className="px-3 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold cursor-pointer"
                       >
@@ -839,5 +898,6 @@ export const DispatchDashboard: React.FC = () => {
         />
       )}
     </div>
+    </OperationalFormConsentGuard>
   );
 };

@@ -22,6 +22,7 @@ import {
   Download,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { BulkBinExcelModal } from './BulkBinExcelModal';
 import {
   exportBinsToExcel,
@@ -57,6 +58,7 @@ export const WarehouseBinManagerModal: React.FC<WarehouseBinManagerModalProps> =
     requestWarehouseHierarchyChange,
     reviewWarehouseHierarchyRequest,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const [activeTab, setActiveTab] = useState<'warehouses' | 'aisles' | 'bins' | 'approvals'>(initialTab);
   const [operatorRole, setOperatorRole] = useState<'admin' | 'store'>('admin');
@@ -135,40 +137,57 @@ export const WarehouseBinManagerModal: React.FC<WarehouseBinManagerModalProps> =
       targetName = data.binCode || `${data.aisleCode}-${data.rackCode}-B0${data.shelfLevel || 1}`;
     }
 
-    const res = requestWarehouseHierarchyChange({
-      entityType: type,
-      action,
-      targetId,
-      targetName,
-      requestedByRole: operatorRole,
-      requestedByName: operatorRole === 'admin' ? 'Central Admin (Direct)' : 'Store Supervisor',
-      warehouseId: currentWarehouse?.id,
-      warehouseName: currentWarehouse?.name,
-      details: {
-        ...data,
-        binCode: data.binCode || targetName,
-      },
-      reason: data.reason || (operatorRole === 'store' ? 'Store floor re-configuration' : 'Admin master update'),
-    });
+    void confirmAction({
+      action: `${action === 'add' ? 'create' : action === 'delete' ? 'delete' : 'update'} ${type.replace('_', ' ')} "${targetName}"`,
+      module: 'warehouse_wms',
+      targetId: targetId || targetName,
+      onConfirm: () => {
+        const res = requestWarehouseHierarchyChange({
+          entityType: type,
+          action,
+          targetId,
+          targetName,
+          requestedByRole: operatorRole,
+          requestedByName: operatorRole === 'admin' ? 'Central Admin (Direct)' : 'Store Supervisor',
+          warehouseId: currentWarehouse?.id,
+          warehouseName: currentWarehouse?.name,
+          details: {
+            ...data,
+            binCode: data.binCode || targetName,
+          },
+          reason: data.reason || (operatorRole === 'store' ? 'Store floor re-configuration' : 'Admin master update'),
+        });
 
-    showToast(res.message);
-    setEditingEntity(null);
+        showToast(res.message);
+        setEditingEntity(null);
+        return res;
+      },
+    });
   };
 
-  // Handle Delete Action Directly (Actionable without blocked window.confirm)
+  // Handle Delete Action with centralized user confirmation
   const handleDeleteEntity = (type: HierarchyEntityType, targetId: string, targetName: string) => {
-    const res = requestWarehouseHierarchyChange({
-      entityType: type,
-      action: 'delete',
+    void confirmAction({
+      action: `delete ${type.replace('_', ' ')} "${targetName}"`,
+      module: 'warehouse_wms',
       targetId,
-      targetName,
-      requestedByRole: operatorRole,
-      requestedByName: operatorRole === 'admin' ? 'Central Admin (Direct)' : 'Store Supervisor',
-      details: { targetId, targetName },
-      reason: `Deletion executed via ${operatorRole} interface`,
-    });
+      variant: 'danger',
+      onConfirm: () => {
+        const res = requestWarehouseHierarchyChange({
+          entityType: type,
+          action: 'delete',
+          targetId,
+          targetName,
+          requestedByRole: operatorRole,
+          requestedByName: operatorRole === 'admin' ? 'Central Admin (Direct)' : 'Store Supervisor',
+          details: { targetId, targetName },
+          reason: `Deletion executed via ${operatorRole} interface`,
+        });
 
-    showToast(res.message);
+        showToast(res.message);
+        return res;
+      },
+    });
   };
 
   return (
@@ -183,44 +202,36 @@ export const WarehouseBinManagerModal: React.FC<WarehouseBinManagerModalProps> =
               <Building2 className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
-                  Warehouse, Floor & Bin Master Hierarchy
-                </h2>
-                <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  Master Data
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 truncate">
-                Admin direct execution • Store submissions require Admin Approval
-              </p>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+                Warehouse &amp; Bin Master
+              </h2>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             {/* Operator Mode Toggle */}
-            <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 text-xs">
+            <div className="flex items-center bg-slate-100 border border-slate-200 rounded-lg p-1 text-xs">
               <button
                 type="button"
                 onClick={() => setOperatorRole('admin')}
-                className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
                   operatorRole === 'admin'
-                    ? 'bg-emerald-600 text-white shadow-xs'
+                    ? 'bg-slate-900 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                👑 Central Admin
+                Admin
               </button>
               <button
                 type="button"
                 onClick={() => setOperatorRole('store')}
-                className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
                   operatorRole === 'store'
-                    ? 'bg-amber-600 text-white shadow-xs'
+                    ? 'bg-slate-900 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                🏬 Store Manager
+                Store Manager
               </button>
             </div>
 
@@ -721,8 +732,16 @@ export const WarehouseBinManagerModal: React.FC<WarehouseBinManagerModalProps> =
                             <button
                               type="button"
                               onClick={() => {
-                                const res = reviewWarehouseHierarchyRequest(req.id, 'approved', 'Central Admin (Direct)');
-                                showToast(res.message);
+                                void confirmAction({
+                                  action: `approve warehouse hierarchy change for "${req.targetName}"`,
+                                  module: 'warehouse_wms',
+                                  targetId: req.id,
+                                  onConfirm: () => {
+                                    const res = reviewWarehouseHierarchyRequest(req.id, 'approved', 'Central Admin (Direct)');
+                                    showToast(res.message);
+                                    return res;
+                                  },
+                                });
                               }}
                               className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer"
                             >
@@ -732,8 +751,17 @@ export const WarehouseBinManagerModal: React.FC<WarehouseBinManagerModalProps> =
                             <button
                               type="button"
                               onClick={() => {
-                                const res = reviewWarehouseHierarchyRequest(req.id, 'rejected', 'Central Admin', 'Declined by Central Admin');
-                                showToast(res.message);
+                                void confirmAction({
+                                  action: `reject warehouse hierarchy change for "${req.targetName}"`,
+                                  module: 'warehouse_wms',
+                                  targetId: req.id,
+                                  variant: 'danger',
+                                  onConfirm: () => {
+                                    const res = reviewWarehouseHierarchyRequest(req.id, 'rejected', 'Central Admin', 'Declined by Central Admin');
+                                    showToast(res.message);
+                                    return res;
+                                  },
+                                });
                               }}
                               className="px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition border border-rose-300 flex items-center gap-1.5 cursor-pointer"
                             >

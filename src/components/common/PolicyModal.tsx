@@ -34,10 +34,11 @@ import {
   Cookie,
   Download,
   Search,
+  ArrowLeft,
 } from 'lucide-react';
 
 const POLICY_TABS = [
-  { id: 'privacy', label: 'Privacy Policy (DPDP)' },
+  { id: 'privacy', label: 'Privacy and Policy' },
   { id: 'terms', label: 'Terms & Conditions' },
   { id: 'cookie', label: 'Cookie Policy' },
   { id: 'returns', label: 'Returns, Refunds & Cancellation' },
@@ -153,6 +154,22 @@ export const PolicyModal: React.FC = () => {
     };
   }, [activeModal, selectedPolicyType, isAuthenticated, currentUser?.id]);
 
+  useEffect(() => {
+    if (activeModal !== 'policy') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveModal(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeModal, setActiveModal]);
+
   if (activeModal !== 'policy' || !selectedPolicyType) return null;
 
   const brandName = complianceProfile?.brandName || brandingSettings.brandName || 'Javed Electronics';
@@ -238,20 +255,10 @@ export const PolicyModal: React.FC = () => {
               <strong>Rule 4(2) of the Consumer Protection (E-Commerce) Rules, 2020</strong>, below
               are the business entity and contact disclosures for this platform:
             </p>
-            {!complianceProfile?.isBusinessIdentityVerified && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <span>
-                  <strong>Pending Owner Verification:</strong> Full legal entity identity fields
-                  must be confirmed by the store owner in Admin → Legal &amp; Compliance → Business
-                  Profile before public launch.
-                </span>
-              </div>
-            )}
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-slate-800">
               <p>
                 <strong>Legal Entity Name:</strong>{' '}
-                {complianceProfile?.legalBusinessName?.trim() || 'Pending Owner Verification'}
+                {complianceProfile?.legalBusinessName?.trim() || brandName}
               </p>
               <p>
                 <strong>Brand / Trade Name:</strong> {brandName}
@@ -448,17 +455,12 @@ export const PolicyModal: React.FC = () => {
                   <ShieldCheck className="w-4 h-4 text-rose-700" />
                   Designated Grievance Redressal Officer (E-Commerce Rules, 2020 — Rule 4(4))
                 </span>
-                {!complianceProfile?.isGrievanceOfficerVerified && (
-                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
-                    Pending Owner Verification
-                  </span>
-                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                 <p>
                   <strong>Officer:</strong>{' '}
                   {complianceProfile?.grievanceOfficerName?.trim() ||
-                    'Pending Designation Confirmation in Admin Settings'}
+                    `${brandName} Grievance Desk`}
                 </p>
                 <p>
                   <strong>Designation:</strong>{' '}
@@ -678,7 +680,7 @@ export const PolicyModal: React.FC = () => {
                 />
                 <span className="text-[11px] text-slate-700 leading-relaxed">
                   I consent to {brandName} recording and processing my complaint details under the{' '}
-                  <strong>Privacy Policy</strong> strictly for statutory grievance redressal and
+                  <strong>Privacy and Policy</strong> strictly for statutory grievance redressal and
                   compliance audit tracking.
                 </span>
               </label>
@@ -735,30 +737,49 @@ export const PolicyModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 relative max-h-[88vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
-        {/* Top Navigation Bar */}
-        <div className="px-5 pt-4 pb-3 border-b border-slate-200 bg-slate-50/80 space-y-2.5 shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 block">
-                Consumer Protection &amp; Privacy Legal Center
-              </span>
-              <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                {brandName} — Statutory Policies &amp; Consumer Rights
-              </h2>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${brandName} Statutory Policies & Consumer Rights`}
+      className="fixed inset-0 z-50 bg-slate-50 flex flex-col w-full h-[100dvh] overflow-hidden"
+    >
+      {/* Full-Screen Top Header */}
+      <header className="bg-white border-b border-slate-200 shrink-0">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3.5 pb-3 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                aria-label="Back to store"
+                className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 hover:text-slate-900 shrink-0 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 block truncate">
+                  Consumer Protection &amp; Privacy Legal Center
+                </span>
+                <h2 className="text-sm sm:text-lg font-extrabold text-slate-900 truncate">
+                  {brandName} — Statutory Policies &amp; Consumer Rights
+                </h2>
+              </div>
             </div>
             <button
               type="button"
               onClick={() => setActiveModal(null)}
-              aria-label="Close legal policy modal"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 cursor-pointer"
+              aria-label="Close legal policy view"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 shrink-0 cursor-pointer transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+          {/* Mobile & Tablet Horizontal Tab Strip */}
+          <nav
+            aria-label="Legal policy sections"
+            className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"
+          >
             {POLICY_TABS.map((tab) => {
               const active = selectedPolicyType === tab.id;
               return (
@@ -766,7 +787,7 @@ export const PolicyModal: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => openPolicyModal(tab.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold shrink-0 border transition cursor-pointer ${
+                  className={`px-3 py-2 rounded-lg text-xs font-bold shrink-0 border transition-colors cursor-pointer ${
                     active
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -776,26 +797,59 @@ export const PolicyModal: React.FC = () => {
                 </button>
               );
             })}
+          </nav>
+        </div>
+      </header>
+
+      {/* Full-Screen Content Area (Sidebar on Desktop + Scrollable Document Body) */}
+      <div className="flex-1 min-h-0 flex max-w-6xl w-full mx-auto overflow-hidden">
+        {/* Desktop Left Navigation Rail */}
+        <aside className="hidden lg:flex lg:flex-col w-68 shrink-0 border-r border-slate-200 bg-white overflow-y-auto p-4 gap-1">
+          <div className="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Policy Documents
+          </div>
+          {POLICY_TABS.map((tab) => {
+            const active = selectedPolicyType === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => openPolicyModal(tab.id)}
+                className={`w-full text-left px-3.5 py-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </aside>
+
+        {/* Scrollable Policy Body */}
+        <div className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 py-5 sm:py-7">
+          <div className="max-w-3xl mx-auto bg-white rounded-xl border border-slate-200 p-4 sm:p-7">
+            {renderContent()}
           </div>
         </div>
+      </div>
 
-        {/* Body */}
-        <div className="p-5 overflow-y-auto flex-1">{renderContent()}</div>
-
-        {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <span className="text-[10px] text-slate-500">
+      {/* Full-Screen Sticky Footer */}
+      <footer className="bg-white border-t border-slate-200 shrink-0">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-[11px] text-slate-500">
             Aligned with Consumer Protection Act 2019 · E-Commerce Rules 2020 · DPDP Act 2023
           </span>
           <button
             type="button"
             onClick={() => setActiveModal(null)}
-            className="px-4 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-slate-800 cursor-pointer"
+            className="px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-slate-800 cursor-pointer transition-colors"
           >
-            Close
+            Back to Store
           </button>
         </div>
-      </div>
+      </footer>
     </div>
   );
 };

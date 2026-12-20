@@ -241,11 +241,9 @@ export const WhatsAppCrmWorkspace: React.FC = () => {
         </div>
       </div>
 
-      {/* Inline Server Session Unlock Card when Bearer token isn't active */}
       {!sessionReady && (
         <ServerAdminSessionUnlockCard
-          title="Unlock WhatsApp Business CRM Session"
-          description="WhatsApp Cloud API settings, team inbox, campaigns, and customer consent records require an active server admin Bearer session."
+          title="WhatsApp CRM"
           onUnlocked={() => {
             setSessionReady(true);
             void refreshAll();

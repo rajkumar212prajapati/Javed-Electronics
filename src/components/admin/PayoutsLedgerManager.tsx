@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { Participant, PayoutItem, PayoutStatus, FinancialLedgerEntry, ParticipantType } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { StorePayoutSettlementManager } from './StorePayoutSettlementManager';
@@ -39,6 +40,7 @@ export const PayoutsLedgerManager: React.FC = () => {
     activeOutlet,
     outlets,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin' || currentUser.role === 'super_admin';
   const myStoreId = isSuperAdmin
@@ -155,32 +157,41 @@ export const PayoutsLedgerManager: React.FC = () => {
     if (!part) return;
 
     const net = Math.max(0, Number(grossAmountInput) - Number(deductionsInput) + Number(incentivesInput));
+    const payoutId = `PAY-2026-${Math.floor(10000 + Math.random() * 90000)}`;
 
-    createPayoutItem({
-      payoutId: `PAY-2026-${Math.floor(10000 + Math.random() * 90000)}`,
-      participantId: part.id,
-      participantName: part.name,
-      participantType: part.type,
-      outletId: part.linkedOutletId,
-      outletName: part.outletName,
-      periodStart: new Date(Date.now() - 14 * 86400000).toISOString().split('T')[0],
-      periodEnd: new Date().toISOString().split('T')[0],
-      grossAmount: Number(grossAmountInput),
-      deductions: Number(deductionsInput),
-      incentives: Number(incentivesInput),
-      netPayable: net,
-      calculationBreakdown: {
-        baseAmount: Number(grossAmountInput),
-        ordersCount: 28,
-        distanceBonus: Number(incentivesInput),
-        codReconciled: Number(deductionsInput),
-        notes: payoutNotes,
+    void confirmAction({
+      action: `generate payout run ${payoutId} for ${part.name} (${formatINR(net)})`,
+      module: 'finance_accounting',
+      targetId: payoutId,
+      onConfirm: () => {
+        createPayoutItem({
+          payoutId,
+          participantId: part.id,
+          participantName: part.name,
+          participantType: part.type,
+          outletId: part.linkedOutletId,
+          outletName: part.outletName,
+          periodStart: new Date(Date.now() - 14 * 86400000).toISOString().split('T')[0],
+          periodEnd: new Date().toISOString().split('T')[0],
+          grossAmount: Number(grossAmountInput),
+          deductions: Number(deductionsInput),
+          incentives: Number(incentivesInput),
+          netPayable: net,
+          calculationBreakdown: {
+            baseAmount: Number(grossAmountInput),
+            ordersCount: 28,
+            distanceBonus: Number(incentivesInput),
+            codReconciled: Number(deductionsInput),
+            notes: payoutNotes,
+          },
+          status: 'pending_verification',
+          paymentMethod: 'bank_neft',
+        });
+
+        setShowNewRunModal(false);
+        return { success: true, message: `Payout run ${payoutId} generated.` };
       },
-      status: 'pending_verification',
-      paymentMethod: 'bank_neft',
     });
-
-    setShowNewRunModal(false);
   };
 
   const handleExportLedgerCsv = () => {
@@ -565,16 +576,25 @@ export const PayoutsLedgerManager: React.FC = () => {
               {isSuperAdmin && selectedPayout.status === 'pending_verification' && (
                 <button
                   onClick={() => {
-                    const targetId = selectedPayout.id || selectedPayout.payoutId;
-                    updatePayoutStatus(targetId, 'approved');
-                    const updated = {
-                      ...selectedPayout,
-                      status: 'approved' as PayoutStatus,
-                      approvedBy: 'Super Admin',
-                      approvedAt: new Date().toISOString(),
-                    };
-                    setSelectedPayout(updated);
-                    setActionSuccessMessage(`Approved for Bank Dispatch! Status updated to 'Approved'.`);
+                    const currentPayout = selectedPayout;
+                    const targetId = currentPayout.id || currentPayout.payoutId;
+                    void confirmAction({
+                      action: `approve payout ${currentPayout.payoutId} for bank dispatch`,
+                      module: 'finance_accounting',
+                      targetId,
+                      onConfirm: () => {
+                        updatePayoutStatus(targetId, 'approved');
+                        const updated = {
+                          ...currentPayout,
+                          status: 'approved' as PayoutStatus,
+                          approvedBy: 'Super Admin',
+                          approvedAt: new Date().toISOString(),
+                        };
+                        setSelectedPayout(updated);
+                        setActionSuccessMessage(`Approved for Bank Dispatch! Status updated to 'Approved'.`);
+                        return { success: true, message: `Payout ${currentPayout.payoutId} approved.` };
+                      },
+                    });
                   }}
                   className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
                 >
@@ -586,17 +606,26 @@ export const PayoutsLedgerManager: React.FC = () => {
               {isSuperAdmin && (selectedPayout.status === 'approved' || selectedPayout.status === 'scheduled') && (
                 <button
                   onClick={() => {
-                    const targetId = selectedPayout.id || selectedPayout.payoutId;
+                    const currentPayout = selectedPayout;
+                    const targetId = currentPayout.id || currentPayout.payoutId;
                     const refCode = txnRefInput.trim() || 'TXN-NEFT-889024';
-                    updatePayoutStatus(targetId, 'paid', refCode);
-                    const updated = {
-                      ...selectedPayout,
-                      status: 'paid' as PayoutStatus,
-                      transactionReference: refCode,
-                      paidAt: new Date().toISOString(),
-                    };
-                    setSelectedPayout(updated);
-                    setActionSuccessMessage(`Bank Transfer confirmed & posted to financial subledger!`);
+                    void confirmAction({
+                      action: `confirm bank transfer (${refCode}) and post payout ${currentPayout.payoutId} to ledger`,
+                      module: 'finance_accounting',
+                      targetId,
+                      onConfirm: () => {
+                        updatePayoutStatus(targetId, 'paid', refCode);
+                        const updated = {
+                          ...currentPayout,
+                          status: 'paid' as PayoutStatus,
+                          transactionReference: refCode,
+                          paidAt: new Date().toISOString(),
+                        };
+                        setSelectedPayout(updated);
+                        setActionSuccessMessage(`Bank Transfer confirmed & posted to financial subledger!`);
+                        return { success: true, message: `Payout ${currentPayout.payoutId} marked paid.` };
+                      },
+                    });
                   }}
                   className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
                 >

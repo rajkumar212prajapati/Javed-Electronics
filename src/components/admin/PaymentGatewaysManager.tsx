@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { PaymentGatewayConfig, PaymentGatewayProviderType } from '../../types/paymentGateways';
 import { formatINR } from '../../utils/currency';
 import {
@@ -56,6 +57,7 @@ export const PaymentGatewaysManager: React.FC = () => {
     updateCustomerSegment,
     accounts,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive' | 'live' | 'sandbox'>('all');
@@ -150,36 +152,52 @@ export const PaymentGatewaysManager: React.FC = () => {
 
   const handleSaveQuickUpi = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = updateUpiSettings(upiIdInput, upiNameInput);
-    if (res.success) {
-      showToast(res.message, 'success');
-    } else {
-      showToast(res.message, 'error');
-    }
+    void confirmAction({
+      action: `update UPI payment settings (${upiIdInput.trim() || 'VPA'})`,
+      module: 'payment_gateways',
+      targetId: upiGateway?.id || 'upi_qr',
+      onConfirm: () => {
+        const res = updateUpiSettings(upiIdInput, upiNameInput);
+        if (res.success) {
+          showToast(res.message, 'success');
+        } else {
+          showToast(res.message, 'error');
+        }
+        return res;
+      },
+    });
   };
 
   const handleSaveChargeAndDiscountRules = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = updatePaymentChargeSettings({
-      codExtraChargeEnabled: codChargeEnabled,
-      codExtraChargeType: codChargeType,
-      codExtraChargeValue: Number(codChargeValue) || 0,
-      prepaidDiscountEnabled: prepaidDiscEnabled,
-      prepaidDiscountType: prepaidDiscType,
-      prepaidDiscountValue: Number(prepaidDiscValue) || 0,
-      prepaidMaxDiscountAmount: Number(prepaidMaxCap) || 0,
+    void confirmAction({
+      action: 'update payment gateway charges, prepaid discounts, and COD fraud rules',
+      module: 'payment_gateways',
+      targetId: 'payment_charge_rules',
+      onConfirm: () => {
+        const res = updatePaymentChargeSettings({
+          codExtraChargeEnabled: codChargeEnabled,
+          codExtraChargeType: codChargeType,
+          codExtraChargeValue: Number(codChargeValue) || 0,
+          prepaidDiscountEnabled: prepaidDiscEnabled,
+          prepaidDiscountType: prepaidDiscType,
+          prepaidDiscountValue: Number(prepaidDiscValue) || 0,
+          prepaidMaxDiscountAmount: Number(prepaidMaxCap) || 0,
+        });
+        updateSettings({
+          blockCodForSegmentD: blockCodSegmentD,
+          codMaxOrderValue: Number(codMaxOrderLimit) || 30000,
+          partialCodDepositPercentage: Number(partialCodDepositPct) || 20,
+        });
+        // Also update COD gateway maxOrderValue
+        const codGw = paymentGateways.find((g) => g.provider === 'cod');
+        if (codGw) {
+          updatePaymentGateway(codGw.id, { maxOrderValue: Number(codMaxOrderLimit) || 30000 });
+        }
+        showToast('Payment gateway charge, prepaid discount & COD fraud rules saved successfully!', 'success');
+        return res;
+      },
     });
-    updateSettings({
-      blockCodForSegmentD: blockCodSegmentD,
-      codMaxOrderValue: Number(codMaxOrderLimit) || 30000,
-      partialCodDepositPercentage: Number(partialCodDepositPct) || 20,
-    });
-    // Also update COD gateway maxOrderValue
-    const codGw = paymentGateways.find((g) => g.provider === 'cod');
-    if (codGw) {
-      updatePaymentGateway(codGw.id, { maxOrderValue: Number(codMaxOrderLimit) || 30000 });
-    }
-    showToast('Payment gateway charge, prepaid discount & COD fraud rules saved successfully!', 'success');
   };
 
   const handleManualAddCustomerSegment = (e: React.FormEvent) => {
@@ -189,18 +207,27 @@ export const PaymentGatewaysManager: React.FC = () => {
       showToast('Please enter a valid 10-digit mobile number.', 'error');
       return;
     }
-    const res = updateCustomerSegment(
-      cleanPhone,
-      newCustomerSegment,
-      newCustomerReason.trim() || (newCustomerSegment === 'D' ? 'Flagged by Admin: 100% COD Blocked' : 'Manually updated by Admin')
-    );
-    if (res.success) {
-      showToast(`Customer ${cleanPhone} set to ${CUSTOMER_SEGMENT_CONFIGS[newCustomerSegment]?.name || newCustomerSegment}`, 'success');
-      setNewCustomerPhone('');
-      setNewCustomerReason('');
-    } else {
-      showToast(res.message, 'error');
-    }
+    void confirmAction({
+      action: `set customer ${cleanPhone} to payment risk tier ${newCustomerSegment}`,
+      module: 'payment_gateways',
+      targetId: cleanPhone,
+      variant: newCustomerSegment === 'D' ? 'danger' : 'default',
+      onConfirm: () => {
+        const res = updateCustomerSegment(
+          cleanPhone,
+          newCustomerSegment,
+          newCustomerReason.trim() || (newCustomerSegment === 'D' ? 'Flagged by Admin: 100% COD Blocked' : 'Manually updated by Admin')
+        );
+        if (res.success) {
+          showToast(`Customer ${cleanPhone} set to ${CUSTOMER_SEGMENT_CONFIGS[newCustomerSegment]?.name || newCustomerSegment}`, 'success');
+          setNewCustomerPhone('');
+          setNewCustomerReason('');
+        } else {
+          showToast(res.message, 'error');
+        }
+        return res;
+      },
+    });
   };
 
   // Aggregate segmented customers from both customerSegments map and registered accounts
@@ -295,30 +322,56 @@ export const PaymentGatewaysManager: React.FC = () => {
 
   // Handler: Toggle single gateway status
   const handleToggle = (gw: PaymentGatewayConfig) => {
-    const res = togglePaymentGatewayStatus(gw.id);
-    if (res.success) {
-      showToast(res.message, res.gateway?.isActive ? 'success' : 'info');
-    }
+    void confirmAction({
+      action: `${gw.isActive ? 'deactivate' : 'activate'} payment gateway "${gw.shortName}"`,
+      module: 'payment_gateways',
+      targetId: gw.id,
+      variant: gw.isActive ? 'danger' : 'default',
+      onConfirm: () => {
+        const res = togglePaymentGatewayStatus(gw.id);
+        if (res.success) {
+          showToast(res.message, res.gateway?.isActive ? 'success' : 'info');
+        }
+        return res;
+      },
+    });
   };
 
   // Handler: Activate All
   const handleActivateAll = () => {
-    paymentGateways.forEach((gw) => {
-      if (!gw.isActive) {
-        togglePaymentGatewayStatus(gw.id);
-      }
+    void confirmAction({
+      action: 'activate all payment gateways for customer checkout',
+      module: 'payment_gateways',
+      targetId: 'all_gateways',
+      onConfirm: () => {
+        paymentGateways.forEach((gw) => {
+          if (!gw.isActive) {
+            togglePaymentGatewayStatus(gw.id);
+          }
+        });
+        showToast('All payment gateways activated for customer checkout.', 'success');
+        return { success: true, message: 'All payment gateways activated.' };
+      },
     });
-    showToast('All payment gateways activated for customer checkout.', 'success');
   };
 
   // Handler: Deactivate All (Emergency / Maintenance)
   const handleDeactivateAllExceptCOD = () => {
-    paymentGateways.forEach((gw) => {
-      if (gw.id !== 'gw_cod' && gw.isActive) {
-        togglePaymentGatewayStatus(gw.id);
-      }
+    void confirmAction({
+      action: 'deactivate all online payment gateways and leave only COD active',
+      module: 'payment_gateways',
+      targetId: 'all_online_gateways',
+      variant: 'danger',
+      onConfirm: () => {
+        paymentGateways.forEach((gw) => {
+          if (gw.id !== 'gw_cod' && gw.isActive) {
+            togglePaymentGatewayStatus(gw.id);
+          }
+        });
+        showToast('All online payment gateways paused. Only COD remains available.', 'info');
+        return { success: true, message: 'All online payment gateways paused.' };
+      },
     });
-    showToast('All online payment gateways paused. Only COD remains available.', 'info');
   };
 
   // Helper for Gateway Icon & Visual Styling
@@ -392,18 +445,9 @@ export const PaymentGatewaysManager: React.FC = () => {
       {/* Top Header */}
       <div className="bg-white rounded-xl p-4 sm:p-5 text-slate-900 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-slate-200/90">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-            <span>Financial Infrastructure</span>
-            <span aria-hidden="true">·</span>
-            <span>Live Gateway Switcher &amp; Routing Engine</span>
-          </div>
-
-          <h2 className="text-lg sm:text-xl font-semibold mt-1 text-slate-900 tracking-tight">
-            Multi-Gateway Payment Orchestration
+          <h2 className="text-lg font-semibold text-slate-900 tracking-tight">
+            Payment Gateways
           </h2>
-          <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-            Activate or deactivate Indian and global payment gateways in real-time. Changes take effect on the customer checkout screen instantly with zero downtime or build deployments.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -416,7 +460,18 @@ export const PaymentGatewaysManager: React.FC = () => {
           </button>
 
           <button
-            onClick={resetPaymentGateways}
+            onClick={() => {
+              void confirmAction({
+                action: 'reset all payment gateways to initial default settings',
+                module: 'payment_gateways',
+                targetId: 'payment_gateways_defaults',
+                variant: 'danger',
+                onConfirm: () => {
+                  resetPaymentGateways();
+                  return { success: true, message: 'Payment gateways reset to defaults.' };
+                },
+              });
+            }}
             className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-200 transition-colors cursor-pointer"
             title="Reset all payment gateways to initial defaults"
           >
@@ -943,8 +998,16 @@ export const PaymentGatewaysManager: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
-                                updateCustomerSegment(cust.phone, 'A', 'Restored to Tier A by Admin');
-                                showToast(`Unblocked COD for ${cust.phone} (Restored to Tier A)`, 'success');
+                                void confirmAction({
+                                  action: `unblock COD and restore customer ${cust.phone} to Tier A`,
+                                  module: 'payment_gateways',
+                                  targetId: cust.phone,
+                                  onConfirm: () => {
+                                    const res = updateCustomerSegment(cust.phone, 'A', 'Restored to Tier A by Admin');
+                                    showToast(`Unblocked COD for ${cust.phone} (Restored to Tier A)`, 'success');
+                                    return res;
+                                  },
+                                });
                               }}
                               className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded font-bold text-[10px] cursor-pointer inline-flex items-center gap-1"
                               title="Unblock COD and set to Tier A (VIP)"
@@ -956,8 +1019,17 @@ export const PaymentGatewaysManager: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
-                                updateCustomerSegment(cust.phone, 'D', 'Blocked from 100% COD by Admin');
-                                showToast(`Blocked 100% COD for ${cust.phone} (Tier D)`, 'error');
+                                void confirmAction({
+                                  action: `block 100% COD for customer ${cust.phone} (Tier D)`,
+                                  module: 'payment_gateways',
+                                  targetId: cust.phone,
+                                  variant: 'danger',
+                                  onConfirm: () => {
+                                    const res = updateCustomerSegment(cust.phone, 'D', 'Blocked from 100% COD by Admin');
+                                    showToast(`Blocked 100% COD for ${cust.phone} (Tier D)`, 'error');
+                                    return res;
+                                  },
+                                });
                               }}
                               className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 rounded font-bold text-[10px] cursor-pointer inline-flex items-center gap-1"
                               title="Block 100% COD and set to Tier D"
@@ -971,12 +1043,22 @@ export const PaymentGatewaysManager: React.FC = () => {
                             value={cust.segment}
                             onChange={(e) => {
                               const newSeg = e.target.value as CustomerSegment;
-                              updateCustomerSegment(
-                                cust.phone,
-                                newSeg,
-                                `Tier changed to ${newSeg} by Admin`
-                              );
-                              showToast(`Updated ${cust.phone} to Tier ${newSeg}`, 'success');
+                              if (newSeg === cust.segment) return;
+                              void confirmAction({
+                                action: `change customer ${cust.phone} payment risk tier to Tier ${newSeg}`,
+                                module: 'payment_gateways',
+                                targetId: cust.phone,
+                                variant: newSeg === 'D' ? 'danger' : 'default',
+                                onConfirm: () => {
+                                  const res = updateCustomerSegment(
+                                    cust.phone,
+                                    newSeg,
+                                    `Tier changed to ${newSeg} by Admin`
+                                  );
+                                  showToast(`Updated ${cust.phone} to Tier ${newSeg}`, 'success');
+                                  return res;
+                                },
+                              });
                             }}
                             className="text-[10px] py-1 px-1.5 border border-slate-300 rounded bg-white font-semibold cursor-pointer"
                           >
@@ -1400,13 +1482,22 @@ export const PaymentGatewaysManager: React.FC = () => {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                updatePaymentGateway(editingGateway.id, editingGateway);
-                if (editingGateway.provider === 'upi_qr' && editingGateway.upiVpa) {
-                  setUpiIdInput(editingGateway.upiVpa);
-                  updateUpiSettings(editingGateway.upiVpa, upiNameInput);
-                }
-                setEditingGateway(null);
-                showToast(`Settings for ${editingGateway.shortName} updated successfully!`, 'success');
+                const gatewayToSave = editingGateway;
+                void confirmAction({
+                  action: `update configuration for payment gateway "${gatewayToSave.shortName}"`,
+                  module: 'payment_gateways',
+                  targetId: gatewayToSave.id,
+                  onConfirm: () => {
+                    updatePaymentGateway(gatewayToSave.id, gatewayToSave);
+                    if (gatewayToSave.provider === 'upi_qr' && gatewayToSave.upiVpa) {
+                      setUpiIdInput(gatewayToSave.upiVpa);
+                      updateUpiSettings(gatewayToSave.upiVpa, upiNameInput);
+                    }
+                    setEditingGateway(null);
+                    showToast(`Settings for ${gatewayToSave.shortName} updated successfully!`, 'success');
+                    return { success: true, message: `Updated ${gatewayToSave.shortName}.` };
+                  },
+                });
               }}
               className="space-y-3.5 text-xs"
             >

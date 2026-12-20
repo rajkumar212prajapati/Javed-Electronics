@@ -241,18 +241,33 @@ export function getMapplsNavigationUrl(
   destination: Coordinates,
   _label = 'Customer Delivery'
 ): string {
-  return `https://maps.mappls.com/direction?origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&mode=driving`;
+  return `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&travelmode=driving&hl=en`;
 }
 
 /**
- * Backwards-compatible alias pointing to MapmyIndia (Mappls) navigation URL
+ * Formats turn-by-turn navigation URL that redirects straight to the Google Maps app/web in English (hl=en)
  */
 export function getGoogleMapsNavigationUrl(
   origin: Coordinates,
   destination: Coordinates,
-  label = 'Customer Delivery'
+  _label = 'Customer Delivery'
 ): string {
-  return getMapplsNavigationUrl(origin, destination, label);
+  return `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&travelmode=driving&hl=en`;
+}
+
+/**
+ * Formats destination-only Google Maps navigation URL in English (uses rider's live GPS in Google Maps app)
+ */
+export function getGoogleMapsDestinationUrl(
+  destination?: Coordinates | null,
+  fallbackAddress?: string
+): string {
+  if (destination && Number.isFinite(destination.lat) && Number.isFinite(destination.lng)) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${destination.lat},${destination.lng}&travelmode=driving&hl=en`;
+  }
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+    fallbackAddress || ''
+  )}&travelmode=driving&hl=en`;
 }
 
 /**

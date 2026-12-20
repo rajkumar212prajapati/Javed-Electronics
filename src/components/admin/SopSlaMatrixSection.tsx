@@ -34,6 +34,7 @@ import {
   Printer,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   MetricCategory,
   SlaHealthStatus,
@@ -59,6 +60,7 @@ export const SopSlaMatrixSection: React.FC = () => {
     resetSopSlaToDefault,
     currentRole,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin';
 
@@ -84,11 +86,6 @@ export const SopSlaMatrixSection: React.FC = () => {
   // Metric Inline Edit state
   const [editingMetricId, setEditingMetricId] = useState<string | null>(null);
   const [tempMetricForm, setTempMetricForm] = useState<Partial<StressMetricDefinition> | null>(null);
-
-  // Inline confirmation states (avoid native browser confirm() dialogs)
-  const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
-  const [pendingDeleteCustomerTagId, setPendingDeleteCustomerTagId] = useState<string | null>(null);
-  const [pendingDeleteSellerTagId, setPendingDeleteSellerTagId] = useState<string | null>(null);
 
   // Show toast helper
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -134,12 +131,21 @@ export const SopSlaMatrixSection: React.FC = () => {
 
   const handleSaveLifecycle = (key: keyof OrderLifecycleSlaConfig) => {
     if (!tempLifecycleForm) return;
-    const res = updateLifecycleSla(key, tempLifecycleForm);
-    if (res.success) {
-      showToast(res.message);
-      setEditingLifecycleKey(null);
-      setTempLifecycleForm(null);
-    }
+    const formSnapshot = { ...tempLifecycleForm };
+    void confirmAction({
+      action: `update order lifecycle SLA thresholds for "${String(key)}"`,
+      module: 'sop_sla',
+      targetId: String(key),
+      onConfirm: () => {
+        const res = updateLifecycleSla(key, formSnapshot);
+        if (res.success) {
+          showToast(res.message);
+          setEditingLifecycleKey(null);
+          setTempLifecycleForm(null);
+        }
+        return res;
+      },
+    });
   };
 
   // Handlers for metric editing
@@ -156,20 +162,37 @@ export const SopSlaMatrixSection: React.FC = () => {
 
   const handleSaveMetric = (id: string) => {
     if (!tempMetricForm) return;
-    const res = updateStressMetricThreshold(id, tempMetricForm);
-    if (res.success) {
-      showToast(res.message);
-      setEditingMetricId(null);
-      setTempMetricForm(null);
-    }
+    const metricSnapshot = { ...tempMetricForm };
+    void confirmAction({
+      action: `update stress metric SLA thresholds (${id})`,
+      module: 'sop_sla',
+      targetId: id,
+      onConfirm: () => {
+        const res = updateStressMetricThreshold(id, metricSnapshot);
+        if (res.success) {
+          showToast(res.message);
+          setEditingMetricId(null);
+          setTempMetricForm(null);
+        }
+        return res;
+      },
+    });
   };
 
   // Preset switch
   const handleSelectPreset = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
     if (val && PRESET_CONFIGURATIONS[val]) {
-      const res = applySlaPreset(val);
-      if (res.success) showToast(res.message);
+      void confirmAction({
+        action: `apply SOP & SLA preset "${PRESET_CONFIGURATIONS[val].label || val}"`,
+        module: 'sop_sla',
+        targetId: val,
+        onConfirm: () => {
+          const res = applySlaPreset(val);
+          if (res.success) showToast(res.message);
+          return res;
+        },
+      });
     }
   };
 
@@ -289,38 +312,26 @@ export const SopSlaMatrixSection: React.FC = () => {
             </button>
 
             {isSuperAdmin && (
-              confirmResetDefaults ? (
-                <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
-                  <span className="text-[11px] font-bold text-rose-800">Restore SOP defaults?</span>
-                  <button
-                    type="button"
-                    onClick={() => {
+              <button
+                type="button"
+                onClick={() => {
+                  void confirmAction({
+                    action: 'reset all SOP & SLA thresholds and rules to system defaults',
+                    module: 'sop_sla',
+                    targetId: 'sop_sla_defaults',
+                    variant: 'danger',
+                    onConfirm: () => {
                       const res = resetSopSlaToDefault();
-                      setConfirmResetDefaults(false);
                       showToast(res.message);
-                    }}
-                    className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold cursor-pointer"
-                  >
-                    Confirm
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmResetDefaults(false)}
-                    className="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded text-[11px] font-semibold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetDefaults(true)}
-                  className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                >
-                  <RefreshCw className="w-3.5 h-3.5 text-rose-600" />
-                  <span>Reset Defaults</span>
-                </button>
-              )
+                      return res;
+                    },
+                  });
+                }}
+                className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-rose-600" />
+                <span>Reset Defaults</span>
+              </button>
             )}
           </div>
         </div>
@@ -1201,37 +1212,26 @@ export const SopSlaMatrixSection: React.FC = () => {
                       >
                         Edit
                       </button>
-                      {pendingDeleteCustomerTagId === ct.id ? (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void confirmAction({
+                            action: `delete customer SLA tag "${ct.tagName}"`,
+                            module: 'sop_sla',
+                            targetId: ct.id,
+                            variant: 'danger',
+                            onConfirm: () => {
                               const res = deleteCustomerTag(ct.id);
-                              setPendingDeleteCustomerTagId(null);
                               showToast(res.message);
-                            }}
-                            className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold cursor-pointer"
-                          >
-                            Delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPendingDeleteCustomerTagId(null)}
-                            className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-semibold cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setPendingDeleteCustomerTagId(ct.id)}
-                          className="p-1 hover:bg-rose-100 text-rose-600 rounded cursor-pointer"
-                          title="Delete Tag"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                              return res;
+                            },
+                          });
+                        }}
+                        className="p-1 hover:bg-rose-100 text-rose-600 rounded cursor-pointer"
+                        title="Delete Tag"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1321,37 +1321,26 @@ export const SopSlaMatrixSection: React.FC = () => {
                         >
                           Edit
                         </button>
-                        {pendingDeleteSellerTagId === st.id ? (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void confirmAction({
+                              action: `delete seller SLA tier tag "${st.tagName}"`,
+                              module: 'sop_sla',
+                              targetId: st.id,
+                              variant: 'danger',
+                              onConfirm: () => {
                                 const res = deleteSellerTag(st.id);
-                                setPendingDeleteSellerTagId(null);
                                 showToast(res.message);
-                              }}
-                              className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold cursor-pointer"
-                            >
-                              Delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPendingDeleteSellerTagId(null)}
-                              className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-semibold cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setPendingDeleteSellerTagId(st.id)}
-                            className="p-1 hover:bg-rose-100 text-rose-600 rounded cursor-pointer"
-                            title="Delete Tag"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                                return res;
+                              },
+                            });
+                          }}
+                          className="p-1 hover:bg-rose-100 text-rose-600 rounded cursor-pointer"
+                          title="Delete Tag"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   )}
@@ -1468,9 +1457,18 @@ export const SopSlaMatrixSection: React.FC = () => {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const res = addOrUpdateCustomerTag(editingCustomerTag);
-                showToast(res.message);
-                setIsCustomerTagModalOpen(false);
+                const tagToSave = { ...editingCustomerTag };
+                void confirmAction({
+                  action: `save customer SLA tag "${tagToSave.tagName || 'Rule'}"`,
+                  module: 'sop_sla',
+                  targetId: tagToSave.id,
+                  onConfirm: () => {
+                    const res = addOrUpdateCustomerTag(tagToSave);
+                    showToast(res.message);
+                    setIsCustomerTagModalOpen(false);
+                    return res;
+                  },
+                });
               }}
               className="space-y-3 text-xs"
             >
@@ -1611,9 +1609,18 @@ export const SopSlaMatrixSection: React.FC = () => {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const res = addOrUpdateSellerTag(editingSellerTag);
-                showToast(res.message);
-                setIsSellerTagModalOpen(false);
+                const tagToSave = { ...editingSellerTag };
+                void confirmAction({
+                  action: `save seller SLA tier rule "${tagToSave.tagName || 'Rule'}"`,
+                  module: 'sop_sla',
+                  targetId: tagToSave.id,
+                  onConfirm: () => {
+                    const res = addOrUpdateSellerTag(tagToSave);
+                    showToast(res.message);
+                    setIsSellerTagModalOpen(false);
+                    return res;
+                  },
+                });
               }}
               className="space-y-3 text-xs"
             >

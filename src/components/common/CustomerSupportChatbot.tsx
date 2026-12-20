@@ -21,7 +21,6 @@ import {
   MessageCircle,
   HelpCircle,
   ShieldCheck,
-  ChevronDown,
   Headphones,
 } from 'lucide-react';
 
@@ -56,8 +55,6 @@ export const CustomerSupportChatbot: React.FC = () => {
     setAuthInitialMode,
     cart,
     bulkDiscountRules,
-    outlets,
-    activeOutlet,
     setActiveModal,
     setSelectedOrderForModal,
     brandingSettings,
@@ -302,10 +299,14 @@ export const CustomerSupportChatbot: React.FC = () => {
     { id: 'qp5', label: '🎧 Talk to Executive', query: 'Connect me to a StudioOS Customer Executive for product inquiry' },
   ];
 
-  const activeQuickPrompts =
+  const rawQuickPrompts =
     chatbotAiSettings?.quickPromptPills && chatbotAiSettings.quickPromptPills.length > 0
       ? chatbotAiSettings.quickPromptPills
       : defaultQuickPrompts;
+
+  const activeQuickPrompts = rawQuickPrompts.filter(
+    (p) => !/branch|store location|outlet|shop address/i.test(`${p.label} ${p.query}`)
+  );
 
   const detectEscalationTopic = (text: string): CustomerExecutiveChatTopic | null => {
     const q = text.toLowerCase();
@@ -486,10 +487,17 @@ export const CustomerSupportChatbot: React.FC = () => {
           });
         }
 
+        const replyText =
+          bestKbMatch.item.id === 'kb-store-branches' ||
+          bestKbMatch.item.category === 'outlets' ||
+          /branch|store location|address|outlet/i.test(lowerText)
+            ? '**Javed Electronics** operates as a unified digital & electronics brand serving serviceable areas.\n\n• Use the **location icon** at the top of the page to check delivery availability in your area.\n• **Support Hours:** 10:00 AM – 9:30 PM (Mon – Sun)\n• Need help with an order or product? Reach us via WhatsApp or tap **Executive** above!'
+            : bestKbMatch.item.answer;
+
         const botMsg: ChatMessage = {
           id: `msg_b_${Date.now()}`,
           sender: 'bot',
-          text: bestKbMatch.item.answer,
+          text: replyText,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           actionButtons: actionButtons.length > 0 ? actionButtons : undefined,
         };
@@ -587,10 +595,10 @@ export const CustomerSupportChatbot: React.FC = () => {
 
       // Graceful trained fallback: check if we had any partial KB match
       const activeKb = chatbotAiSettings?.knowledgeBase?.filter((k) => k.isActive) || [];
-      const fallbackKb = activeKb[0];
+      const fallbackKb = activeKb.find((k) => k.id !== 'kb-store-branches' && k.category !== 'outlets');
       const fallbackText = fallbackKb
         ? fallbackKb.answer
-        : `Our store support team is active live!\n\n• **Store Flagship:** ${settings.address || 'Shop 09, Sai Dham Apt, Vijaynagar, Nalasopara East'}\n• **Customer Helpline:** ${chatbotAiSettings?.fallbackHelpline || '+91 98390 12345'}\n• **Store Hours:** 10:00 AM - 9:30 PM (Mon - Sun)\n• **WhatsApp Support:** Instant click-to-chat available anytime.`;
+        : `**Javed Electronics** support team is ready to help!\n\n• **Customer Helpline:** ${chatbotAiSettings?.fallbackHelpline || settings.phone}\n• **Support Hours:** 10:00 AM – 9:30 PM (Mon – Sun)\n• **WhatsApp Support:** Instant click-to-chat available anytime.`;
 
       const waUrl = getWhatsAppClickToChatUrl(
         chatbotAiSettings?.fallbackWhatsapp || settings.whatsappNumber,
@@ -688,7 +696,7 @@ export const CustomerSupportChatbot: React.FC = () => {
   };
 
   // Robust formatting helper for bold text and bullet points without slicing or blank dots
-  const renderFormattedText = (rawText: string) => {
+  const renderFormattedText = (rawText: string, isUser = false) => {
     const lines = rawText.split('\n');
     return lines.map((line, idx) => {
       const isBullet = line.startsWith('• ') || line.startsWith('- ') || line.startsWith('* ');
@@ -699,7 +707,7 @@ export const CustomerSupportChatbot: React.FC = () => {
       const formattedParts = parts.map((part, pIdx) => {
         if (part.startsWith('**') && part.endsWith('**')) {
           return (
-            <strong key={pIdx} className="font-bold text-slate-900">
+            <strong key={pIdx} className={isUser ? 'font-bold text-white' : 'font-bold text-slate-900'}>
               {part.slice(2, -2)}
             </strong>
           );
@@ -710,14 +718,23 @@ export const CustomerSupportChatbot: React.FC = () => {
       if (isBullet) {
         return (
           <div key={idx} className="flex items-start gap-1.5 ml-1 my-1">
-            <span className="text-blue-600 font-bold shrink-0 mt-0.5">•</span>
-            <span className="text-slate-800 leading-relaxed flex-1">{formattedParts}</span>
+            <span className={`${isUser ? 'text-blue-100' : 'text-blue-600'} font-bold shrink-0 mt-0.5`}>•</span>
+            <span className={`${isUser ? 'text-white' : 'text-slate-800'} leading-relaxed flex-1`}>
+              {formattedParts}
+            </span>
           </div>
         );
       }
 
       return (
-        <p key={idx} className={line.trim() === '' ? 'h-2' : 'my-0.5 text-slate-800 leading-relaxed'}>
+        <p
+          key={idx}
+          className={
+            line.trim() === ''
+              ? 'h-2'
+              : `my-0.5 leading-relaxed ${isUser ? 'text-white' : 'text-slate-800'}`
+          }
+        >
           {formattedParts}
         </p>
       );
@@ -742,7 +759,7 @@ export const CustomerSupportChatbot: React.FC = () => {
               <span>Need Help? Chat with Javed!</span>
             </div>
             <p className="text-[11px] text-slate-600 leading-snug">
-              Ask about 4-hr delivery, branch timings, bulk discounts, or order status.
+              Ask about fast delivery, offers, bulk discounts, or order status.
             </p>
           </div>
         )}
@@ -781,58 +798,57 @@ export const CustomerSupportChatbot: React.FC = () => {
 
       {/* Expandable Chat Dialog Window */}
       {isOpen && (
-        <div className="fixed bottom-20 right-2 sm:right-6 z-50 w-[96vw] sm:w-[410px] h-[580px] max-h-[84vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-300">
+        <div className="fixed inset-x-2 bottom-20 sm:inset-x-auto sm:right-6 z-[115] sm:w-[410px] h-[72dvh] sm:h-[580px] max-h-[calc(100dvh-6rem)] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-300">
           {/* Chat Header */}
-          <div className="p-3.5 sm:p-4 bg-white border-b border-slate-200 text-slate-900 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="relative">
+          <div className="p-3 sm:p-3.5 bg-white border-b border-slate-200 text-slate-900 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="relative shrink-0">
                 <div className="w-9 h-9 rounded-lg bg-[#0F7652] flex items-center justify-center text-white">
                   <Bot className="w-5 h-5" />
                 </div>
                 <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full" />
               </div>
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <h3 className="font-semibold text-xs sm:text-sm tracking-tight text-slate-900 truncate">
-                    {chatbotAiSettings?.botName || 'Javed Support AI'}
-                  </h3>
-                  <span className="text-[11px] font-medium text-slate-500 truncate">
-                    · {activeOutlet?.city || settings.city || 'MMR & Lucknow'}
-                  </span>
-                </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="font-semibold text-xs sm:text-sm tracking-tight text-slate-900 truncate">
+                  {brandingSettings.brandName || 'Javed Electronics'}
+                </h3>
                 <p className="text-[11px] text-slate-500 truncate">
-                  Instant answers for orders, stores &amp; bulk rules
+                  Support for orders, delivery &amp; offers
                 </p>
               </div>
             </div>
 
             {/* Header Action Buttons */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 shrink-0">
               {!activeLiveSession && (
                 <button
                   type="button"
                   onClick={() => handleEscalateNow('general')}
-                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-[#0F7652] text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                  title="Connect to StudioOS Customer Executive"
+                  className="px-2 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-[#0F7652] text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                  title="Connect to Customer Executive"
                 >
                   <Headphones className="w-3 h-3" />
-                  <span>Executive</span>
+                  <span className="hidden xs:inline">Executive</span>
                 </button>
               )}
               <button
+                type="button"
                 onClick={handleClearHistory}
-                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
                 title="Reset chat"
+                aria-label="Reset chat"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-                title="Minimize chat"
+                className="w-8 h-8 flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors cursor-pointer shrink-0"
+                title="Close chat"
+                aria-label="Close chat"
               >
-                <ChevronDown className="w-4 h-4" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -966,7 +982,7 @@ export const CustomerSupportChatbot: React.FC = () => {
                           : 'bg-white text-slate-800 border border-slate-200 rounded-tl-none'
                       }`}
                     >
-                      {renderFormattedText(msg.text)}
+                      {renderFormattedText(msg.text, isUser)}
                     </div>
 
                     {/* Optional Contextual Action Buttons */}

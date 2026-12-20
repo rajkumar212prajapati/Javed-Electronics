@@ -1918,7 +1918,11 @@ class InfluencerAffiliateService {
   }
 
   public createReferralLink(
-    input: Partial<ReferralLinkRecord> & { influencerId?: string },
+    input: Partial<ReferralLinkRecord> & {
+      influencerId?: string;
+      sourceUrl?: string;
+      baseOrigin?: string;
+    },
     actor: AffiliateActor
   ): ServiceResult<ReferralLinkRecord> {
     const targetInfId =
@@ -1943,30 +1947,137 @@ class InfluencerAffiliateService {
       .toUpperCase()
       .replace(/[^A-Z0-9_-]/g, '');
 
+    if (!rawCode) {
+      return { ok: false, status: 400, error: 'Referral code could not be generated.' };
+    }
+
     if (this.state.links.some((l) => l.referralCode === rawCode)) {
       return { ok: false, status: 409, error: `Referral code "${rawCode}" already exists.` };
     }
 
-    const utmSource = String(input.utmSource || 'influencer').trim();
-    const utmMedium = String(input.utmMedium || 'affiliate').trim();
+    const utmSource = String(input.utmSource || 'influencer').trim().slice(0, 80);
+    const utmMedium = String(input.utmMedium || 'affiliate').trim().slice(0, 80);
     const campaign = input.campaignId
       ? this.state.campaigns.find((c) => c.id === input.campaignId)
       : undefined;
-    const utmCampaign = String(input.utmCampaign || campaign?.campaignCode || 'evergreen').trim();
+    const utmCampaign = String(input.utmCampaign || campaign?.campaignCode || 'evergreen').trim().slice(0, 100);
 
-    const urlParams = new URLSearchParams();
-    urlParams.set('ref', rawCode);
-    if (input.targetProductId) urlParams.set('product', input.targetProductId);
-    if (input.targetCategory) urlParams.set('category', input.targetCategory);
-    if (input.targetBranchId) urlParams.set('branch', input.targetBranchId);
-    urlParams.set('utm_source', utmSource);
-    urlParams.set('utm_medium', utmMedium);
-    if (utmCampaign) urlParams.set('utm_campaign', utmCampaign);
+    // Resolve safe base origin (prefer current storefront origin when provided)
+    let resolvedOrigin = 'https://javedelectronics.in';
+    if (input.baseOrigin) {
+      try {
+        const parsedOrigin = new URL(String(input.baseOrigin).trim());
+        if (parsedOrigin.protocol === 'http:' || parsedOrigin.protocol === 'https:') {
+          resolvedOrigin = parsedOrigin.origin;
+        }
+      } catch {
+        // Fall back to default origin
+      }
+    }
 
-    const basePath = input.customLandingPage
-      ? `https://javedelectronics.in/${String(input.customLandingPage).replace(/^\/+/, '')}`
-      : 'https://javedelectronics.in/';
-    const trackingUrl = `${basePath}?${urlParams.toString()}`;
+    let resolvedTargetType: ReferralLinkRecord['targetType'] = input.targetType || 'storefront';
+    let resolvedProductId = input.targetProductId ? String(input.targetProductId).trim().slice(0, 120) : undefined;
+    const resolvedProductName = input.targetProductName
+      ? String(input.targetProductName).trim().slice(0, 160)
+      : undefined;
+    let resolvedCategory = input.targetCategory ? String(input.targetCategory).trim().slice(0, 120) : undefined;
+    let resolvedBranchId = input.targetBranchId ? String(input.targetBranchId).trim().slice(0, 120) : undefined;
+    let resolvedSourceProductUrl: string | undefined;
+
+    let trackingUrl: string;
+    const rawSourceUrl = String(input.sourceUrl || '').trim();
+
+    if (rawSourceUrl) {
+      let parsed: URL;
+      try {
+        const candidate = /^https?:\/\//i.test(rawSourceUrl)
+          ? rawSourceUrl
+          : rawSourceUrl.startsWith('/')
+            ? `${resolvedOrigin}${rawSourceUrl}`
+            : `https://${rawSourceUrl}`;
+        parsed = new URL(candidate);
+      } catch {
+        return { ok: false, status: 400, error: 'Please enter a valid product URL starting with https:// or /?product=...' };
+      }
+
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { ok: false, status: 400, error: 'Only http:// and https:// product URLs are supported.' };
+      }
+
+      // Extract product / category / branch identifiers from pasted URL if not explicitly provided
+      const qpProduct =
+        parsed.searchParams.get('product') ||
+        parsed.searchParams.get('productId') ||
+        parsed.searchParams.get('sku') ||
+        parsed.searchParams.get('p');
+      const pathProductMatch = parsed.pathname.match(/\/(?:product|products|item|p)\/([^/?#]+)/i);
+
+      if (!resolvedProductId) {
+        const extractedProd = (qpProduct || (pathProductMatch ? decodeURIComponent(pathProductMatch[1]) : '')).trim();
+        if (extractedProd) {
+          resolvedProductId = extractedProd.slice(0, 120);
+        }
+      }
+
+      const qpCategory = parsed.searchParams.get('category') || parsed.searchParams.get('cat');
+      if (!resolvedCategory && qpCategory) {
+        resolvedCategory = qpCategory.trim().slice(0, 120);
+      }
+
+      const qpBranch = parsed.searchParams.get('branch');
+      if (!resolvedBranchId && qpBranch) {
+        resolvedBranchId = qpBranch.trim().slice(0, 120);
+      }
+
+      if (resolvedProductId) {
+        resolvedTargetType = 'product';
+      } else if (resolvedCategory && resolvedTargetType === 'storefront') {
+        resolvedTargetType = 'category';
+      }
+
+      // Preserve clean source URL before mutating tracking params
+      const cleanSource = new URL(parsed.toString());
+      cleanSource.searchParams.delete('ref');
+      cleanSource.searchParams.delete('aff');
+      cleanSource.searchParams.delete('utm_source');
+      cleanSource.searchParams.delete('utm_medium');
+      cleanSource.searchParams.delete('utm_campaign');
+      resolvedSourceProductUrl = cleanSource.toString();
+
+      // Build tracked URL directly on the pasted product URL
+      parsed.searchParams.delete('aff');
+      parsed.searchParams.set('ref', rawCode);
+      if (resolvedProductId && !parsed.searchParams.get('product')) {
+        parsed.searchParams.set('product', resolvedProductId);
+      }
+      if (resolvedCategory && !parsed.searchParams.get('category')) {
+        parsed.searchParams.set('category', resolvedCategory);
+      }
+      if (resolvedBranchId && !parsed.searchParams.get('branch')) {
+        parsed.searchParams.set('branch', resolvedBranchId);
+      }
+      parsed.searchParams.set('utm_source', utmSource);
+      parsed.searchParams.set('utm_medium', utmMedium);
+      if (utmCampaign) parsed.searchParams.set('utm_campaign', utmCampaign);
+      trackingUrl = parsed.toString();
+    } else {
+      const urlParams = new URLSearchParams();
+      urlParams.set('ref', rawCode);
+      if (resolvedProductId) urlParams.set('product', resolvedProductId);
+      if (resolvedCategory) urlParams.set('category', resolvedCategory);
+      if (resolvedBranchId) urlParams.set('branch', resolvedBranchId);
+      urlParams.set('utm_source', utmSource);
+      urlParams.set('utm_medium', utmMedium);
+      if (utmCampaign) urlParams.set('utm_campaign', utmCampaign);
+
+      const basePath = input.customLandingPage
+        ? `${resolvedOrigin}/${String(input.customLandingPage).replace(/^\/+/, '')}`
+        : `${resolvedOrigin}/`;
+      trackingUrl = `${basePath}?${urlParams.toString()}`;
+      if (resolvedProductId) {
+        resolvedSourceProductUrl = `${resolvedOrigin}/?product=${encodeURIComponent(resolvedProductId)}`;
+      }
+    }
 
     const ts = nowIso();
     const link: ReferralLinkRecord = {
@@ -1975,10 +2086,12 @@ class InfluencerAffiliateService {
       campaignId: input.campaignId || undefined,
       referralCode: rawCode,
       trackingUrl,
-      targetType: input.targetType || 'storefront',
-      targetProductId: input.targetProductId,
-      targetCategory: input.targetCategory,
-      targetBranchId: input.targetBranchId,
+      sourceProductUrl: resolvedSourceProductUrl,
+      targetType: resolvedTargetType,
+      targetProductId: resolvedProductId,
+      targetProductName: resolvedProductName,
+      targetCategory: resolvedCategory,
+      targetBranchId: resolvedBranchId,
       customLandingPage: input.customLandingPage,
       utmSource,
       utmMedium,

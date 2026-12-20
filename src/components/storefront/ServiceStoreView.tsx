@@ -325,25 +325,10 @@ export const ServiceStoreView: React.FC = () => {
       {/* Service Store Header Card */}
       <section className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5 max-w-2xl">
-            <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1.5 font-medium text-[#0F7652]">
-                <Wrench className="w-3.5 h-3.5" />
-                Verified Service Store
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
-                Doorstep Repair &amp; Service Warranty
-              </span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">
-              Doorstep Electronics Repair &amp; Authorized Service Store
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
+              Doorstep Electronics Repair &amp; Service
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-              Book verified Service Providers &amp; Service-Man technicians for AC, Smartphones, Smart TVs, Appliances &amp;
-              Laptops. Transparent basic visit charge, post-inspection quotation approval, and active warranty reopen protection.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">

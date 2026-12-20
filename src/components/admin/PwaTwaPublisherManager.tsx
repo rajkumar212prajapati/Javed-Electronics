@@ -11,14 +11,10 @@ import {
   RefreshCw,
   Globe,
   KeyRound,
-  Terminal,
   ExternalLink,
   Plus,
   Trash2,
-  Rocket,
   FileJson,
-  Layers,
-  Sparkles,
   Wifi,
 } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
@@ -96,7 +92,6 @@ export const PwaTwaPublisherManager: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [activeGuideTab, setActiveGuideTab] = useState<'pwabuilder' | 'bubblewrap'>('pwabuilder');
   const [serverAuthMode, setServerAuthMode] = useState<'env_configured' | 'claimed' | 'unclaimed'>('unclaimed');
   const [serverAuthenticated, setServerAuthenticated] = useState(false);
   const [adminPasscodeInput, setAdminPasscodeInput] = useState('');
@@ -562,42 +557,18 @@ Version: ${config.appVersionName} (Version Code: ${config.appVersionCode})
   const passedCount = readinessItems.filter((i) => i.status === 'pass').length;
   const readinessScore = Math.round((passedCount / readinessItems.length) * 100);
 
-  const bubblewrapCommands = `# 1. Initialize TWA Android project from your live manifest
-npx @bubblewrap/cli init --manifest=${baseHttpsUrl}/manifest.webmanifest
-
-# 2. Build signed Google Play App Bundle (.aab) + test APK
-npx @bubblewrap/cli build
-
-# 3. Output files created:
-#    - app-release-bundle.aab  (Upload to Google Play Console)
-#    - app-release-signed.apk  (Direct Android sideload testing)
-#    - android.keystore        (BACK THIS UP SAFELY — required for future updates!)`;
-
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="bg-white rounded-xl p-4 sm:p-5 text-slate-900 border border-slate-200/90">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-              <span className="text-[#0F7652] font-medium">PWA + Android TWA Ready</span>
-              <span aria-hidden="true">·</span>
-              <span>One Codebase → Website + Play Store App</span>
-              {isTWA && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-slate-700 font-medium">Running inside Android TWA</span>
-                </>
-              )}
-            </div>
+          <div className="min-w-0">
             <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
-              Play Store App Publisher (PWA &amp; Trusted Web Activity)
+              PWA &amp; Play Store App
             </h2>
-            <p className="text-xs text-slate-500 max-w-3xl">
-              Publish <span className="font-semibold text-slate-900">{config.appName}</span> on Google Play Store while keeping
-              everyone synced on the exact same live website. Configure Digital Asset Links, download Play Store build
-              files, and verify readiness in real time.
-            </p>
+            {isTWA && (
+              <span className="inline-block text-xs text-slate-500 mt-0.5">Android TWA active</span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -741,38 +712,29 @@ npx @bubblewrap/cli build
           </div>
 
           {!serverAuthenticated && (
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2 text-xs">
-              <div className="font-bold text-amber-900">
-                {serverAuthMode === 'unclaimed'
-                  ? 'First-Run Server Security Setup: Claim Your Admin Passcode'
-                  : 'Server Verification Required to Modify Asset Links'}
+            <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2 text-xs">
+              <div className="font-semibold text-slate-900">
+                Asset Links Security
               </div>
-              <p className="text-[11px] text-amber-800">
-                {serverAuthMode === 'unclaimed'
-                  ? 'Set a server-verified admin passcode (8+ characters) to lock TWA Digital Asset Links and Shiprocket server routes against unauthorized changes.'
-                  : serverAuthMode === 'env_configured'
-                  ? 'Enter your configured ADMIN_API_PASSCODE to unlock server-side configuration updates for this session.'
-                  : 'Enter your claimed server admin passcode to unlock server-side configuration updates for this session.'}
-              </p>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="password"
                   value={adminPasscodeInput}
                   onChange={(e) => setAdminPasscodeInput(e.target.value)}
-                  placeholder={serverAuthMode === 'unclaimed' ? 'Create admin passcode (8+ chars)...' : 'Enter server admin passcode...'}
-                  className="flex-1 px-3 py-2 rounded-lg bg-white border border-amber-300 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                  placeholder={serverAuthMode === 'unclaimed' ? 'Set passcode (min 8 chars)' : 'Enter passcode'}
+                  className="flex-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
                 />
                 <button
                   type="button"
                   disabled={authBusy}
                   onClick={handleServerAdminAuth}
-                  className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer disabled:opacity-60 shrink-0"
+                  className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs cursor-pointer disabled:opacity-60 shrink-0"
                 >
                   {authBusy
                     ? 'Verifying...'
                     : serverAuthMode === 'unclaimed'
-                    ? 'Claim & Unlock'
-                    : 'Unlock Session'}
+                    ? 'Set Passcode & Unlock'
+                    : 'Unlock'}
                 </button>
               </div>
               {authNotice && (
@@ -1007,11 +969,7 @@ npx @bubblewrap/cli build
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <p className="text-[11px] text-slate-500">
-              Tip: You can also set <code className="font-mono text-slate-700">TWA_PACKAGE_NAME</code> &amp;{' '}
-              <code className="font-mono text-slate-700">TWA_SHA256_FINGERPRINTS</code> in deployment environment variables.
-            </p>
+          <div className="flex justify-end pt-1">
             <button
               type="submit"
               disabled={saving}
@@ -1102,145 +1060,6 @@ npx @bubblewrap/cli build
             </pre>
           </div>
         </div>
-      </div>
-
-      {/* Step-by-Step Play Store App Creation & Publish Guide */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <Rocket className="w-5 h-5 text-blue-600" />
-            <div>
-              <h3 className="text-sm font-extrabold text-slate-900">
-                How to Build Your Android App (.aab) &amp; Publish on Google Play Store
-              </h3>
-              <p className="text-xs text-slate-500">
-                Choose the No-Code PWABuilder method (5 mins) or Bubblewrap CLI for full developer control.
-              </p>
-            </div>
-          </div>
-
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 self-start">
-            <button
-              type="button"
-              onClick={() => setActiveGuideTab('pwabuilder')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                activeGuideTab === 'pwabuilder'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              No-Code (PWABuilder)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveGuideTab('bubblewrap')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                activeGuideTab === 'bubblewrap'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Terminal className="w-3.5 h-3.5" />
-              Developer (Bubblewrap CLI)
-            </button>
-          </div>
-        </div>
-
-        {activeGuideTab === 'pwabuilder' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
-              <span className="inline-flex w-6 h-6 rounded-full bg-blue-600 text-white font-extrabold items-center justify-center text-[11px]">
-                1
-              </span>
-              <h4 className="font-extrabold text-slate-900">Deploy on Live HTTPS URL</h4>
-              <p className="text-slate-600 leading-relaxed">
-                Publish your app to your permanent HTTPS domain (or use your Cloud Run URL:{' '}
-                <code className="font-mono text-[10px] text-blue-700 break-all">{baseHttpsUrl}</code>). Every user on web &amp; Play Store will access the same live store.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
-              <span className="inline-flex w-6 h-6 rounded-full bg-blue-600 text-white font-extrabold items-center justify-center text-[11px]">
-                2
-              </span>
-              <h4 className="font-extrabold text-slate-900">Package Android .AAB</h4>
-              <p className="text-slate-600 leading-relaxed">
-                Open{' '}
-                <a
-                  href="https://www.pwabuilder.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-700 font-bold underline"
-                >
-                  pwabuilder.com
-                </a>
-                , paste your live URL, click <strong>Package for Stores → Android</strong>, enter Package ID{' '}
-                <code className="font-mono text-[10px] bg-white px-1 py-0.5 rounded border border-slate-200">
-                  {config.packageName}
-                </code>
-                , and download the signed <code className="font-mono">.aab</code> + keystore ZIP.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
-              <span className="inline-flex w-6 h-6 rounded-full bg-blue-600 text-white font-extrabold items-center justify-center text-[11px]">
-                3
-              </span>
-              <h4 className="font-extrabold text-slate-900">Upload to Play Console</h4>
-              <p className="text-slate-600 leading-relaxed">
-                In <strong>Google Play Console</strong>, create your app listing, upload the <code className="font-mono">.aab</code>{' '}
-                under Closed Testing / Production, add screenshots, Privacy Policy link, and submit for Google review.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-2">
-              <span className="inline-flex w-6 h-6 rounded-full bg-emerald-600 text-white font-extrabold items-center justify-center text-[11px]">
-                4
-              </span>
-              <h4 className="font-extrabold text-emerald-950">Link Play SHA-256 Key</h4>
-              <p className="text-emerald-900/90 leading-relaxed">
-                In Play Console go to <strong>Setup → App Signing</strong>, copy the <strong>SHA-256 fingerprint</strong>, paste it in the box above, and click <strong>Save</strong>. Your Play Store app immediately opens 100% fullscreen without any browser bar!
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="bg-slate-950 rounded-xl p-4 text-slate-100 border border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
-                  <Terminal className="w-3.5 h-3.5" />
-                  Bubblewrap CLI Commands (Node.js 18+)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleCopy('bubblewrap', bubblewrapCommands)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 flex items-center gap-1 cursor-pointer"
-                >
-                  {copiedId === 'bubblewrap' ? (
-                    <>
-                      <Check className="w-3 h-3 text-emerald-400" /> Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3" /> Copy Commands
-                    </>
-                  )}
-                </button>
-              </div>
-              <pre className="text-[11px] font-mono text-sky-300 overflow-x-auto leading-relaxed">
-                {bubblewrapCommands}
-              </pre>
-            </div>
-
-            <div className="flex items-start gap-2.5 bg-indigo-50/70 border border-indigo-200 rounded-xl p-3.5 text-xs text-indigo-950">
-              <Layers className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-              <p className="leading-relaxed">
-                <strong>Instant Updates Without Re-Uploading:</strong> Because TWA loads your live HTTPS PWA, every product upload, price update, Maha Sale banner, or bug fix you make on the website automatically appears inside the Play Store Android app with zero app-store re-approval wait!
-              </p>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

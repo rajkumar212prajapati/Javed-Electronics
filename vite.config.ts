@@ -1,14 +1,109 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { defineConfig } from 'vite';
-import { VitePWA } from 'vite-plugin-pwa';
+import { defineConfig, type Plugin } from 'vite';
 
-export default defineConfig(() => {
+const PWA_MANIFEST = {
+  id: '/',
+  name: 'Javed Electronics',
+  short_name: 'JavedElect',
+  description:
+    'Shop smartphones, audio, smart TVs, chargers, accessories, and home appliances with fast local delivery and official GST invoices.',
+  dir: 'ltr' as const,
+  lang: 'en-IN',
+  theme_color: '#1e3a8a',
+  background_color: '#0f172a',
+  display: 'standalone' as const,
+  display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'] as const,
+  orientation: 'any' as const,
+  start_url: '/',
+  scope: '/',
+  prefer_related_applications: false,
+  categories: ['shopping', 'business', 'productivity'],
+  launch_handler: {
+    client_mode: ['navigate-existing', 'auto'],
+  },
+  shortcuts: [
+    {
+      name: 'Shop Electronics',
+      short_name: 'Shop',
+      description: 'Browse smartphones, audio, smart TVs and daily deals',
+      url: '/',
+      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+    },
+    {
+      name: 'Track My Order',
+      short_name: 'Track',
+      description: 'Check live delivery status and courier updates',
+      url: '/?action=track',
+      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+    },
+    {
+      name: 'Maha Sale Deals',
+      short_name: 'Deals',
+      description: 'Explore active festive offers and discounts',
+      url: '/?action=deals',
+      icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+    },
+  ],
+  icons: [
+    {
+      src: '/pwa-192x192.png',
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-maskable-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+  ],
+};
+
+function devPwaStubPlugin(): Plugin {
+  const virtualId = 'virtual:pwa-register';
+  const resolvedId = '\0' + virtualId;
+  const manifestJson = JSON.stringify(PWA_MANIFEST, null, 2);
   return {
-    plugins: [
-      react(),
-      tailwindcss(),
+    name: 'dev-pwa-stub',
+    resolveId(id) {
+      if (id === virtualId) return resolvedId;
+      return null;
+    },
+    load(id) {
+      if (id === resolvedId) {
+        return 'export function registerSW() { return () => Promise.resolve(); }\n';
+      }
+      return null;
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url === '/manifest.webmanifest' || req.url?.startsWith('/manifest.webmanifest?')) {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          res.end(manifestJson);
+          return;
+        }
+        next();
+      });
+    },
+  };
+}
+
+export default defineConfig(async ({ command }) => {
+  const plugins: any[] = [react(), tailwindcss()];
+
+  if (command === 'build') {
+    const { VitePWA } = await import('vite-plugin-pwa');
+    plugins.push(
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
@@ -21,69 +116,7 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
           '.well-known/assetlinks.json',
         ],
-        manifest: {
-          id: '/',
-          name: 'Javed Electronics',
-          short_name: 'JavedElect',
-          description: 'Shop smartphones, audio, smart TVs, chargers, accessories, and home appliances with fast local delivery and official GST invoices.',
-          dir: 'ltr',
-          lang: 'en-IN',
-          theme_color: '#1e3a8a',
-          background_color: '#0f172a',
-          display: 'standalone',
-          display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'],
-          orientation: 'any',
-          start_url: '/',
-          scope: '/',
-          prefer_related_applications: false,
-          categories: ['shopping', 'business', 'productivity'],
-          launch_handler: {
-            client_mode: ['navigate-existing', 'auto'],
-          },
-          shortcuts: [
-            {
-              name: 'Shop Electronics',
-              short_name: 'Shop',
-              description: 'Browse smartphones, audio, smart TVs and daily deals',
-              url: '/',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
-            },
-            {
-              name: 'Track My Order',
-              short_name: 'Track',
-              description: 'Check live delivery status and courier updates',
-              url: '/?action=track',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
-            },
-            {
-              name: 'Maha Sale Deals',
-              short_name: 'Deals',
-              description: 'Explore active festive offers and discounts',
-              url: '/?action=deals',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
-            },
-          ],
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: PWA_MANIFEST as any,
         workbox: {
           skipWaiting: true,
           clientsClaim: true,
@@ -156,8 +189,14 @@ export default defineConfig(() => {
           enabled: false,
           type: 'module',
         },
-      }),
-    ],
+      })
+    );
+  } else {
+    plugins.push(devPwaStubPlugin());
+  }
+
+  return {
+    plugins,
     resolve: {
       alias: {
         '@': path.resolve(process.cwd(), '.'),
@@ -165,7 +204,8 @@ export default defineConfig(() => {
       dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
     },
     optimizeDeps: {
-      entries: ['index.html', 'src/**/*.{ts,tsx}'],
+      entries: ['index.html'],
+      holdUntilCrawlEnd: true,
       include: [
         'react',
         'react-dom',
@@ -173,12 +213,15 @@ export default defineConfig(() => {
         'react/jsx-runtime',
         'react/jsx-dev-runtime',
         'lucide-react',
-        'leaflet',
-        'qrcode',
         '@supabase/supabase-js',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'leaflet',
+        '@vis.gl/react-google-maps',
+        'qrcode',
         'exceljs',
       ],
-      holdUntilCrawlEnd: true,
     },
     build: {
       chunkSizeWarningLimit: 1800,
@@ -186,6 +229,7 @@ export default defineConfig(() => {
     server: {
       port: 3000,
       host: '0.0.0.0',
+      allowedHosts: true as const,
       // HMR is disabled in AI Studio to prevent WebSocket closed without opened errors in iframe
       hmr: false as const,
       ws: false as const,

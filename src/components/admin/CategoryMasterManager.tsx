@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   CategoryItem,
   SubCategoryItem,
@@ -84,6 +85,7 @@ export const CategoryMasterManager: React.FC = () => {
     setSelectedCategory,
     currentRole,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const canDeleteCategory = ['super_admin', 'category_manager', 'catalogue_manager'].includes(
     currentRole
@@ -236,38 +238,57 @@ export const CategoryMasterManager: React.FC = () => {
       gstRate: Number(commGstRate) || 18,
     };
 
-    if (editingCatId) {
-      const res = updateCategory(editingCatId, {
-        name: cleanName,
-        description: catDescription.trim() || `${cleanName} products`,
-        iconName: catIconName,
-        imageUrl: catImageUrl.trim() || undefined,
-        commissionStructure,
-        subCategories: draftSubCategories.map((sc) => ({
-          ...sc,
-          parentCategoryId: editingCatId,
-        })),
-      });
-      showToast(res.message);
-    } else {
-      const res = addCategory({
-        name: cleanName,
-        description: catDescription.trim() || `${cleanName} products`,
-        iconName: catIconName,
-        imageUrl: catImageUrl.trim() || undefined,
-        defaultGstRate: commissionStructure.gstRate,
-        commissionStructure,
-        subCategories: draftSubCategories,
-      });
-      showToast(res.message);
-    }
-    setShowCatModal(false);
+    void confirmAction({
+      action: editingCatId ? `update category "${cleanName}"` : `create category "${cleanName}"`,
+      module: 'seller_management',
+      targetId: editingCatId || cleanName,
+      onConfirm: () => {
+        if (editingCatId) {
+          const res = updateCategory(editingCatId, {
+            name: cleanName,
+            description: catDescription.trim() || `${cleanName} products`,
+            iconName: catIconName,
+            imageUrl: catImageUrl.trim() || undefined,
+            commissionStructure,
+            subCategories: draftSubCategories.map((sc) => ({
+              ...sc,
+              parentCategoryId: editingCatId,
+            })),
+          });
+          showToast(res.message);
+          setShowCatModal(false);
+          return res;
+        } else {
+          const res = addCategory({
+            name: cleanName,
+            description: catDescription.trim() || `${cleanName} products`,
+            iconName: catIconName,
+            imageUrl: catImageUrl.trim() || undefined,
+            defaultGstRate: commissionStructure.gstRate,
+            commissionStructure,
+            subCategories: draftSubCategories,
+          });
+          showToast(res.message);
+          setShowCatModal(false);
+          return res;
+        }
+      },
+    });
   };
 
   const handleDeleteCategory = (cat: CategoryItem) => {
-    const res = deleteCategory(cat.id);
-    setConfirmDeleteCatId(null);
-    showToast(res.message);
+    void confirmAction({
+      action: `delete category "${cat.name}"`,
+      module: 'seller_management',
+      targetId: cat.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = deleteCategory(cat.id);
+        setConfirmDeleteCatId(null);
+        showToast(res.message);
+        return res;
+      },
+    });
   };
 
   // Dedicated Subcategory Modal Handlers
@@ -287,29 +308,44 @@ export const CategoryMasterManager: React.FC = () => {
     if (!clean) return;
 
     const parsedComm = subCommInput.trim() !== '' ? Number(subCommInput) : undefined;
+    const parentCat = subModalCategory;
 
-    if (editingSubId) {
-      updateSubCategory(subModalCategory.id, editingSubId, {
-        name: clean,
-        imageUrl: subImageInput.trim() || undefined,
-        iconName: subIconInput,
-        commissionPercent: parsedComm,
-      });
-      showToast(`Subcategory "${clean}" updated.`);
-    } else {
-      addSubCategory(subModalCategory.id, {
-        name: clean,
-        imageUrl: subImageInput.trim() || undefined,
-        iconName: subIconInput,
-        commissionPercent: parsedComm,
-      });
-      showToast(`Subcategory "${clean}" linked to ${subModalCategory.name}.`);
-    }
-
-    setSubNameInput('');
-    setSubImageInput('');
-    setSubCommInput('');
-    setEditingSubId(null);
+    void confirmAction({
+      action: editingSubId
+        ? `update subcategory "${clean}" under "${parentCat.name}"`
+        : `add subcategory "${clean}" under "${parentCat.name}"`,
+      module: 'seller_management',
+      targetId: editingSubId || parentCat.id,
+      onConfirm: () => {
+        if (editingSubId) {
+          const res = updateSubCategory(parentCat.id, editingSubId, {
+            name: clean,
+            imageUrl: subImageInput.trim() || undefined,
+            iconName: subIconInput,
+            commissionPercent: parsedComm,
+          });
+          showToast(`Subcategory "${clean}" updated.`);
+          setSubNameInput('');
+          setSubImageInput('');
+          setSubCommInput('');
+          setEditingSubId(null);
+          return res;
+        } else {
+          const res = addSubCategory(parentCat.id, {
+            name: clean,
+            imageUrl: subImageInput.trim() || undefined,
+            iconName: subIconInput,
+            commissionPercent: parsedComm,
+          });
+          showToast(`Subcategory "${clean}" linked to ${parentCat.name}.`);
+          setSubNameInput('');
+          setSubImageInput('');
+          setSubCommInput('');
+          setEditingSubId(null);
+          return res;
+        }
+      },
+    });
   };
 
   const filteredCategories = categories.filter((c) => {
@@ -347,17 +383,9 @@ export const CategoryMasterManager: React.FC = () => {
       {/* Top Action Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-black text-slate-900">
-              Categories &amp; Subcategories ({categories.length})
-            </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
-              Commission &amp; Media Enabled
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Add, edit, or delete categories, configure commission structure, upload category/subcategory images or icons, and link subcategories.
-          </p>
+          <h2 className="text-lg font-bold text-slate-900">
+            Categories &amp; Subcategories ({categories.length})
+          </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

@@ -444,20 +444,10 @@ export const CatalogueBundleAndSuggestionsManager: React.FC = () => {
       {/* Header Card */}
       <div className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-medium text-slate-700">Catalogue Merchandising</span>
-              <span aria-hidden="true">·</span>
-              <span>{canEdit ? 'Edit & Publish Access' : 'Read-Only Audit View'}</span>
-            </div>
+          <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
-              SKU Bundles, Store Relisting, Smart Suggestions &amp; Buy-Together Combos
+              Bundles, Combos &amp; Suggestions
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 max-w-3xl">
-              Create Qty-based Packs or Multi-Product Bundles from existing SKUs, upload custom
-              images &amp; titles, relist for any specific store, and configure category-based Smart
-              Suggestions &amp; &ldquo;Buy Printer + Paper + Ink&rdquo; combos.
-            </p>
           </div>
 
           <div className="grid grid-cols-3 gap-2 shrink-0">

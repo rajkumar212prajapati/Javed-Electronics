@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   CategoryReturnPolicy,
   ReturnExchangeRequest,
@@ -58,6 +59,7 @@ export const ReturnRefundManager: React.FC = () => {
     currentRole,
     currentUser,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin' || currentUser.role === 'super_admin';
   const myStoreId = isSuperAdmin
@@ -134,9 +136,18 @@ export const ReturnRefundManager: React.FC = () => {
   const handleSavePolicy = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPolicy) return;
-    updateCategoryReturnPolicy(editingPolicy.categoryId, editingPolicy);
-    setEditingPolicy(null);
-    showToast(`Updated return & exchange policy for ${editingPolicy.categoryName}!`, 'success');
+    const pol = editingPolicy;
+    void confirmAction({
+      action: `update return and exchange policy for "${pol.categoryName}"`,
+      module: 'returns_refunds',
+      targetId: pol.categoryId,
+      onConfirm: () => {
+        updateCategoryReturnPolicy(pol.categoryId, pol);
+        setEditingPolicy(null);
+        showToast(`Updated return & exchange policy for ${pol.categoryName}!`, 'success');
+        return { success: true, message: `Updated policy for ${pol.categoryName}.` };
+      },
+    });
   };
 
   // Policy Add Condition Term
@@ -162,51 +173,78 @@ export const ReturnRefundManager: React.FC = () => {
   const handleApprovePickupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!actionModal) return;
+    const req = actionModal.request;
     const rider = ridersList.find((r) => r.id === assignedRiderId);
-    updateReturnRequestStatus(
-      actionModal.request.id,
-      'pickup_scheduled',
-      `Doorstep pickup approved. Rider ${rider?.name || 'Assigned Courier'} assigned for ${pickupDate} (${pickupSlot}).`,
-      currentUser.name,
-      rider ? { id: rider.id, name: rider.name } : undefined
-    );
-    setActionModal(null);
-    showToast(`Doorstep pickup scheduled for request ${actionModal.request.id}!`, 'success');
+    void confirmAction({
+      action: `approve doorstep return pickup for request ${req.id}`,
+      module: 'returns_refunds',
+      targetId: req.id,
+      onConfirm: () => {
+        updateReturnRequestStatus(
+          req.id,
+          'pickup_scheduled',
+          `Doorstep pickup approved. Rider ${rider?.name || 'Assigned Courier'} assigned for ${pickupDate} (${pickupSlot}).`,
+          currentUser.name,
+          rider ? { id: rider.id, name: rider.name } : undefined
+        );
+        setActionModal(null);
+        showToast(`Doorstep pickup scheduled for request ${req.id}!`, 'success');
+        return { success: true, message: `Doorstep pickup scheduled for ${req.id}.` };
+      },
+    });
   };
 
   // Handle Process Refund
   const handleProcessRefundSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!actionModal) return;
-    const res = processReturnRefund(
-      actionModal.request.id,
-      refundMethod,
-      undefined,
-      currentUser.name
-    );
-    setActionModal(null);
-    if (res.success) {
-      showToast(res.message, 'success');
-    } else {
-      showToast(res.message, 'error');
-    }
+    const req = actionModal.request;
+    void confirmAction({
+      action: `process refund of ${formatINR(req.refundAmount)} for return request ${req.id}`,
+      module: 'returns_refunds',
+      targetId: req.id,
+      onConfirm: () => {
+        const res = processReturnRefund(
+          req.id,
+          refundMethod,
+          undefined,
+          currentUser.name
+        );
+        setActionModal(null);
+        if (res.success) {
+          showToast(res.message, 'success');
+        } else {
+          showToast(res.message, 'error');
+        }
+        return res;
+      },
+    });
   };
 
   // Handle Dispatch Replacement
   const handleDispatchReplacementSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!actionModal) return;
-    const res = dispatchReturnReplacement(
-      actionModal.request.id,
-      replacementTrackingNumber.trim() || `REPL-AWB-${Date.now().toString().slice(-8)}`,
-      currentUser.name
-    );
-    setActionModal(null);
-    if (res.success) {
-      showToast(res.message, 'success');
-    } else {
-      showToast(res.message, 'error');
-    }
+    const req = actionModal.request;
+    void confirmAction({
+      action: `dispatch replacement unit for return request ${req.id}`,
+      module: 'returns_refunds',
+      targetId: req.id,
+      onConfirm: () => {
+        const res = dispatchReturnReplacement(
+          req.id,
+          replacementTrackingNumber.trim() || `REPL-AWB-${Date.now().toString().slice(-8)}`,
+          currentUser.name
+        );
+        setActionModal(null);
+        if (res.success) {
+          showToast(res.message, 'success');
+        } else {
+          showToast(res.message, 'error');
+        }
+        return res;
+      },
+    });
   };
 
   // Handle Reject Request
@@ -217,15 +255,25 @@ export const ReturnRefundManager: React.FC = () => {
       showToast('Please specify reason for rejection.', 'error');
       return;
     }
-    updateReturnRequestStatus(
-      actionModal.request.id,
-      'rejected',
-      rejectReason.trim(),
-      currentUser.name
-    );
-    setActionModal(null);
-    setRejectReason('');
-    showToast(`Request ${actionModal.request.id} marked as rejected.`, 'success');
+    const req = actionModal.request;
+    void confirmAction({
+      action: `reject return request ${req.id}`,
+      module: 'returns_refunds',
+      targetId: req.id,
+      variant: 'danger',
+      onConfirm: () => {
+        updateReturnRequestStatus(
+          req.id,
+          'rejected',
+          rejectReason.trim(),
+          currentUser.name
+        );
+        setActionModal(null);
+        setRejectReason('');
+        showToast(`Request ${req.id} marked as rejected.`, 'success');
+        return { success: true, message: `Request ${req.id} rejected.` };
+      },
+    });
   };
 
   return (
@@ -260,13 +308,10 @@ export const ReturnRefundManager: React.FC = () => {
       {/* Clean & Clear Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
-          <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <RotateCcw className="w-5 h-5 text-blue-600" />
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <RotateCcw className="w-4 h-4 text-slate-700" />
             <span>Refunds &amp; Returns</span>
           </h2>
-          <p className="text-xs text-slate-500">
-            Clean and clear order refund and return management with instant actionable controls.
-          </p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-center">

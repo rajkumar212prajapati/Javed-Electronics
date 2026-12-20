@@ -53,6 +53,8 @@ import {
 } from '../../utils/geoUtils';
 import { cleanCustomerName } from '../../utils/cleaners';
 import { StorefrontSurgeBanner } from '../common/StorefrontSurgeBanner';
+import { MultiStoreSplitPreview } from './MultiStoreSplitPreview';
+import { createMultiStoreOrdersAtomic } from '../../services/realtimeFulfilmentApi';
 
 const ACTIVE_UPI_SESSION_KEY = 'je_active_upi_intent_v1';
 
@@ -95,9 +97,10 @@ export const CheckoutModal: React.FC = () => {
     wmsBins,
     barcodeRecords,
     openPolicyModal,
+    setActiveStoreMode,
   } = useStore();
 
-  const [deliveryType, setDeliveryType] = useState<DeliveryType>('delivery');
+  const deliveryType = 'delivery' as DeliveryType;
   const [deliverySlot, setDeliverySlot] = useState<string>('Today 4:00 PM - 7:00 PM');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('je_cash');
   const customerCounters = useMemo(
@@ -195,19 +198,17 @@ export const CheckoutModal: React.FC = () => {
   const [isUploadingScreenshot, setIsUploadingScreenshot] = useState<boolean>(false);
   const screenshotInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Gateways active and eligible for current delivery type
+  // Gateways active and eligible for Home Delivery (Store Pickup has its own dedicated storefront)
   const availableGateways = useMemo(() => {
     return paymentGateways
-      .filter((gw) => gw.isActive && gw.applicableDeliveryTypes.includes(deliveryType))
-      .sort((a, b) => {
-        // For store pickup, always put Pay at Store Counter at the very top
-        if (deliveryType === 'store_pickup') {
-          if (a.provider === 'store_pickup_pay') return -1;
-          if (b.provider === 'store_pickup_pay') return 1;
-        }
-        return a.displayPriority - b.displayPriority;
-      });
-  }, [paymentGateways, deliveryType]);
+      .filter(
+        (gw) =>
+          gw.isActive &&
+          gw.provider !== 'store_pickup_pay' &&
+          gw.applicableDeliveryTypes.includes('delivery')
+      )
+      .sort((a, b) => a.displayPriority - b.displayPriority);
+  }, [paymentGateways]);
 
   // Selected gateway config object
   const activeGateway = useMemo(() => {
@@ -883,7 +884,7 @@ export const CheckoutModal: React.FC = () => {
       if (storeMovViolations.length > 0) {
         const v = storeMovViolations[0];
         setErrorMessage(
-          `Minimum Home Delivery Order Value for ${v.outletName} is ${formatINR(v.minOrderValue)} (current non-FBA items: ${formatINR(v.currentSubtotal)}). Add ${formatINR(v.shortfall)} more, switch to Store Pickup, or select FBA-fulfilled products.`
+          `Minimum Home Delivery Order Value is ${formatINR(v.minOrderValue)} (current non-FBA items: ${formatINR(v.currentSubtotal)}). Add ${formatINR(v.shortfall)} more or select FBA-fulfilled products.`
         );
         return;
       }
@@ -1073,6 +1074,31 @@ export const CheckoutModal: React.FC = () => {
         policyVersionLabel: '1.0',
         explicitlyChecked: true,
       }).catch(() => {});
+
+      // Atomic multi-store allocation & store-scoped real-time audio alert trigger
+      if (deliveryType === 'delivery' && cart.length > 0) {
+        void createMultiStoreOrdersAtomic({
+          idempotencyKey: `chk-${order.id}`,
+          customerId: currentUser.id,
+          customerName: name.trim(),
+          customerPhone: phone.trim(),
+          deliveryPincode: pincode.trim() || '401209',
+          deliveryArea: area.trim() || 'Nalasopara East',
+          deliveryAddressLine: addressLine.trim(),
+          paymentMethod: String(chosenPaymentMethod),
+          paymentStatus: chosenPaymentMethod === 'cod' ? 'cod' : 'paid',
+          items: cart.map((c) => ({
+            productId: c.productId,
+            sku: c.product.sku,
+            barcode: c.product.barcode || c.product.sku,
+            productName: c.product.name,
+            variantLabel: c.selectedVariant,
+            quantity: c.quantity,
+            unitPrice: c.product.dealPrice || c.product.regularPrice,
+            gstRate: c.product.gstRate ?? 18,
+          })),
+        }).catch(() => {});
+      }
 
       // Direct UPI App Payment: request backend-locked intent & launch Step 2 inside CheckoutModal
       if (isDirectUpiOrder) {
@@ -1735,65 +1761,28 @@ export const CheckoutModal: React.FC = () => {
               </div>
             )}
 
-            {/* Delivery Mode */}
+            {/* Delivery Mode — Online Checkout is Home Delivery only */}
             <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-              <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                Delivery Option
-              </h2>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeliveryType('delivery');
-                    if (paymentMethod === 'store_pickup_pay') setPaymentMethod('upi_qr');
-                  }}
-                  className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                    deliveryType === 'delivery'
-                      ? 'border-blue-600 bg-white ring-1 ring-blue-600'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Truck
-                      className={`w-4 h-4 shrink-0 ${
-                        deliveryType === 'delivery' ? 'text-blue-600' : 'text-slate-400'
-                      }`}
-                    />
-                    <span className="text-xs font-bold text-slate-900">Home Delivery</span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Home Delivery
+                </h2>
+              </div>
+              <div className="p-3 rounded-xl border border-blue-600 bg-white ring-1 ring-blue-600 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <Truck className="w-4 h-4 shrink-0 text-blue-600" />
+                  <div>
+                    <span className="text-xs font-bold text-slate-900 block">Doorstep Home Delivery</span>
+                    <span className="text-[10px] text-slate-500">Fast delivery to your pinned address</span>
                   </div>
-                  <span className="text-[10px] font-mono font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
-                    +{formatINR(cartDeliveryFee > 0 ? cartDeliveryFee : settings.deliveryFee || 40)}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeliveryType('store_pickup');
-                    setPaymentMethod('store_pickup_pay');
-                  }}
-                  className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                    deliveryType === 'store_pickup'
-                      ? 'border-blue-600 bg-white ring-1 ring-blue-600'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Store
-                      className={`w-4 h-4 shrink-0 ${
-                        deliveryType === 'store_pickup' ? 'text-blue-600' : 'text-slate-400'
-                      }`}
-                    />
-                    <span className="text-xs font-bold text-slate-900">Store Pickup</span>
-                  </div>
-                  <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                    FREE
-                  </span>
-                </button>
+                </div>
+                <span className="text-[10px] font-mono font-bold text-slate-700 bg-slate-100 px-2 py-1 rounded">
+                  +{formatINR(cartDeliveryFee > 0 ? cartDeliveryFee : settings.deliveryFee || 40)}
+                </span>
               </div>
 
               {/* Home Delivery Store Minimum Order Value (MOV) Enforcement Banner */}
-              {deliveryType === 'delivery' && storeMovViolations.length > 0 && (
+              {storeMovViolations.length > 0 && (
                 <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-300 space-y-2 text-xs">
                   <div className="flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -1803,169 +1792,20 @@ export const CheckoutModal: React.FC = () => {
                       </p>
                       {storeMovViolations.map((v) => (
                         <p key={v.outletId} className="text-[11px] text-amber-900 leading-relaxed">
-                          <strong>{v.outletName}</strong> requires a minimum Home Delivery order of{' '}
-                          <strong className="font-mono">{formatINR(v.minOrderValue)}</strong> for non-FBA self-delivery items (Current:{' '}
+                          A minimum Home Delivery order of{' '}
+                          <strong className="font-mono">{formatINR(v.minOrderValue)}</strong> is required for non-FBA self-delivery items (Current:{' '}
                           <span className="font-mono font-bold">{formatINR(v.currentSubtotal)}</span> — Shortfall:{' '}
                           <strong className="font-mono text-rose-700">{formatINR(v.shortfall)}</strong>).
                         </p>
                       ))}
                       <p className="text-[10px] text-amber-800">
-                        Add more items, choose <strong>FREE Store Pickup</strong>, or select <strong>FBA-Fulfilled</strong> products (no store MOV).
+                        Add more items or select <strong>FBA-Fulfilled</strong> products to proceed with Home Delivery.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeliveryType('store_pickup');
-                          setPaymentMethod('store_pickup_pay');
-                        }}
-                        className="mt-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer transition-colors"
-                      >
-                        Switch to Free Store Pickup →
-                      </button>
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* Multi-Store Item-Wise Pickup Locations (when cart items belong to >1 different store) */}
-              {deliveryType === 'store_pickup' && hasMultiStorePickup && (
-                <div className="p-3.5 rounded-xl bg-indigo-50/90 border-2 border-indigo-300 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <Store className="w-4 h-4 text-indigo-700 shrink-0" />
-                      <span className="font-extrabold text-indigo-950 uppercase tracking-wider text-[10px]">
-                        Item-Wise Store Pickup Locations ({distinctPickupStoreCount} Different Stores)
-                      </span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-bold text-[10px]">
-                      Multi-Store Inventory Split
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-indigo-900 leading-snug">
-                    Your selected items are stocked across different store inventories. Please review each item&apos;s exact pickup store location below:
-                  </p>
-                  <div className="space-y-2">
-                    {cartItemPickupOptions.map(({ item, outlets: itemOutlets }) => {
-                      const assigned = resolvedItemPickupLocations.find(
-                        (loc) => loc.productId === item.product.id
-                      );
-                      if (!assigned) return null;
-                      return (
-                        <div
-                          key={item.product.id}
-                          className="bg-white p-2.5 rounded-lg border border-indigo-200 space-y-1.5"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="font-bold text-slate-900 text-xs truncate">
-                                {item.product.name}
-                              </p>
-                              <p className="text-[10px] font-mono text-slate-500">
-                                SKU: {item.product.sku} • Qty: {item.quantity}
-                              </p>
-                            </div>
-                            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px] shrink-0">
-                              {assigned.outletName}
-                            </span>
-                          </div>
-
-                          {itemOutlets.length > 1 && (
-                            <div>
-                              <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                                Available in {itemOutlets.length} stores — select pickup store for this item:
-                              </label>
-                              <select
-                                value={assigned.outletId}
-                                onChange={(e) =>
-                                  setItemPickupSelections((prev) => ({
-                                    ...prev,
-                                    [item.product.id]: e.target.value,
-                                  }))
-                                }
-                                className="w-full px-2 py-1 rounded border border-indigo-200 bg-indigo-50/40 text-[11px] font-bold text-slate-900"
-                              >
-                                {itemOutlets.map((o) => (
-                                  <option key={o.id} value={o.id}>
-                                    {o.name} ({o.city} - {o.pincode})
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          )}
-
-                          <div className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded border border-slate-100 space-y-0.5">
-                            <p>
-                              <strong className="text-slate-800">Pickup Address:</strong>{' '}
-                              {assigned.outletAddress}
-                            </p>
-                            <p>
-                              <strong className="text-slate-800">Contact &amp; Timings:</strong>{' '}
-                              <span className="font-mono">{assigned.outletPhone}</span> • {assigned.outletHours}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {deliveryType === 'store_pickup' && activeSelectedCounter && (
-                <div className="p-3.5 rounded-xl bg-emerald-50/90 border border-emerald-200 space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-extrabold text-emerald-950 uppercase tracking-wider text-[10px]">
-                      🏪 {hasMultiStorePickup ? 'Primary Counter Reference' : 'Store Counter Pickup Details'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px] font-extrabold">
-                      {activeSelectedCounter.counterNumber}
-                    </span>
-                  </div>
-
-                  {customerCounters.length > 1 && (
-                    <div>
-                      <label className="block text-[10px] font-bold text-emerald-900 mb-1">
-                        Select Store Pickup Counter
-                      </label>
-                      <select
-                        value={activeSelectedCounter.id}
-                        onChange={(e) => setSelectedPickupCounterId(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-xs font-bold text-slate-900"
-                      >
-                        {customerCounters.map((ctr) => (
-                          <option key={ctr.id} value={ctr.id}>
-                            {ctr.counterNumber} — {ctr.counterName}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  <div className="space-y-1 text-[11px] text-slate-700 bg-white p-2.5 rounded-lg border border-emerald-200">
-                    <p>
-                      <strong>Counter Number:</strong>{' '}
-                      <span className="font-mono font-black text-emerald-800">
-                        {activeSelectedCounter.counterNumber} ({activeSelectedCounter.counterName})
-                      </span>
-                    </p>
-                    <p>
-                      <strong>Complete Store Address:</strong>{' '}
-                      {activeSelectedCounter.completeAddress}
-                    </p>
-                    <p>
-                      <strong>Store Contact Info:</strong> {activeSelectedCounter.contactPerson} •{' '}
-                      <span className="font-mono font-bold">
-                        {activeSelectedCounter.contactPhone}
-                      </span>
-                    </p>
-                    <p>
-                      <strong>Estimated Order Pack Time:</strong>{' '}
-                      <span className="font-bold text-indigo-700">
-                        15–20 Mins (Live Pack Timestamp + 8-Digit Pickup Code generated in My Orders)
-                      </span>
-                    </p>
-                  </div>
-                </div>
-              )}
             </section>
 
             {/* Customer Details & Address */}
@@ -2648,6 +2488,23 @@ export const CheckoutModal: React.FC = () => {
                 })}
               </div>
 
+              {/* Multi-Store Allocation & Delivery Split Preview */}
+              {deliveryType === 'delivery' && cart.length > 0 && (
+                <MultiStoreSplitPreview
+                  deliveryPincode={pincode}
+                  items={cart.map((c) => ({
+                    productId: c.productId,
+                    sku: c.product.sku,
+                    barcode: c.product.barcode || c.product.sku,
+                    productName: c.product.name,
+                    variantLabel: c.selectedVariant,
+                    quantity: c.quantity,
+                    unitPrice: c.product.dealPrice || c.product.regularPrice,
+                    gstRate: c.product.gstRate ?? 18,
+                  }))}
+                />
+              )}
+
               {/* Price Totals */}
               <div className="space-y-2 pt-3 border-t border-slate-200 text-xs">
                 <div className="flex justify-between text-slate-600">
@@ -2920,7 +2777,7 @@ export const CheckoutModal: React.FC = () => {
                         onClick={() => openPolicyModal('privacy')}
                         className="text-blue-700 font-bold underline hover:text-blue-900 cursor-pointer"
                       >
-                        Privacy Policy (DPDP Act 2023)
+                        Privacy and Policy
                       </button>
                       , and{' '}
                       <button
@@ -2954,16 +2811,6 @@ export const CheckoutModal: React.FC = () => {
                         </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeliveryType('store_pickup');
-                        setErrorMessage(null);
-                      }}
-                      className="w-full py-1.5 px-3 rounded-lg bg-white hover:bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-bold transition cursor-pointer"
-                    >
-                      Switch to Free Store Counter Pickup Instead
-                    </button>
                   </div>
                 )}
 

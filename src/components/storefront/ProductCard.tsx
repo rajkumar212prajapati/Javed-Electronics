@@ -2,7 +2,7 @@ import React from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
 import { formatINR } from '../../utils/currency';
-import { Star, Plus, Check, Share2, Flame, Clock } from 'lucide-react';
+import { Star, ShoppingCart, Heart, Check, Share2, Flame, Clock } from 'lucide-react';
 import { ProductShareAndBacklinkModal } from './ProductShareAndBacklinkModal';
 import { AutoplaySilentVideo } from '../common/AutoplaySilentVideo';
 
@@ -18,7 +18,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
     setActiveModal,
     settings,
     getProductJeAssuredHealth,
+    wishlist,
+    toggleWishlist,
   } = useStore();
+
+  const isWishlisted = wishlist.includes(product.id);
 
   const [addedAnimation, setAddedAnimation] = React.useState(false);
   const [showShareModal, setShowShareModal] = React.useState(false);
@@ -75,6 +79,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
       setAddedAnimation(true);
       setTimeout(() => setAddedAnimation(false), 1200);
     }
+  };
+
+  const handleToggleWishlist = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    toggleWishlist(product.id);
   };
 
   const handleQuickView = () => {
@@ -153,39 +162,67 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
           )}
         </div>
 
-        {/* Share Button (Top-Right next to Add) */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setShowShareModal(true);
-          }}
-          aria-label={`Share ${product.name}`}
-          className="absolute top-2 right-10 sm:right-11 z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shadow-xs transition-all bg-white/90 hover:bg-white text-slate-700 opacity-90 group-hover:opacity-100 cursor-pointer"
-          title="Shareable Link"
-        >
-          <Share2 className="w-3.5 h-3.5 text-blue-600" />
-        </button>
-
-        {/* Subtle Quick-Add Button (Top-Right) */}
-        {!isOutOfStock && (
+        {/* Top-Right Action Stack: Wishlist Heart, Add to Cart & Share */}
+        <div className="absolute top-2 right-2 z-10 flex flex-col items-end gap-1.5">
+          {/* Wishlist Heart Button */}
           <button
             type="button"
-            onClick={handleAddToCart}
-            aria-label={`Add ${product.name} to cart`}
-            className={`absolute top-2 right-2 z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shadow-sm transition-all cursor-pointer ${
-              addedAnimation
-                ? 'bg-emerald-600 text-white scale-105'
-                : 'bg-white/90 hover:bg-white text-slate-800 opacity-90 group-hover:opacity-100'
+            onClick={handleToggleWishlist}
+            aria-label={
+              isWishlisted
+                ? `Remove ${product.name} from wishlist`
+                : `Add ${product.name} to wishlist`
+            }
+            aria-pressed={isWishlisted}
+            title={isWishlisted ? 'Remove from Wishlist' : 'Add to Wishlist'}
+            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shadow-xs transition-all cursor-pointer ${
+              isWishlisted
+                ? 'bg-rose-50/95 hover:bg-rose-100 text-rose-500 ring-1 ring-rose-200 scale-105'
+                : 'bg-white/90 hover:bg-white text-slate-600 hover:text-rose-500 opacity-90 group-hover:opacity-100'
             }`}
           >
-            {addedAnimation ? (
-              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-            ) : (
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-            )}
+            <Heart
+              className={`w-3.5 h-3.5 transition-transform ${
+                isWishlisted ? 'fill-rose-500 text-rose-500' : ''
+              }`}
+            />
           </button>
-        )}
+
+          {/* Add to Cart Button */}
+          {!isOutOfStock && (
+            <button
+              type="button"
+              onClick={handleAddToCart}
+              aria-label={`Add ${product.name} to cart`}
+              title="Add to Cart"
+              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shadow-sm transition-all cursor-pointer ${
+                addedAnimation
+                  ? 'bg-emerald-600 text-white scale-105'
+                  : 'bg-white/90 hover:bg-white text-slate-800 hover:text-indigo-600 opacity-90 group-hover:opacity-100'
+              }`}
+            >
+              {addedAnimation ? (
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              ) : (
+                <ShoppingCart className="w-3.5 h-3.5 stroke-[2.2]" />
+              )}
+            </button>
+          )}
+
+          {/* Share Button */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowShareModal(true);
+            }}
+            aria-label={`Share ${product.name}`}
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shadow-xs transition-all bg-white/90 hover:bg-white text-slate-700 opacity-90 group-hover:opacity-100 cursor-pointer"
+            title="Shareable Link"
+          >
+            <Share2 className="w-3.5 h-3.5 text-blue-600" />
+          </button>
+        </div>
 
         {/* Bottom-Left Rating & Reviews Pill (Overlaid on image) */}
         <div className="absolute bottom-2 left-2 z-10 bg-white/95 backdrop-blur-xs rounded-lg px-2 py-0.5 shadow-xs flex items-center gap-1 text-[11px] sm:text-xs">

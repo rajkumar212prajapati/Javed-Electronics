@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
-import { UserAccount } from '../../types';
+import { Role, UserAccount } from '../../types';
 import {
   HandwrittenCaptcha,
   generateCaptchaCode,
@@ -16,20 +16,71 @@ import {
   AlertCircle,
   ArrowRight,
   ArrowLeft,
-  Clock,
   KeyRound,
   UserPlus,
   ChevronLeft,
+  Smartphone,
+  Loader2,
 } from 'lucide-react';
+import { OperationalEmployeeRegistrationModal } from '../hr/OperationalEmployeeRegistrationModal';
+import { loginOperationalEmployeeApi } from '../../services/employeeOnboardingApi';
+import { setAdminServerToken } from '../../utils/adminServerAuth';
+import { FirebaseMobileVerificationBox } from './FirebaseMobileVerificationBox';
+import type { VerifiedFirebasePhoneResult } from '../../services/firebasePhoneAuth';
 
-// Operational Login Session Window: 1.25 minutes = 75 seconds (01:15)
-const OPERATIONAL_LOGIN_TIMEOUT_SEC = 75;
-
-function formatTimerMMSS(totalSeconds: number): string {
-  const clamped = Math.max(0, totalSeconds);
-  const mins = Math.floor(clamped / 60);
-  const secs = clamped % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+function getDashboardLabelForRole(role?: string): string {
+  switch (String(role || '').toLowerCase() as Role) {
+    case 'super_admin':
+      return 'Super Admin Dashboard';
+    case 'store_manager':
+    case 'outlet_owner':
+    case 'franchise_manager':
+      return 'Store Manager Dashboard';
+    case 'pos_user':
+      return 'POS Billing Terminal';
+    case 'delivery_staff':
+      return 'Delivery Rider Portal';
+    case 'dispatch_manager':
+    case 'dispatch_staff':
+      return 'Dispatch Dashboard';
+    case 'finance_admin':
+    case 'finance_manager':
+    case 'finance_staff':
+      return 'Finance Dashboard';
+    case 'vendor':
+    case 'supplier':
+      return 'Vendor & Supplier Portal';
+    case 'service_provider':
+      return 'Service Provider Hub';
+    case 'service_man':
+      return 'Service Technician Portal';
+    case 'influencer_manager':
+      return 'Affiliate Manager Hub';
+    case 'influencer':
+      return 'Influencer Portal';
+    case 'mother_hub_admin':
+    case 'mother_hub_user':
+      return 'Mother Hub Dashboard';
+    case 'inventory_manager':
+    case 'catalogue_manager':
+    case 'catalogue_staff':
+    case 'category_manager':
+      return 'Catalogue & Inventory Dashboard';
+    case 'marketing_manager':
+    case 'marketing_staff':
+      return 'Marketing Dashboard';
+    case 'hr_manager':
+      return 'HR Dashboard';
+    case 'crm_manager':
+    case 'crm_agent':
+    case 'crm_viewer':
+      return 'CRM Dashboard';
+    case 'b2b_dealer_admin':
+    case 'b2b_dealer_user':
+      return 'B2B Dealer Portal';
+    default:
+      return 'Operational Dashboard';
+  }
 }
 
 export const OperationalAuthPage: React.FC = () => {
@@ -39,91 +90,76 @@ export const OperationalAuthPage: React.FC = () => {
     setIsPartnerPortalOpen,
     loginUser,
     verifyAdminOtpAndLogin,
+    loginOperationalByVerifiedPhone,
+    completeOperationalServerLogin,
     brandingSettings,
     accounts,
+    outlets,
   } = useStore();
+
+  const [showEmployeeRegModal, setShowEmployeeRegModal] = useState(false);
 
   const isOpen = activeModal === 'operational_login';
 
   // Credentials state
+  const [loginMethod, setLoginMethod] = useState<'credentials' | 'firebase_mobile'>('credentials');
+  const [mobileLoginPhone, setMobileLoginPhone] = useState('');
+  const [mobileLoginVerified, setMobileLoginVerified] = useState(false);
+  const [mobileLoginE164, setMobileLoginE164] = useState<string | null>(null);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Handwritten CAPTCHA state
   const [captchaCode, setCaptchaCode] = useState<string>(() => generateCaptchaCode(6));
   const [captchaInput, setCaptchaInput] = useState('');
   const [captchaError, setCaptchaError] = useState<string | null>(null);
 
-  // Step 2: Silent 2FA OTP state (no authenticator app hints)
+  // Step 2: 2FA OTP state (for accounts with 2FA enabled)
   const [pendingAccount, setPendingAccount] = useState<UserAccount | null>(null);
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  // Feedback & Timeout Banner
+  // Feedback message
   const [statusMessage, setStatusMessage] = useState<{
-    type: 'success' | 'error' | 'timeout';
+    type: 'success' | 'error';
     text: string;
   } | null>(null);
 
-  // 1.25-minute (75-second) login countdown timer
-  const [secondsLeft, setSecondsLeft] = useState<number>(OPERATIONAL_LOGIN_TIMEOUT_SEC);
-  const [isLoginCompleted, setIsLoginCompleted] = useState(false);
-
-  const resetAllLoginFields = useCallback((showTimeoutNotice = false) => {
+  const resetAllLoginFields = useCallback(() => {
     setIdentifier('');
     setPassword('');
     setShowPassword(false);
+    setMobileLoginPhone('');
+    setMobileLoginVerified(false);
+    setMobileLoginE164(null);
     setCaptchaInput('');
     setCaptchaError(null);
     setCaptchaCode(generateCaptchaCode(6));
     setPendingAccount(null);
     setOtpDigits(['', '', '', '', '', '']);
-    setSecondsLeft(OPERATIONAL_LOGIN_TIMEOUT_SEC);
-    setIsLoginCompleted(false);
-    if (showTimeoutNotice) {
-      setStatusMessage({
-        type: 'timeout',
-        text: 'Login time limit (01:15) expired. All entered information has been cleared — please re-enter all details to log in.',
-      });
-    } else {
-      setStatusMessage(null);
-    }
+    setIsSubmitting(false);
+    setStatusMessage(null);
   }, []);
 
-  // Reset session whenever Operational Login page opens
+  // Reset form whenever the page opens
   useEffect(() => {
     if (isOpen) {
-      resetAllLoginFields(false);
+      resetAllLoginFields();
     }
   }, [isOpen, resetAllLoginFields]);
-
-  // Live 1-second countdown strictly for Operational Login
-  useEffect(() => {
-    if (!isOpen || isLoginCompleted) return;
-    const interval = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          // Time expired -> clear ALL information & restart 01:15 window
-          setTimeout(() => resetAllLoginFields(true), 0);
-          return OPERATIONAL_LOGIN_TIMEOUT_SEC;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isOpen, isLoginCompleted, resetAllLoginFields]);
 
   if (!isOpen) return null;
 
   const handleClose = () => {
     setActiveModal(null);
-    resetAllLoginFields(false);
+    resetAllLoginFields();
   };
 
-  const handleGoToOperationalRegister = () => {
+  const handleOpenPartnerRegistration = () => {
     setActiveModal(null);
-    resetAllLoginFields(false);
+    resetAllLoginFields();
     setIsPartnerPortalOpen(true);
   };
 
@@ -133,35 +169,45 @@ export const OperationalAuthPage: React.FC = () => {
     setCaptchaError(null);
   };
 
-  // Step 1: Validate Handwritten CAPTCHA + Operational Credentials
+  const finishAndOpenDashboard = (name: string, role?: string) => {
+    const dashboardName = getDashboardLabelForRole(role);
+    setStatusMessage({
+      type: 'success',
+      text: `Welcome, ${name}. Opening ${dashboardName}...`,
+    });
+    setTimeout(() => {
+      handleClose();
+    }, 600);
+  };
+
+  // Validate CAPTCHA + Operational Credentials -> Auto-route to role dashboard
   const handleCredentialsSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setStatusMessage(null);
     setCaptchaError(null);
 
     if (!identifier.trim() || !password.trim()) {
       setStatusMessage({
         type: 'error',
-        text: 'Please enter your operational ID / email and password.',
+        text: 'Please enter your email, mobile number, or login ID and password.',
       });
       return;
     }
 
-    // Verify human-written CAPTCHA first
     if (!validateCaptchaInput(captchaInput, captchaCode)) {
       setCaptchaCode(generateCaptchaCode(6));
       setCaptchaInput('');
-      setCaptchaError(
-        'Incorrect verification text entered. A new handwritten code has been generated — please try again.'
-      );
+      setCaptchaError('Incorrect verification code. A new code has been generated.');
       return;
     }
 
-    // Enforce separation BEFORE calling loginUser: block customer accounts from Operational Login
+    // Block customer accounts from Operational Login
     const cleanId = identifier.trim().toLowerCase();
     const matchedAcc = accounts.find((acc) => {
       const emailMatch = acc.email.toLowerCase() === cleanId;
-      const phoneMatch = acc.phone.replace(/[^0-9]/g, '') === cleanId.replace(/[^0-9]/g, '');
+      const cleanPhone = cleanId.replace(/[^0-9]/g, '');
+      const phoneMatch = cleanPhone.length >= 10 && acc.phone.replace(/[^0-9]/g, '').slice(-10) === cleanPhone.slice(-10);
       const idMatch = acc.id.toLowerCase() === cleanId;
       const prefixMatch = acc.email.toLowerCase().split('@')[0] === cleanId;
       return emailMatch || phoneMatch || idMatch || prefixMatch;
@@ -172,7 +218,7 @@ export const OperationalAuthPage: React.FC = () => {
       setCaptchaInput('');
       setStatusMessage({
         type: 'error',
-        text: 'Customer accounts cannot sign in here. Please use the separate Customer Login page.',
+        text: 'Customer accounts must sign in from the Customer Login screen.',
       });
       return;
     }
@@ -184,7 +230,7 @@ export const OperationalAuthPage: React.FC = () => {
       setOtpDigits(['', '', '', '', '', '']);
       setStatusMessage({
         type: 'success',
-        text: 'Credentials verified. Enter your 6-digit OTP to complete sign in.',
+        text: 'Credentials verified. Enter your 6-digit OTP to open your dashboard.',
       });
       setTimeout(() => {
         otpInputRefs.current[0]?.focus();
@@ -192,17 +238,133 @@ export const OperationalAuthPage: React.FC = () => {
       return;
     }
 
-    if (res.success) {
-      setIsLoginCompleted(true);
-      setStatusMessage({ type: 'success', text: res.message });
-      setTimeout(() => {
-        handleClose();
-      }, 900);
+    if (res.success && res.user) {
+      finishAndOpenDashboard(res.user.name, res.user.role);
+      return;
+    }
+
+    // Fallback: verify against server-authoritative Operational Employee registry
+    setIsSubmitting(true);
+    void loginOperationalEmployeeApi({ identifier: identifier.trim(), password })
+      .then((empRes) => {
+        if (empRes.ok && empRes.token && empRes.employee) {
+          setAdminServerToken(empRes.token);
+          const resolvedRole =
+            empRes.employee.officialRoleId || empRes.assignedRoles?.[0] || 'store_manager';
+          const sessionRes = completeOperationalServerLogin({
+            id: empRes.employee.id,
+            name: empRes.employee.fullName || empRes.employee.email || 'Team Member',
+            email: empRes.employee.email,
+            phone: empRes.employee.mobileNumber,
+            role: resolvedRole,
+            additionalRoles: empRes.assignedRoles,
+            storeId: empRes.assignedStoreIds?.[0] || empRes.employee.assignedStoreIds?.[0],
+          });
+          if (sessionRes.success) {
+            finishAndOpenDashboard(
+              empRes.employee.fullName || 'Team Member',
+              sessionRes.role || resolvedRole
+            );
+            return;
+          }
+          setStatusMessage({ type: 'error', text: sessionRes.message });
+          return;
+        }
+        setCaptchaCode(generateCaptchaCode(6));
+        setCaptchaInput('');
+        setStatusMessage({ type: 'error', text: res.message });
+      })
+      .catch((err: any) => {
+        setCaptchaCode(generateCaptchaCode(6));
+        setCaptchaInput('');
+        setStatusMessage({
+          type: 'error',
+          text: err?.code === 'ACCOUNT_NOT_APPROVED' ? err.message : res.message,
+        });
+      })
+      .finally(() => {
+        setIsSubmitting(false);
+      });
+  };
+
+  const handleFirebaseOperationalPhoneLogin = async (res: VerifiedFirebasePhoneResult) => {
+    setStatusMessage(null);
+
+    const customerMatch = accounts.find(
+      (acc) =>
+        acc.role === 'customer' &&
+        acc.phone.replace(/\D/g, '').slice(-10) === res.mobile10.slice(-10)
+    );
+    if (customerMatch) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Customer accounts must sign in from the Customer Login screen.',
+      });
+      return;
+    }
+
+    // Check server-authoritative Operational Employee registry first
+    try {
+      const serverResp = await fetch('/api/employees/login-phone', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          idToken: res.idToken,
+          mobileNumber: res.mobile10,
+        }),
+      });
+      const serverData = await serverResp.json().catch(() => ({}));
+      if (serverResp.ok && serverData?.ok && serverData?.token) {
+        setAdminServerToken(serverData.token);
+        setMobileLoginVerified(true);
+        setMobileLoginE164(res.phoneNumberE164);
+
+        const localOp = loginOperationalByVerifiedPhone(res.mobile10);
+        if (localOp.success && localOp.user) {
+          finishAndOpenDashboard(localOp.user.name, localOp.user.role);
+          return;
+        }
+
+        const emp = serverData.employee || {};
+        const resolvedRole = emp.officialRoleId || serverData.assignedRoles?.[0] || 'store_manager';
+        const sessionRes = completeOperationalServerLogin({
+          id: emp.id || `emp-${res.mobile10}`,
+          name: emp.fullName || emp.email || 'Team Member',
+          email: emp.email || '',
+          phone: emp.mobileNumber || res.mobile10,
+          role: resolvedRole,
+          additionalRoles: serverData.assignedRoles,
+          storeId: serverData.assignedStoreIds?.[0] || emp.assignedStoreIds?.[0],
+        });
+        if (sessionRes.success) {
+          finishAndOpenDashboard(emp.fullName || 'Team Member', sessionRes.role || resolvedRole);
+          return;
+        }
+        setStatusMessage({ type: 'error', text: sessionRes.message });
+        return;
+      }
+      if (serverResp.status === 403 && serverData?.code === 'ACCOUNT_NOT_APPROVED') {
+        setStatusMessage({
+          type: 'error',
+          text: serverData.error || 'Account is pending HR/Admin approval.',
+        });
+        return;
+      }
+    } catch {
+      // Fall through to local operational directory check
+    }
+
+    const localOp = loginOperationalByVerifiedPhone(res.mobile10);
+    if (localOp.success && localOp.user) {
+      setMobileLoginVerified(true);
+      setMobileLoginE164(res.phoneNumberE164);
+      finishAndOpenDashboard(localOp.user.name, localOp.user.role);
     } else {
-      // Auto-refresh captcha on failed credentials attempt
-      setCaptchaCode(generateCaptchaCode(6));
-      setCaptchaInput('');
-      setStatusMessage({ type: 'error', text: res.message });
+      setStatusMessage({ type: 'error', text: localOp.message });
     }
   };
 
@@ -265,14 +427,7 @@ export const OperationalAuthPage: React.FC = () => {
 
     const res = verifyAdminOtpAndLogin(pendingAccount.id, code);
     if (res.success) {
-      setIsLoginCompleted(true);
-      setStatusMessage({
-        type: 'success',
-        text: `Verification successful. Welcome, ${pendingAccount.name}.`,
-      });
-      setTimeout(() => {
-        handleClose();
-      }, 900);
+      finishAndOpenDashboard(pendingAccount.name, pendingAccount.role);
     } else {
       setStatusMessage({
         type: 'error',
@@ -283,15 +438,11 @@ export const OperationalAuthPage: React.FC = () => {
     }
   };
 
-  const progressPct = Math.max(0, Math.min(100, (secondsLeft / OPERATIONAL_LOGIN_TIMEOUT_SEC) * 100));
-  const isCriticalTime = secondsLeft <= 15;
-  const isWarningTime = secondsLeft <= 30 && secondsLeft > 15;
-
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950 overflow-y-auto flex flex-col">
+    <div className="fixed inset-0 z-[120] bg-slate-950 overflow-y-auto flex flex-col">
       {/* Top Bar */}
       <header className="w-full bg-slate-900 border-b border-slate-800 px-4 sm:px-6 py-3.5 shrink-0">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+        <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shrink-0 shadow-xs">
               <ShieldCheck className="w-5 h-5" />
@@ -301,7 +452,7 @@ export const OperationalAuthPage: React.FC = () => {
                 {brandingSettings.brandName} · Operational Login
               </h1>
               <p className="text-[11px] text-slate-400 truncate">
-                Dedicated Secure Access Portal for Staff, Managers, Partners &amp; Admins
+                Single sign-in — your role-based dashboard opens automatically
               </p>
             </div>
           </div>
@@ -317,57 +468,22 @@ export const OperationalAuthPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Centered Login Card */}
+      {/* Main Centered Single-Page Login Card */}
       <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-          {/* Countdown Session Timer Bar (1.25 Minutes = 01:15) */}
-          <div
-            className={`px-4 py-3 border-b transition-colors ${
-              isCriticalTime
-                ? 'bg-rose-600 text-white border-rose-700'
-                : isWarningTime
-                  ? 'bg-amber-500 text-slate-950 border-amber-600'
-                  : 'bg-slate-900 text-white border-slate-800'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5 font-bold">
-                <Clock className={`w-4 h-4 ${isCriticalTime ? 'animate-pulse' : ''}`} />
-                <span>Operational Login Timer</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] opacity-80 hidden sm:inline">Max 1.25 min</span>
-                <span className="font-mono font-black text-sm px-2 py-0.5 rounded-lg bg-black/25">
-                  {formatTimerMMSS(secondsLeft)}
-                </span>
-              </div>
-            </div>
-            <div className="w-full h-1.5 bg-black/20 rounded-full overflow-hidden mt-2">
-              <div
-                className={`h-full transition-all duration-1000 ease-linear ${
-                  isCriticalTime ? 'bg-white' : isWarningTime ? 'bg-slate-950' : 'bg-emerald-400'
-                }`}
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-            <p className="text-[10px] opacity-85 mt-1.5">
-              Complete login before the timer reaches 00:00, otherwise all entered details will reset.
-            </p>
-          </div>
-
           {/* Card Header */}
-          <div className="px-5 pt-5 pb-3 border-b border-slate-100 flex items-center gap-3">
+          <div className="px-5 pt-5 pb-4 border-b border-slate-100 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center shrink-0">
               {pendingAccount ? <ShieldCheck className="w-5 h-5" /> : <KeyRound className="w-5 h-5" />}
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-base font-extrabold text-slate-900">
-                {pendingAccount ? '2-Step Verification' : 'Operational Sign In'}
+                {pendingAccount ? '2-Step Verification' : 'Sign In to Your Dashboard'}
               </h2>
               <p className="text-xs text-slate-500">
                 {pendingAccount
                   ? 'Enter your 6-digit OTP to continue'
-                  : 'Authorized operational accounts only'}
+                  : 'Enter your credentials — access is routed by your assigned role'}
               </p>
             </div>
           </div>
@@ -378,9 +494,7 @@ export const OperationalAuthPage: React.FC = () => {
               className={`mx-5 mt-4 p-3 rounded-xl text-xs font-semibold flex items-start gap-2 ${
                 statusMessage.type === 'success'
                   ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : statusMessage.type === 'timeout'
-                    ? 'bg-amber-50 text-amber-900 border border-amber-300'
-                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                  : 'bg-rose-50 text-rose-800 border border-rose-200'
               }`}
             >
               {statusMessage.type === 'success' ? (
@@ -395,7 +509,6 @@ export const OperationalAuthPage: React.FC = () => {
           {/* Body */}
           <div className="p-5">
             {pendingAccount ? (
-              /* STEP 2: 2FA OTP ONLY — ZERO AUTHENTICATOR APP HINTS */
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -409,7 +522,9 @@ export const OperationalAuthPage: React.FC = () => {
                       {pendingAccount.name.charAt(0)}
                     </div>
                     <div className="min-w-0">
-                      <div className="font-semibold text-xs sm:text-sm text-slate-900 truncate">{pendingAccount.name}</div>
+                      <div className="font-semibold text-xs sm:text-sm text-slate-900 truncate">
+                        {pendingAccount.name}
+                      </div>
                       <div className="text-[11px] text-slate-500 font-mono truncate">
                         {pendingAccount.email}
                       </div>
@@ -452,7 +567,7 @@ export const OperationalAuthPage: React.FC = () => {
                     className="w-full py-3 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2"
                   >
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <span>Verify OTP &amp; Sign In</span>
+                    <span>Verify &amp; Open Dashboard</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
@@ -468,91 +583,197 @@ export const OperationalAuthPage: React.FC = () => {
                     className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
-                    <span>Back to Credentials</span>
+                    <span>Back to Sign In</span>
                   </button>
                 </div>
               </form>
             ) : (
-              /* STEP 1: CREDENTIALS + HANDWRITTEN CAPTCHA */
-              <form onSubmit={handleCredentialsSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Operational Email or Login Username
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="Enter staff / partner email or username"
-                      autoComplete="username"
-                      className="w-full text-xs pl-9 pr-3 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 font-mono"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter operational password"
-                      autoComplete="current-password"
-                      className="w-full text-xs pl-9 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Human-Written CAPTCHA */}
-                <HandwrittenCaptcha
-                  captchaCode={captchaCode}
-                  value={captchaInput}
-                  onChange={(val) => {
-                    setCaptchaInput(val);
-                    if (captchaError) setCaptchaError(null);
-                  }}
-                  onRefresh={handleManualCaptchaRefresh}
-                  error={captchaError}
-                />
-
-                <button
-                  type="submit"
-                  className="w-full py-3 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <span>Verify &amp; Proceed to Login</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-500">New operational partner?</span>
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
                   <button
                     type="button"
-                    onClick={handleGoToOperationalRegister}
-                    className="inline-flex items-center gap-1 font-bold text-slate-900 hover:text-blue-700 cursor-pointer"
+                    onClick={() => {
+                      setLoginMethod('credentials');
+                      setStatusMessage(null);
+                    }}
+                    className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      loginMethod === 'credentials'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
                   >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>Operational Registration</span>
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Login with Password</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginMethod('firebase_mobile');
+                      setStatusMessage(null);
+                    }}
+                    className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      loginMethod === 'firebase_mobile'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>Login with OTP</span>
                   </button>
                 </div>
-              </form>
+
+                {loginMethod === 'firebase_mobile' ? (
+                  <div className="space-y-4">
+                    <HandwrittenCaptcha
+                      captchaCode={captchaCode}
+                      value={captchaInput}
+                      onChange={(val) => {
+                        setCaptchaInput(val);
+                        if (captchaError) setCaptchaError(null);
+                      }}
+                      onRefresh={handleManualCaptchaRefresh}
+                      error={captchaError}
+                    />
+
+                    <FirebaseMobileVerificationBox
+                      purpose="operational_login"
+                      role="applicant"
+                      label="Registered Mobile Number"
+                      actionButtonText="Verify & Open Dashboard"
+                      mobileNumber={mobileLoginPhone}
+                      onMobileNumberChange={(val) => {
+                        setMobileLoginPhone(val);
+                        setMobileLoginVerified(false);
+                        setMobileLoginE164(null);
+                      }}
+                      isVerified={mobileLoginVerified}
+                      verifiedPhoneLabel={mobileLoginE164}
+                      canSendOtp={() => {
+                        if (!validateCaptchaInput(captchaInput, captchaCode)) {
+                          setCaptchaCode(generateCaptchaCode(6));
+                          setCaptchaInput('');
+                          setCaptchaError('Incorrect verification code. A new code has been generated.');
+                          return false;
+                        }
+                        setCaptchaError(null);
+                        return true;
+                      }}
+                      onVerified={(res) => {
+                        void handleFirebaseOperationalPhoneLogin(res);
+                      }}
+                      onInvalidateVerification={() => {
+                        setMobileLoginVerified(false);
+                        setMobileLoginE164(null);
+                      }}
+                      onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
+                    />
+                  </div>
+                ) : (
+                  <form onSubmit={handleCredentialsSubmit} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Email, Mobile Number, or Login ID
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={identifier}
+                          onChange={(e) => setIdentifier(e.target.value)}
+                          placeholder="Enter your email, mobile, or username"
+                          autoComplete="username"
+                          className="w-full text-xs pl-9 pr-3 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 font-mono"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Password
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Enter your password"
+                          autoComplete="current-password"
+                          className="w-full text-xs pl-9 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <HandwrittenCaptcha
+                      captchaCode={captchaCode}
+                      value={captchaInput}
+                      onChange={(val) => {
+                        setCaptchaInput(val);
+                        if (captchaError) setCaptchaError(null);
+                      }}
+                      onRefresh={handleManualCaptchaRefresh}
+                      error={captchaError}
+                    />
+
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="w-full py-3 px-4 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      {isSubmitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Signing in...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Sign In &amp; Open Dashboard</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </>
+                      )}
+                    </button>
+                  </form>
+                )}
+
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setShowEmployeeRegModal(true)}
+                    className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Employee Registration</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenPartnerRegistration}
+                    className="inline-flex items-center gap-1 font-bold text-slate-700 hover:text-blue-700 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Partner Registration</span>
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>
       </main>
+
+      <OperationalEmployeeRegistrationModal
+        isOpen={showEmployeeRegModal}
+        onClose={() => setShowEmployeeRegModal(false)}
+        stores={outlets.map((o) => ({ id: o.id, name: o.name, city: o.city }))}
+      />
     </div>
   );
 };

@@ -20,6 +20,15 @@ let resolvedDataDirCache: string | null = null;
  *   environments such as Vercel Functions (`/var/task` is read-only).
  */
 export function getRuntimeDataDir(): string {
+  const explicitOverride = process.env.RUNTIME_DATA_DIR?.trim();
+  if (explicitOverride) {
+    const resolved = path.resolve(explicitOverride);
+    if (!fs.existsSync(resolved)) {
+      fs.mkdirSync(resolved, { recursive: true });
+    }
+    return resolved;
+  }
+
   if (resolvedDataDirCache) return resolvedDataDirCache;
 
   const projectDataDir = path.resolve(process.cwd(), 'data');

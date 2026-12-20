@@ -223,7 +223,7 @@ export const CookieConsentManager: React.FC = () => {
                     onClick={() => openPolicyModal('privacy')}
                     className="underline text-amber-300 hover:text-amber-200 font-bold cursor-pointer"
                   >
-                    Privacy Policy
+                    Privacy and Policy
                   </button>
                   .
                 </p>

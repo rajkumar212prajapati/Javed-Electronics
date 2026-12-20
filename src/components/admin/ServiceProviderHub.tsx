@@ -367,31 +367,18 @@ export const ServiceProviderHub: React.FC<ServiceProviderHubProps> = ({
       <div className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-medium text-slate-700">
-                {isServiceManOnly
-                  ? 'Service-Man Field Technician Portal'
-                  : 'Service Store Desk'}
-              </span>
-              {scopedOutletCode && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono text-[11px] text-slate-500">{scopedOutletCode}</span>
-                </>
-              )}
-            </div>
             <h2 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
               {isServiceManOnly
-                ? `Welcome, ${currentUser.name} (Service-Man)`
+                ? `${currentUser.name} · Field Technician`
                 : scopedOutletName
-                ? `${scopedOutletName} — Service Desk`
-                : 'Service Store Operations, Tickets, Quotations, Invoices & Service-Man'}
+                ? `${scopedOutletName} · Service Desk`
+                : 'Service Operations'}
+              {scopedOutletCode && (
+                <span className="ml-2 font-mono text-xs font-normal text-slate-500">
+                  {scopedOutletCode}
+                </span>
+              )}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 max-w-3xl">
-              {isServiceManOnly
-                ? 'Accept assigned customer service tickets, call customers, create & update quotations, generate invoice from quotation, complete service, and collect payment.'
-                : 'Create/update/list services with basic charge, terms & warranty · Manage Service-Man staff · Accept/reject tickets · Create/update quotations · Generate invoices from quotations · Open/reopen/close tickets & collect payment.'}
-            </p>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">

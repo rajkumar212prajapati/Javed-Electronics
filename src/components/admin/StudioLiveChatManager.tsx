@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { CustomerExecutiveChatSession } from '../../types';
 import { formatINR } from '../../utils/currency';
 import {
@@ -46,6 +47,7 @@ export const StudioLiveChatManager: React.FC = () => {
     triggerAbandonedCartBotNudgeNow,
     triggerAbandonedCartEscalationNow,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'abandoned_cart' | 'waiting_for_executive' | 'executive_connected' | 'resolved'
@@ -144,9 +146,17 @@ export const StudioLiveChatManager: React.FC = () => {
   };
 
   const handleClaimChat = (session: CustomerExecutiveChatSession) => {
-    const res = acceptCustomerChatAsExecutive(session.id, currentUser.id, currentUser.name);
-    setSelectedSessionId(session.id);
-    showNotice(res.message);
+    void confirmAction({
+      action: `claim live support chat session with ${session.customerName}`,
+      module: 'crm_support',
+      targetId: session.id,
+      onConfirm: () => {
+        const res = acceptCustomerChatAsExecutive(session.id, currentUser.id, currentUser.name);
+        setSelectedSessionId(session.id);
+        showNotice(res.message);
+        return res;
+      },
+    });
   };
 
   const handleSendReply = (e?: React.FormEvent, preset?: string) => {
@@ -161,8 +171,16 @@ export const StudioLiveChatManager: React.FC = () => {
   };
 
   const handleResolve = (session: CustomerExecutiveChatSession) => {
-    const res = resolveCustomerChatSession(session.id, currentUser.name);
-    showNotice(res.message);
+    void confirmAction({
+      action: `mark support chat session with ${session.customerName} as resolved`,
+      module: 'crm_support',
+      targetId: session.id,
+      onConfirm: () => {
+        const res = resolveCustomerChatSession(session.id, currentUser.name);
+        showNotice(res.message);
+        return res;
+      },
+    });
   };
 
   const getTopicBadge = (topic: CustomerExecutiveChatSession['topic']) => {

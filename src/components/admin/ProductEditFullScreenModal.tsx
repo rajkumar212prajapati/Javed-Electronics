@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Product, ProductCategory } from '../../types';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { formatINR } from '../../utils/currency';
 import { normalizeEanNumbers } from '../../utils/ean';
 import { EanNumbersInputSection } from './EanNumbersInputSection';
@@ -60,12 +61,12 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
   isSuperAdmin = true,
 }) => {
   const { currentRole, approveProduct, rejectProduct, deleteProduct, storeChargeSettings, activeOutlet } = useStore();
+  const { confirmAction } = useActionConfirmation();
   const isCatalogueManager = currentRole === 'category_manager' || currentRole === 'catalogue_manager';
   const isCatalogueOrAdmin = isSuperAdmin || isCatalogueManager || currentRole === 'super_admin';
   const canAdjustInventory = !isCatalogueOrAdmin && ['store_manager', 'outlet_owner', 'inventory_manager'].includes(currentRole);
 
   const [activeTab, setActiveTab] = useState<'basic' | 'pricing' | 'stock' | 'assured' | 'media'>('basic');
-  const [confirmDeleteProduct, setConfirmDeleteProduct] = useState(false);
 
   // Form state
   const [name, setName] = useState(product.name);
@@ -286,17 +287,25 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
       useVideoAsBanner: isJeAssured && Boolean(mainVideoUrl.trim()) ? useVideoAsBanner : false,
     };
 
-    onSave(updatedProduct);
-    setSavedMsgText(
-      !isCatalogueOrAdmin
-        ? 'Product edits submitted to Catalogue Manager for approval!'
-        : 'Product changes saved and published!'
-    );
-    setSavedSuccess(true);
-    setTimeout(() => {
-      setSavedSuccess(false);
-      onClose();
-    }, 1200);
+    void confirmAction({
+      action: `update product "${name.trim() || product.name}"`,
+      module: 'admin_dashboard',
+      targetId: product.id,
+      onConfirm: () => {
+        onSave(updatedProduct);
+        setSavedMsgText(
+          !isCatalogueOrAdmin
+            ? 'Product edits submitted to Catalogue Manager for approval!'
+            : 'Product changes saved and published!'
+        );
+        setSavedSuccess(true);
+        setTimeout(() => {
+          setSavedSuccess(false);
+          onClose();
+        }, 1200);
+        return { success: true, message: `Product "${updatedProduct.name}" updated.` };
+      },
+    });
   };
 
   return (
@@ -352,40 +361,29 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
           )}
 
           {isCatalogueOrAdmin && (
-            confirmDeleteProduct ? (
-              <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
-                <span className="text-[11px] font-medium text-rose-800 hidden sm:inline">Delete permanently?</span>
-                <button
-                  type="button"
-                  onClick={() => {
+            <button
+              type="button"
+              onClick={() => {
+                void confirmAction({
+                  action: `delete product "${product.name}"`,
+                  module: 'admin_dashboard',
+                  targetId: product.id,
+                  variant: 'danger',
+                  onConfirm: () => {
                     const res = deleteProduct(product.id);
                     if (res.success) {
                       onClose();
                     }
-                  }}
-                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-semibold cursor-pointer"
-                >
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteProduct(false)}
-                  className="px-2 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded text-[11px] font-medium cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteProduct(true)}
-                className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Delete this product permanently"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span className="hidden sm:inline">Delete Product</span>
-              </button>
-            )
+                    return res;
+                  },
+                });
+              }}
+              className="px-3 py-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Delete this product permanently"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span className="hidden sm:inline">Delete Product</span>
+            </button>
           )}
 
           <button
@@ -431,13 +429,21 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
             <button
               type="button"
               onClick={() => {
-                approveProduct(product.id);
-                setSavedMsgText('Store product approved and published by Catalogue Manager!');
-                setSavedSuccess(true);
-                setTimeout(() => {
-                  setSavedSuccess(false);
-                  onClose();
-                }, 1000);
+                void confirmAction({
+                  action: `approve store product "${product.name}"`,
+                  module: 'seller_management',
+                  targetId: product.id,
+                  onConfirm: () => {
+                    const res = approveProduct(product.id);
+                    setSavedMsgText('Store product approved and published by Catalogue Manager!');
+                    setSavedSuccess(true);
+                    setTimeout(() => {
+                      setSavedSuccess(false);
+                      onClose();
+                    }, 1000);
+                    return res;
+                  },
+                });
               }}
               className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg cursor-pointer flex items-center gap-1"
             >
@@ -447,13 +453,22 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
             <button
               type="button"
               onClick={() => {
-                rejectProduct(product.id, 'Rejected by Catalogue Manager during product inspection.');
-                setSavedMsgText('Store product rejected by Catalogue Manager.');
-                setSavedSuccess(true);
-                setTimeout(() => {
-                  setSavedSuccess(false);
-                  onClose();
-                }, 1000);
+                void confirmAction({
+                  action: `reject store product "${product.name}"`,
+                  module: 'seller_management',
+                  targetId: product.id,
+                  variant: 'danger',
+                  onConfirm: () => {
+                    const res = rejectProduct(product.id, 'Rejected by Catalogue Manager during product inspection.');
+                    setSavedMsgText('Store product rejected by Catalogue Manager.');
+                    setSavedSuccess(true);
+                    setTimeout(() => {
+                      setSavedSuccess(false);
+                      onClose();
+                    }, 1000);
+                    return res;
+                  },
+                });
               }}
               className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg cursor-pointer flex items-center gap-1"
             >

@@ -52,6 +52,7 @@ import {
   isActiveOrderStatus,
   isPastOrderStatus,
 } from '../../utils/orderSecurity';
+import { CustomerSplitOrdersSection } from './CustomerSplitOrdersSection';
 
 export const OrderTrackingModal: React.FC = () => {
   const {
@@ -423,6 +424,7 @@ export const OrderTrackingModal: React.FC = () => {
       {/* Scrollable Main Content */}
       <main className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 py-5 pb-24 sm:pb-12 space-y-4">
+          <CustomerSplitOrdersSection />
           {/* Authenticated Present / Active vs Past Orders Switcher (State-bound, zero URL params) */}
           <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

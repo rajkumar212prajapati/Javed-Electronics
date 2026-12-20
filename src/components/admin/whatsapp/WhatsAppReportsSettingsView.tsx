@@ -669,39 +669,12 @@ export const WhatsAppReportsSettingsView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Meta Developer Setup Guide */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 text-xs h-fit">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Meta WhatsApp Cloud API Setup Checklist
-            </h3>
-            <ol className="list-decimal list-inside space-y-2 text-slate-600 leading-relaxed">
-              <li>
-                Open <strong>Meta for Developers</strong> and create a Business App with the{' '}
-                <strong>WhatsApp</strong> product enabled.
-              </li>
-              <li>
-                Create a <strong>System User</strong> in Meta Business Settings, assign your WhatsApp Business Account (WABA), and generate a{' '}
-                <strong>Permanent Access Token</strong> with{' '}
-                <code>whatsapp_business_messaging</code> and{' '}
-                <code>whatsapp_business_management</code> permissions.
-              </li>
-              <li>
-                Copy your <strong>WABA ID</strong>, <strong>Phone Number ID</strong>, and{' '}
-                <strong>App Secret</strong> into server environment variables or the secure form on the left.
-              </li>
-              <li>
-                In Meta App &rarr; WhatsApp &rarr; Configuration, set the Webhook Callback URL to{' '}
-                <code className="break-all">/api/whatsapp/webhook</code> and enter your matching{' '}
-                <strong>Verify Token</strong>.
-              </li>
-              <li>
-                Subscribe the webhook to the <strong>messages</strong> field to receive real-time customer replies, delivery confirmations, read receipts, and failure diagnostics.
-              </li>
-              <li>
-                Create and approve your Utility/Marketing message templates in Meta WhatsApp Manager, then click{' '}
-                <strong>Sync Approved Templates from Meta</strong>.
-              </li>
-            </ol>
+          {/* Webhook Endpoint Reference */}
+          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2 text-xs h-fit">
+            <h3 className="text-sm font-semibold text-slate-900">Webhook Endpoint</h3>
+            <div className="font-mono text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-700 break-all">
+              /api/whatsapp/webhook
+            </div>
           </div>
         </div>
       )}

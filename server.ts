@@ -44,6 +44,7 @@ import type { DeviceActor } from './src/server/deviceService.ts';
 import { whatsappCrmService } from './src/server/whatsappCrmService.ts';
 import type { WhatsAppActor } from './src/server/whatsappCrmService.ts';
 import * as complianceService from './src/server/complianceService.ts';
+import * as supportInquiryService from './src/server/supportInquiryService.ts';
 import { darkStoreService } from './src/server/darkStoreService.ts';
 import type { ExpansionActor } from './src/server/darkStoreService.ts';
 import { generateExpansionReport } from './src/server/darkStoreExports.ts';
@@ -60,6 +61,24 @@ import { orderSecurityService } from './src/server/orderSecurityService.ts';
 import type { ServerOrderSubject } from './src/server/orderSecurityService.ts';
 import { INITIAL_ACCOUNTS } from './src/data/mockData.ts';
 import { ORDER_ACCESS_DENIED_MESSAGE } from './src/utils/orderSecurity.ts';
+import {
+  appendOperationalConsentAudit,
+  listOperationalConsentAudits,
+} from './src/server/actionConsentAuditService.ts';
+import { realtimeAudioNotificationService } from './src/server/realtimeAudioNotificationService.ts';
+import {
+  multiStoreFulfilmentService,
+  type MultiStoreActor,
+} from './src/server/multiStoreFulfilmentService.ts';
+import { enterpriseOrderSecurityService } from './src/server/enterpriseOrderSecurityService.ts';
+import {
+  employeeOnboardingService,
+  type EmployeeServiceActor,
+} from './src/server/employeeOnboardingService.ts';
+import {
+  verifyFirebasePhoneIdToken,
+  extractIndian10Digits,
+} from './src/server/firebasePhoneVerifyService.ts';
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -612,6 +631,28 @@ function resolveServerRbacSubject(req: express.Request): RbacSubject | null {
   }
 
   // 2. Check stateless HMAC-signed RBAC session tokens (works across multiple serverless instances)
+  const applyLiveEmployeeRevocation = (sub: RbacSubject | null): RbacSubject | null => {
+    if (!sub) return null;
+    if (sub.id.startsWith('EMP-')) {
+      const live = employeeOnboardingService.checkEmployeeOperationalAccess({ employeeId: sub.id });
+      if (!live.allowed || !live.employee || !live.employee.officialRoleId) {
+        return null;
+      }
+      return {
+        ...sub,
+        role: live.employee.officialRoleId,
+        additionalRoles: [...(live.employee.additionalRoleIds || [])],
+        outletId: live.employee.assignedStoreIds[0],
+        storeId: live.employee.assignedStoreIds[0],
+        allowedOutletIds: [...live.employee.assignedStoreIds],
+        allowedWarehouseIds: [...live.employee.assignedWarehouseIds],
+        isActive: live.employee.accountApprovalStatus === 'approved' && live.employee.dashboardAccessEnabled,
+        adminApprovalStatus: live.employee.accountApprovalStatus === 'approved' ? 'approved' : 'pending_admin_approval',
+      };
+    }
+    return sub;
+  };
+
   if (token.startsWith('rbac2.')) {
     const cached = activeRbacSessions.get(token);
     if (cached) {
@@ -619,9 +660,9 @@ function resolveServerRbacSubject(req: express.Request): RbacSubject | null {
         activeRbacSessions.delete(token);
         return null;
       }
-      return cached.subject;
+      return applyLiveEmployeeRevocation(cached.subject);
     }
-    return verifyStatelessRbacToken(token);
+    return applyLiveEmployeeRevocation(verifyStatelessRbacToken(token));
   }
 
   // 3. Check legacy HMAC-signed in-memory RBAC session tokens
@@ -632,7 +673,7 @@ function resolveServerRbacSubject(req: express.Request): RbacSubject | null {
     activeRbacSessions.delete(token);
     return null;
   }
-  return session.subject;
+  return applyLiveEmployeeRevocation(session.subject);
 }
 
 function verifyAdminBearerToken(req: express.Request): boolean {
@@ -1322,6 +1363,170 @@ app.put('/api/rbac/audit-logs/:id', blockAuditLogTampering);
 app.patch('/api/rbac/audit-logs/:id', blockAuditLogTampering);
 app.delete('/api/rbac/audit-logs/:id', blockAuditLogTampering);
 
+// ============================================================================
+// UNIVERSAL USER ACTION CONSENT — IMMUTABLE SERVER-SIDE AUDIT TRAIL
+// ============================================================================
+const operationalConsentLimiter = createRateLimiter(120, 60 * 1000);
+
+function resolveOperationalConsentActor(req: express.Request): {
+  userId: string;
+  userName: string;
+  role: string;
+  authSource: 'server_rbac_session' | 'device_session';
+  rbacSubject: RbacSubject | null;
+} | null {
+  const rbacSubject = resolveServerRbacSubject(req);
+  if (rbacSubject && rbacSubject.isAuthenticated && rbacSubject.isActive !== false) {
+    return {
+      userId: rbacSubject.id,
+      userName: rbacSubject.name,
+      role: rbacSubject.role,
+      authSource: 'server_rbac_session',
+      rbacSubject,
+    };
+  }
+
+  const deviceToken = req.get('x-device-session-token') || undefined;
+  const session = deviceService.resolveActiveSessionRecordByToken(deviceToken);
+  if (session && session.userRole && session.userRole.toLowerCase() !== 'customer') {
+    return {
+      userId: session.userId,
+      userName: session.userName,
+      role: session.userRole,
+      authSource: 'device_session',
+      rbacSubject: null,
+    };
+  }
+
+  return null;
+}
+
+app.post('/api/operational-consent/audit', operationalConsentLimiter, (req, res) => {
+  const actor = resolveOperationalConsentActor(req);
+  if (!actor) {
+    return res.status(401).json({
+      ok: false,
+      error: 'Authentication required. Only logged-in operational users may record confirmed action audits.',
+    });
+  }
+
+  const body = req.body || {};
+  if (body.confirmationStatus !== 'confirmed') {
+    return res.status(400).json({
+      ok: false,
+      error: 'Only confirmed actions (confirmationStatus: "confirmed") may be logged.',
+    });
+  }
+  if (body.apiExecutionStatus !== 'success' && body.apiExecutionStatus !== 'failed') {
+    return res.status(400).json({
+      ok: false,
+      error: 'apiExecutionStatus must be "success" or "failed".',
+    });
+  }
+  const actionName = String(body.actionName || '').trim();
+  if (actionName.length < 2 || actionName.length > 200) {
+    return res.status(400).json({
+      ok: false,
+      error: 'actionName is required (2 to 200 characters).',
+    });
+  }
+
+  try {
+    const ipAddress = getClientIp(req);
+    const deviceInfo = String(req.get('user-agent') || body.deviceInfo || 'unknown').slice(0, 220);
+    const record = appendOperationalConsentAudit({
+      userId: actor.userId,
+      userName: actor.userName,
+      role: actor.role,
+      module: String(body.module || 'operational_portal'),
+      actionName,
+      targetRecordId: body.targetRecordId !== undefined && body.targetRecordId !== null
+        ? String(body.targetRecordId)
+        : null,
+      confirmationStatus: 'confirmed',
+      apiExecutionStatus: body.apiExecutionStatus,
+      errorMessage: body.errorMessage ? String(body.errorMessage) : undefined,
+      ipAddress,
+      deviceInfo,
+      authSource: actor.authSource,
+    });
+
+    appendServerAuditLog({
+      userId: actor.userId,
+      userName: actor.userName,
+      role: actor.role,
+      eventType: record.apiExecutionStatus === 'success' ? 'data_edit' : 'unauthorized_access',
+      action: `consent_confirmed:${record.actionName.slice(0, 60)}`,
+      module: 'rbac_security',
+      recordRef: record.targetRecordId || record.module,
+      ipAddress,
+      status: record.apiExecutionStatus === 'success' ? 'success' : 'error',
+      detail: `[${record.module}] User confirmed "${record.actionName}" -> ${record.apiExecutionStatus}${record.errorMessage ? ` (${record.errorMessage})` : ''}`,
+    });
+
+    return res.status(201).json({ ok: true, record });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unable to record consent audit.';
+    return res.status(400).json({ ok: false, error: msg });
+  }
+});
+
+app.get('/api/operational-consent/audit', operationalConsentLimiter, (req, res) => {
+  const actor = resolveOperationalConsentActor(req);
+  if (!actor) {
+    return res.status(401).json({
+      ok: false,
+      error: 'Authentication required to inspect operational action consent logs.',
+    });
+  }
+
+  // Enforce RBAC view permission for reading global audit logs
+  if (actor.rbacSubject) {
+    const decision = evaluateAccess(actor.rbacSubject, 'rbac_security', 'view');
+    if (!decision.allowed && actor.role !== 'super_admin') {
+      return res.status(403).json({
+        ok: false,
+        error: 'Insufficient permission to view operational action consent logs.',
+      });
+    }
+  } else {
+    const allowedDeviceAuditRoles = new Set([
+      'super_admin',
+      'outlet_owner',
+      'store_manager',
+      'warehouse_manager',
+      'mother_hub_admin',
+      'dispatch_manager',
+      'finance_admin',
+      'finance_manager',
+      'hr_manager',
+    ]);
+    if (!allowedDeviceAuditRoles.has(actor.role)) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Insufficient role privilege to inspect operational action consent logs.',
+      });
+    }
+  }
+
+  const result = listOperationalConsentAudits({
+    module: typeof req.query.module === 'string' ? req.query.module : undefined,
+    role: typeof req.query.role === 'string' ? req.query.role : undefined,
+    status: typeof req.query.status === 'string' ? req.query.status : undefined,
+    search: typeof req.query.search === 'string' ? req.query.search : undefined,
+    limit: typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined,
+  });
+
+  return res.json({ ok: true, ...result });
+});
+
+app.put('/api/operational-consent/audit', blockAuditLogTampering);
+app.patch('/api/operational-consent/audit', blockAuditLogTampering);
+app.delete('/api/operational-consent/audit', blockAuditLogTampering);
+app.put('/api/operational-consent/audit/:id', blockAuditLogTampering);
+app.patch('/api/operational-consent/audit/:id', blockAuditLogTampering);
+app.delete('/api/operational-consent/audit/:id', blockAuditLogTampering);
+
 app.get('/api/rbac/health', requireRbacPermission('rbac_security', 'view'), (_req, res) => {
   const activeSubjects = Array.from(activeRbacSessions.values()).map((s) => s.subject);
   const health = computeSecurityHealthReport({
@@ -1982,13 +2187,10 @@ app.get(
   }
 );
 
-// 5. Admin / Finance Independent Bank Verification (Approve or Reject) — Enforces Exact Amount Match
+// 5. Finance-Only Independent Bank Verification (Approve or Reject) — Enforces Exact Amount Match
 app.post(
   '/api/payments/upi/:intentId/verify',
-  requireRbacAnyPermission([
-    { module: 'finance', action: 'approve' },
-    { module: 'orders', action: 'approve' },
-  ]),
+  requireRbacPermission('finance', 'approve'),
   (req, res) => {
     const intentId = String(req.params.intentId || '').trim();
     const intent = serverUpiIntents.get(intentId);
@@ -2818,42 +3020,35 @@ if (apiKey) {
   });
 }
 
-// System Instruction for Javed Electronics Customer Support Assistant (centralized branch config)
-const BRANCH_DIRECTORY_PROMPT = CENTRALIZED_BRANCHES.map(
-  (b, idx) =>
-    `  ${idx + 1}. ${b.name} (${b.code}): ${b.addressLine}, ${b.city}, ${b.state} - ${b.pincode} (Open ${b.businessHours}; Phone: ${b.phone})`
-).join('\n');
-
-const SYSTEM_INSTRUCTION = `You are "Javed", the friendly, knowledgeable customer support AI for Javed Electronics - India's premier digital & retail electronics destination.
+// System Instruction for Javed Electronics Customer Support Assistant (brand-only; never reveal individual branch names or addresses)
+const SYSTEM_INSTRUCTION = `You are the friendly, knowledgeable customer support assistant for Javed Electronics - a trusted digital electronics brand.
 Key business information you know:
-- Store Locations:
-${BRANCH_DIRECTORY_PROMPT}
 - Delivery Services:
-  - Hyperlocal Express Delivery (60-180 Mins) across serviceable pincodes: ${getAllServiceablePincodes().join(', ')} (${PRIMARY_BRANCH.city}, Vasai, Virar & Palghar / Mumbai MMR).
-  - Free delivery on orders over ₹799 or ₹999.
-  - Store Counter Pickup: FREE, ready in 30 minutes at any of our hubs.
+  - Fast Express Delivery across serviceable areas. Customers can check serviceability using the location icon at the top of the storefront.
+  - Free delivery on orders over ₹799.
 - Quality Promise:
   - "JE Assured" Guarantee: 100% genuine brand new electronics, tested quality, 7-day doorstep replacement, and official 1-year brand warranty.
 - Payment Methods:
   - Cash on Delivery (COD) with verification.
-  - Direct UPI App Payment (Google Pay, PhonePe, Paytm, BHIM & other UPI apps) with server-locked payable amount and Finance/Admin bank verification.
+  - Direct UPI App Payment (Google Pay, PhonePe, Paytm, BHIM & other UPI apps).
   - Online Netbanking & Credit/Debit Cards.
 - Tax & B2B GST Compliance:
-  - 100% genuine products with GST Tax Invoices (HQ GSTIN: ${PRIMARY_BRANCH.gstin}).
+  - 100% genuine products with GST Tax Invoices.
   - Registered businesses can claim Input Tax Credit (ITC) for GSTR-2B filing by providing their 15-digit GSTIN at checkout.
 - Bulk Order Volume Discounts:
   - Multi-Item Tiered Savings: Buy 3+ items save 5%, Buy 6+ items save 10%, Buy 10+ items save 15%.
 - Referral & Coupons:
   - Refer & Earn: Referrer gets ₹150 wallet bonus, new customer gets ₹100 welcome bonus on 1st order.
   - Active Codes: FLASH500 (₹500 off on ₹2,999+), AUDIO10 (10% off audio).
-- Contact Helpline:
-  - Phone: ${PRIMARY_BRANCH.phone}
+- Support Contact:
   - Support Email: ${PRIMARY_BRANCH.email}
   - WhatsApp: Instant click-to-chat support available.
 
 Guidelines:
+- Always represent Javed Electronics as a single unified brand.
+- Never share individual store names, branch names, outlet names, or street addresses.
 - Be polite, courteous, enthusiastic, and concise.
-- Provide actionable answers. Mention relevant branches, delivery options, or bulk discounts when appropriate.
+- Provide actionable answers about delivery, products, offers, or bulk discounts.
 - If a customer asks about a specific order, ask for their Order ID (format: JE-2026-XXXXXX) to help track it.
 - Keep responses within 2 to 4 concise paragraphs or bullet points for easy mobile reading.`;
 
@@ -3085,7 +3280,7 @@ function getFallbackResponse(query: string): string {
     q.includes('order id') ||
     (q.includes('order') && !q.includes('branch') && !q.includes('pincode') && !q.includes('store'))
   ) {
-    return '📦 **Order Tracking & Status:**\nYou can track any order by clicking **Track Order** in the top announcement bar or viewing **My Account > Order History**.\n\nOrders placed for Lucknow delivery are dispatched within **4 hours** via our local fleet. Need urgent help with a specific order? Provide your **Order ID (e.g. JE-2026-000104)** or connect with our dispatch coordinator on WhatsApp at **+91 98390 12345**.';
+    return '📦 **Order Tracking & Status:**\nYou can track any order by viewing **My Account > Orders**.\n\nNeed urgent help with a specific order? Share your **Order ID (e.g. JE-2026-000104)** or connect with our support team on WhatsApp!';
   }
 
   if (
@@ -3094,13 +3289,9 @@ function getFallbackResponse(query: string): string {
     q.includes('timing') ||
     q.includes('address') ||
     q.includes('location') ||
-    q.includes('outlet') ||
-    q.includes('hazratganj') ||
-    q.includes('gomti nagar') ||
-    q.includes('alambagh') ||
-    q.includes('chowk')
+    q.includes('outlet')
   ) {
-    return '🏪 **Javed Electronics Store Locations in Lucknow:**\n\n1. **Hazratganj Flagship:** Shop 14-16, Janpath Market (10:00 AM - 9:30 PM)\n2. **Gomti Nagar Tech Hub:** Vibhuti Khand, near Riverside Mall (10:30 AM - 10:00 PM)\n3. **Alambagh Express:** Kanpur Road, near Metro Station (10:00 AM - 9:00 PM)\n4. **Chowk Heritage Branch:** Medical College Road (10:00 AM - 9:00 PM)\n\nFree store pickup is ready within **30 minutes** of ordering!';
+    return '**Javed Electronics** operates as a unified digital & electronics brand serving serviceable areas.\n\n• Tap the **location icon** at the top of the page to check delivery availability in your area.\n• **Support Hours:** 10:00 AM – 9:30 PM (Mon – Sun)\n• Reach our support team anytime via WhatsApp!';
   }
 
   if (
@@ -3110,7 +3301,7 @@ function getFallbackResponse(query: string): string {
     q.includes('fast') ||
     q.includes('how long')
   ) {
-    return '⚡ **Express Delivery Services:**\n\n• **4-Hour Same Day Dispatch:** Available across Lucknow pincodes (226001, 226010, 226005, 226020, 226028, etc.) for orders before 5:00 PM.\n• **Free Delivery:** Automatically unlocked on cart values over ₹799.\n• **Store Pickup:** 100% Free at all 4 Lucknow branches, ready in 30 minutes.';
+    return '⚡ **Express Delivery Services:**\n\n• **Fast Dispatch:** Available across serviceable areas—tap the **location icon** at the top of the storefront to verify your area.\n• **Free Delivery:** Automatically unlocked on eligible cart values over ₹799.';
   }
 
   if (
@@ -3130,7 +3321,7 @@ function getFallbackResponse(query: string): string {
     q.includes('refund') ||
     q.includes('broken')
   ) {
-    return '🛡️ **Warranty & Replacement Policy:**\n\n• **7-Day Local Replacement:** In case of any technical defect, visit any Lucknow branch or request doorstep pickup for an immediate replacement.\n• **1-Year Brand Warranty:** All smartphones, audio devices, and appliances come with authorized national manufacturer warranty cards.';
+    return '🛡️ **Warranty & Replacement Policy:**\n\n• **7-Day Replacement:** For any verified technical defect, request doorstep support through your Order History.\n• **1-Year Brand Warranty:** All smartphones, audio devices, and appliances come with authorized national manufacturer warranty cards.';
   }
 
   if (
@@ -3141,10 +3332,10 @@ function getFallbackResponse(query: string): string {
     q.includes('earphone') ||
     q.includes('tv')
   ) {
-    return '📱 **Genuine Electronics & Best Deals:**\nWe stock the latest 5G smartphones (Realme, OnePlus, Samsung, Xiaomi), GaN fast chargers, AMOLED smartwatches, and JBL/boAt Bluetooth audio gear.\n\nAll products come with genuine brand seals and local Lucknow warranty support. Feel free to browse our storefront or ask for specific product recommendations!';
+    return '📱 **Genuine Electronics & Best Deals:**\nWe stock the latest 5G smartphones (Realme, OnePlus, Samsung, Xiaomi), GaN fast chargers, AMOLED smartwatches, and JBL/boAt Bluetooth audio gear.\n\nAll products come with genuine brand seals and official manufacturer warranty support. Feel free to browse our storefront or ask for specific product recommendations!';
   }
 
-  return '👋 Welcome to **Javed Electronics Customer Support**!\n\nI can help you with:\n• 📦 Tracking your order status\n• ⚡ 4-Hour express local delivery & serviceable pincodes\n• 🏪 Lucknow branch timings & store pickup\n• 🏷️ Bulk volume discount tiers\n• 🧾 B2B GST invoices & ITC\n\nFeel free to ask any question, or connect with our Hazratganj team via WhatsApp at **+91 98390 12345**!';
+  return '👋 Welcome to **Javed Electronics Support**!\n\nI can help you with:\n• 📦 Tracking your order status\n• ⚡ Express delivery & serviceable areas\n• 🏷️ Bulk volume discount tiers & coupons\n• 🧾 B2B GST invoices & ITC\n\nFeel free to ask any question or connect with our support team on WhatsApp!';
 }
 
 // Fallback intelligent domain product segregation & margin engine
@@ -3453,6 +3644,71 @@ app.get('/api/seo/audit', requireRbacPermission('marketing_studio', 'view'), (re
     },
     schemaGraph: ['ElectronicsStore', 'WebSite', 'Product', 'BreadcrumbList'],
   });
+});
+
+// ============================================================================
+// GOOGLE MAPS GEOCODING SERVER-SIDE PROXY (REST, English, avoids CORS)
+// ============================================================================
+app.get('/api/google/reverse-geocode', mapplsLimiter, async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (!isValidLatLng(lat, lng)) {
+    return res.status(400).json({ ok: false, error: 'Invalid lat/lng coordinates' });
+  }
+
+  const gKey = (process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+  if (!gKey) {
+    return res.json({ ok: true, source: 'fallback' });
+  }
+
+  try {
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${encodeURIComponent(
+      `${lat},${lng}`
+    )}&language=en&key=${encodeURIComponent(gKey)}`;
+    const apiRes = await fetch(url);
+    if (apiRes.status === 429) {
+      return res.status(429).json({ ok: false, quotaExceeded: true, error: 'Quota exceeded' });
+    }
+    if (!apiRes.ok) {
+      return res.json({ ok: true, source: 'fallback' });
+    }
+    const data: any = await apiRes.json();
+    if (data?.status === 'OVER_QUERY_LIMIT' || data?.error?.status === 'RESOURCE_EXHAUSTED') {
+      return res.status(429).json({ ok: false, quotaExceeded: true, error: 'Quota exceeded' });
+    }
+    const first = Array.isArray(data?.results) ? data.results[0] : null;
+    if (data?.status !== 'OK' || !first) {
+      return res.json({ ok: true, source: 'fallback' });
+    }
+    const comps: Array<{ long_name: string; types: string[] }> = Array.isArray(first.address_components)
+      ? first.address_components
+      : [];
+    const pick = (type: string) => comps.find((c) => c.types?.includes(type))?.long_name || '';
+    const area =
+      pick('sublocality_level_1') ||
+      pick('sublocality') ||
+      pick('neighborhood') ||
+      pick('locality') ||
+      pick('route') ||
+      '';
+    const city = pick('locality') || pick('administrative_area_level_2') || '';
+    const state = pick('administrative_area_level_1') || '';
+    const rawPin = pick('postal_code').replace(/\D/g, '').slice(0, 6);
+    const label = String(area || city || state || 'Pinned Location').trim();
+    return res.json({
+      ok: true,
+      source: 'google',
+      placeId: typeof first.place_id === 'string' ? first.place_id : undefined,
+      label,
+      fullAddress: typeof first.formatted_address === 'string' ? first.formatted_address : label,
+      area: area || city || label,
+      city,
+      state,
+      pincode: rawPin.length === 6 ? rawPin : undefined,
+    });
+  } catch {
+    return res.json({ ok: true, source: 'fallback' });
+  }
 });
 
 // ============================================================================
@@ -6188,6 +6444,61 @@ app.get('/api/compliance/grievances/me', (req, res) => {
   return res.json({ ok: true, complaints: complianceService.listGrievancesForUser(userId) });
 });
 
+// HELP, SUPPORT & SUGGESTIONS CONTACT FORM ROUTES
+app.post('/api/support-inquiries', complianceWriteLimiter, (req, res) => {
+  try {
+    const inquiry = supportInquiryService.createSupportInquiry({
+      inquiryType: req.body?.inquiryType === 'suggestion' ? 'suggestion' : 'help_support',
+      userId: req.body?.userId ? String(req.body.userId) : null,
+      fullName: String(req.body?.fullName || ''),
+      mobileNumber: String(req.body?.mobileNumber || ''),
+      email: req.body?.email ? String(req.body.email) : undefined,
+      orderId: req.body?.orderId ? String(req.body.orderId) : undefined,
+      reason: String(req.body?.reason || ''),
+      message: String(req.body?.message || ''),
+      ipAddress: getClientIp(req),
+    });
+    return res.status(201).json({ ok: true, inquiry });
+  } catch (err: any) {
+    return res.status(400).json({
+      ok: false,
+      error: err?.message || 'Unable to submit support inquiry.',
+    });
+  }
+});
+
+app.get('/api/support-inquiries/track/:referenceId', (req, res) => {
+  const inquiry = supportInquiryService.trackSupportInquiryPublic(String(req.params.referenceId || ''));
+  if (!inquiry) {
+    return res.status(404).json({ ok: false, error: 'Support reference ID not found.' });
+  }
+  return res.json({ ok: true, inquiry });
+});
+
+app.get('/api/admin/support-inquiries', requireRbacPermission('legal_compliance', 'view'), (req, res) => {
+  const inquiries = supportInquiryService.listSupportInquiriesAdmin({
+    inquiryType: req.query.inquiryType ? String(req.query.inquiryType) : undefined,
+    status: req.query.status ? String(req.query.status) : undefined,
+    search: req.query.search ? String(req.query.search) : undefined,
+  });
+  return res.json({ ok: true, inquiries });
+});
+
+app.patch('/api/admin/support-inquiries/:id', requireRbacPermission('legal_compliance', 'edit'), (req, res) => {
+  try {
+    const updated = supportInquiryService.updateSupportInquiryAdmin(String(req.params.id), {
+      status: req.body?.status,
+      adminNotes: req.body?.adminNotes,
+    });
+    return res.json({ ok: true, inquiry: updated });
+  } catch (err: any) {
+    return res.status(400).json({
+      ok: false,
+      error: err?.message || 'Unable to update support inquiry.',
+    });
+  }
+});
+
 app.post('/api/compliance/data-deletion', complianceWriteLimiter, (req, res) => {
   try {
     const requestRecord = complianceService.createDataDeletionRequest({
@@ -6845,6 +7156,109 @@ app.post('/api/affiliate/track/funnel', (req, res) => {
     return res.status(result.status).json({ ok: false, error: result.error });
   }
   return res.json({ ok: true });
+});
+
+// Public storefront purchase conversion endpoint (rate-limited, idempotent, authoritative server-side commission & fraud engine)
+app.post('/api/affiliate/track/conversion', (req, res) => {
+  const ip = req.ip || String(req.headers['x-forwarded-for'] || '127.0.0.1').split(',')[0].trim();
+  if (!checkAffiliatePublicRateLimit(ip)) {
+    return res.status(429).json({ ok: false, error: 'Too many tracking requests. Please slow down.' });
+  }
+  const body = req.body || {};
+  const orderId = String(body.orderId || '').trim().slice(0, 80);
+  const referralCode = String(body.referralCode || '').trim().toUpperCase().slice(0, 64);
+  const couponCode = body.couponCode ? String(body.couponCode).trim().toUpperCase().slice(0, 64) : undefined;
+  const visitorHash = body.visitorHash ? String(body.visitorHash).trim().slice(0, 120) : undefined;
+  const sessionId = body.sessionId ? String(body.sessionId).trim().slice(0, 120) : undefined;
+
+  if (!orderId) {
+    return res.status(400).json({ ok: false, error: 'orderId is required.' });
+  }
+  if (!referralCode && !couponCode && !visitorHash && !sessionId) {
+    return res.json({ ok: true, attributed: false });
+  }
+
+  const orderTotal = Number(body.orderTotal || 0);
+  if (!Number.isFinite(orderTotal) || orderTotal <= 0 || orderTotal > 50_000_000) {
+    return res.status(400).json({ ok: false, error: 'Valid positive orderTotal is required.' });
+  }
+
+  const rawPayment = String(body.paymentMethod || 'prepaid').toLowerCase();
+  const allowedPaymentMethods = new Set(['prepaid', 'cod', 'upi', 'card', 'je_cash']);
+  const paymentMethod = (
+    allowedPaymentMethods.has(rawPayment)
+      ? rawPayment
+      : rawPayment.includes('upi')
+        ? 'upi'
+        : rawPayment.includes('cod') || rawPayment.includes('cash')
+          ? 'cod'
+          : 'prepaid'
+  ) as 'prepaid' | 'cod' | 'upi' | 'card' | 'je_cash';
+
+  const rawItems = Array.isArray(body.items) ? body.items.slice(0, 100) : [];
+  const items = rawItems
+    .map((item: any) => {
+      const quantity = Math.max(1, Math.min(999, Math.round(Number(item?.quantity) || 1)));
+      const unitPrice = Math.max(0, Number(item?.unitPrice) || 0);
+      const lineTotal = Math.max(0, Number(item?.lineTotal) || unitPrice * quantity);
+      return {
+        productId: String(item?.productId || '').trim().slice(0, 80),
+        productName: String(item?.productName || 'Product').trim().slice(0, 160),
+        category: String(item?.category || 'Electronics').trim().slice(0, 100),
+        quantity,
+        unitPrice,
+        lineTotal,
+      };
+    })
+    .filter((i: { productId: string; lineTotal: number }) => i.productId && i.lineTotal >= 0);
+
+  const result = affiliateService.processOrderLifecycleEvent(
+    {
+      idempotencyKey: `order_placed:${orderId}`,
+      eventType: 'order_placed',
+      orderId,
+      customerId: body.customerId ? String(body.customerId).trim().slice(0, 80) : undefined,
+      customerName: body.customerName ? String(body.customerName).trim().slice(0, 120) : undefined,
+      customerPhone: body.customerPhone ? String(body.customerPhone).trim().slice(0, 32) : undefined,
+      customerEmail: body.customerEmail ? String(body.customerEmail).trim().slice(0, 120) : undefined,
+      visitorHash,
+      sessionId,
+      referralCode: referralCode || undefined,
+      couponCode,
+      isFirstCustomerOrder: Boolean(body.isFirstCustomerOrder),
+      orderTotal,
+      paymentMethod,
+      branchId: body.branchId ? String(body.branchId).trim().slice(0, 80) : undefined,
+      items,
+      orderTimestamp: typeof body.orderTimestamp === 'string' ? body.orderTimestamp : new Date().toISOString(),
+    },
+    {
+      id: 'storefront-checkout',
+      name: 'Storefront Checkout',
+      role: 'system',
+      ipAddress: ip,
+    }
+  );
+
+  if (!result.ok) {
+    // Non-matching referral code or disabled policy should not block storefront checkout
+    if (result.status === 404 || result.status === 400) {
+      return res.json({ ok: true, attributed: false, reason: result.error });
+    }
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+
+  return res.status(201).json({
+    ok: true,
+    attributed: true,
+    idempotentReplay: result.data.idempotentReplay,
+    orderId: result.data.attribution.orderId,
+    referralCode: result.data.attribution.referralCodeUsed || referralCode,
+    influencerId: result.data.attribution.influencerId,
+    grossCommission: result.data.commissionTransaction?.grossCommission ?? 0,
+    netCommission: result.data.commissionTransaction?.netCommission ?? 0,
+    commissionStatus: result.data.commissionTransaction?.status ?? 'pending',
+  });
 });
 
 // Dashboard Analytics, Leaderboard, Liability, Notifications, Audit Logs
@@ -7620,8 +8034,19 @@ app.post('/api/orders/sync', orderLookupLimiter, (req, res) => {
   const auth = requireAuthenticatedOrderSubject(req, res);
   if (!auth) return;
 
-  const payload = req.body?.order && typeof req.body.order === 'object' ? req.body.order : req.body;
-  const result = orderSecurityService.upsertOrderForSubject(payload || {}, auth.subject, auth.rawToken);
+  const rawPayload = req.body?.order && typeof req.body.order === 'object' ? { ...req.body.order } : { ...(req.body || {}) };
+  // Prevent customer-side tampering with authoritative payment/order statuses on sync
+  if (auth.subject.role === 'customer') {
+    const method = String(rawPayload.paymentMethod || '').toLowerCase();
+    const isPrepaidOnline = method.includes('upi') || method.includes('razorpay') || method.includes('online') || method.includes('card');
+    if (isPrepaidOnline && String(rawPayload.paymentStatus || '').toLowerCase() === 'paid') {
+      rawPayload.paymentStatus = 'pending_verification';
+    }
+    delete rawPayload.utrVerified;
+    delete rawPayload.refundStatus;
+    delete rawPayload.approvedBy;
+  }
+  const result = orderSecurityService.upsertOrderForSubject(rawPayload, auth.subject, auth.rawToken);
   if (!result.ok) {
     return res.status(result.status).json({ ok: false, error: result.error });
   }
@@ -7651,6 +8076,1493 @@ app.get('/api/orders/:orderId', orderLookupLimiter, (req, res) => {
     detail: 'Blocked direct predictable Order ID URL request; opaque session token is required.',
   });
   return res.status(404).json({ ok: false, error: ORDER_ACCESS_DENIED_MESSAGE });
+});
+
+// ============================================================================
+// REAL-TIME AUDIO NOTIFICATIONS, PACKER BARCODE SCAN & MULTI-STORE RELAY APIs
+// ============================================================================
+
+const ADMIN_AUDIO_ROLES = new Set([
+  'super_admin',
+  'admin',
+  'operations_manager',
+  'dispatch_manager',
+  'warehouse_manager',
+  'outlet_owner',
+]);
+const OPERATIONAL_AUDIO_ROLES = new Set([
+  'super_admin',
+  'admin',
+  'operations_manager',
+  'order_management_team',
+  'outlet_owner',
+  'store_manager',
+  'store_supervisor',
+  'store_packer',
+  'store_counter_staff',
+  'store_staff',
+  'pos_user',
+  'warehouse_manager',
+  'warehouse_operator',
+  'warehouse_staff',
+  'relay_manager',
+  'relay_rider',
+  'delivery_manager',
+  'final_delivery_rider',
+  'dispatch_manager',
+  'dispatch_staff',
+  'delivery_staff',
+  'finance_admin',
+  'finance_manager',
+  'finance_staff',
+  'customer_support',
+  'support_manager',
+  'support_agent',
+  'hr_manager',
+  'hr_staff',
+]);
+const FINANCE_REFUND_ROLES = new Set(['super_admin', 'finance_admin', 'finance_manager']);
+const GLOBAL_STORE_SCOPE_ROLES = new Set([
+  'super_admin',
+  'admin',
+  'operations_manager',
+  'order_management_team',
+  'dispatch_manager',
+  'relay_manager',
+  'delivery_manager',
+  'finance_admin',
+  'finance_manager',
+  'finance_staff',
+  'hr_manager',
+  'hr_staff',
+  'customer_support',
+]);
+
+function extractAllowedStoresFromSubject(subject: RbacSubject): string[] | undefined {
+  if (GLOBAL_STORE_SCOPE_ROLES.has(subject.role)) {
+    return undefined;
+  }
+  const set = new Set<string>();
+  if (subject.outletId) set.add(subject.outletId);
+  if (subject.storeId) set.add(subject.storeId);
+  if (Array.isArray(subject.allowedOutletIds)) {
+    for (const s of subject.allowedOutletIds) if (s) set.add(s);
+  }
+  if (Array.isArray(subject.allowedWarehouseIds)) {
+    for (const w of subject.allowedWarehouseIds) if (w) set.add(w);
+  }
+  return set.size > 0 ? Array.from(set) : undefined;
+}
+
+function resolveFulfilmentActor(
+  req: express.Request,
+  res: express.Response,
+  options?: { allowQueryTokenForSse?: boolean; requireOperational?: boolean }
+): MultiStoreActor | null {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  let subject = resolveServerRbacSubject(req);
+
+  // EventSource cannot attach custom Authorization headers cleanly across all browsers;
+  // allow verified Bearer token via query parameter ONLY on the SSE stream endpoint.
+  if (!subject && options?.allowQueryTokenForSse && typeof req.query?.token === 'string' && req.query.token.trim()) {
+    const rawHeader = req.headers.authorization;
+    req.headers.authorization = `Bearer ${req.query.token.trim()}`;
+    subject = resolveServerRbacSubject(req);
+    if (rawHeader !== undefined) {
+      req.headers.authorization = rawHeader;
+    } else {
+      delete req.headers.authorization;
+    }
+  }
+
+  let actor: MultiStoreActor | null = null;
+  if (subject && subject.isAuthenticated && subject.isActive !== false) {
+    const isRider = ['delivery_staff', 'relay_rider', 'final_delivery_rider'].includes(subject.role);
+    actor = {
+      id: subject.linkedRiderId && isRider ? subject.linkedRiderId : subject.id,
+      name: subject.name || subject.email || subject.id,
+      role: subject.role,
+      allowedStoreIds: extractAllowedStoresFromSubject(subject),
+      deviceId: String(req.get('x-device-id') || '').slice(0, 120) || undefined,
+    };
+  } else {
+    const deviceToken =
+      String(req.get('x-device-session-token') || '').trim() ||
+      (options?.allowQueryTokenForSse ? String(req.query?.deviceToken || '').trim() : '');
+    if (deviceToken) {
+      const session = deviceService.resolveActiveSessionRecordByToken(deviceToken);
+      if (session && session.sessionStatus === 'active') {
+        const sessionRole = session.userRole || 'store_staff';
+        const scopedBranch = (session as unknown as { branchId?: string; storeId?: string }).branchId || (session as unknown as { storeId?: string }).storeId;
+        actor = {
+          id: session.userId,
+          name: session.userName || session.userId,
+          role: sessionRole,
+          allowedStoreIds: GLOBAL_STORE_SCOPE_ROLES.has(sessionRole)
+            ? undefined
+            : scopedBranch
+              ? [scopedBranch]
+              : [],
+          deviceId: session.deviceId,
+        };
+      }
+    }
+  }
+
+  if (!actor) {
+    res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', error: 'Authentication required.' });
+    return null;
+  }
+
+  if (options?.requireOperational && !OPERATIONAL_AUDIO_ROLES.has(actor.role)) {
+    res.status(403).json({ ok: false, error: 'Operational role required for this action.' });
+    return null;
+  }
+
+  return actor;
+}
+
+// 1. Server-Sent Events (SSE) Real-Time Stream (role & store isolated, cleaned up on close)
+app.get('/api/realtime/events', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { allowQueryTokenForSse: true });
+  if (!actor) return;
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const requestedStoreId = typeof req.query?.storeId === 'string' ? req.query.storeId.trim() : '';
+  let storeIds = actor.allowedStoreIds ? [...actor.allowedStoreIds] : [];
+  if (requestedStoreId) {
+    if (!actor.allowedStoreIds || actor.allowedStoreIds.includes(requestedStoreId)) {
+      storeIds = [requestedStoreId];
+    }
+  }
+
+  const clientId = realtimeAudioNotificationService.registerSseClient({
+    res,
+    userId: actor.id,
+    role: actor.role,
+    storeIds,
+  });
+
+  // Immediately deliver any pending unacknowledged alerts for reconnect recovery
+  const pending = realtimeAudioNotificationService.getPendingForViewer({
+    userId: actor.id,
+    role: actor.role,
+    storeIds,
+  });
+  res.write(
+    `event: pending_sync\ndata: ${JSON.stringify({
+      pending,
+      audioSettings: realtimeAudioNotificationService.getAudioSettings(),
+      packerAudioSettings: realtimeAudioNotificationService.getPackerAudioSettings(),
+    })}\n\n`
+  );
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`event: ping\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+    } catch {
+      clearInterval(heartbeat);
+      realtimeAudioNotificationService.unregisterSseClient(clientId);
+    }
+  }, 25000);
+  heartbeat.unref?.();
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    realtimeAudioNotificationService.unregisterSseClient(clientId);
+  });
+});
+
+// 2. Audio Notification Pending Recovery, History, Emit, Acknowledge, Telemetry & Settings
+app.get('/api/audio-notifications/pending', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res);
+  if (!actor) return;
+  const requestedStoreId = typeof req.query?.storeId === 'string' ? req.query.storeId.trim() : '';
+  let storeIds = actor.allowedStoreIds ? [...actor.allowedStoreIds] : [];
+  if (requestedStoreId && (!actor.allowedStoreIds || actor.allowedStoreIds.includes(requestedStoreId))) {
+    storeIds = [requestedStoreId];
+  }
+
+  const pending = realtimeAudioNotificationService.getPendingForViewer({
+    userId: actor.id,
+    role: actor.role,
+    storeIds,
+  });
+  return res.json({
+    ok: true,
+    pending,
+    audioSettings: realtimeAudioNotificationService.getAudioSettings(),
+    packerAudioSettings: realtimeAudioNotificationService.getPackerAudioSettings(),
+  });
+});
+
+app.get('/api/audio-notifications/history', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+
+  const storeId =
+    typeof req.query?.storeId === 'string' && req.query.storeId.trim()
+      ? req.query.storeId.trim()
+      : actor.allowedStoreIds?.length === 1
+        ? actor.allowedStoreIds[0]
+        : undefined;
+
+  if (storeId && actor.allowedStoreIds && !actor.allowedStoreIds.includes(storeId)) {
+    return res.status(403).json({ ok: false, error: 'Unauthorized store notification history access.' });
+  }
+
+  const result = realtimeAudioNotificationService.listNotificationHistory({
+    orderId: typeof req.query?.orderId === 'string' ? req.query.orderId : undefined,
+    notificationType: typeof req.query?.notificationType === 'string' ? req.query.notificationType : undefined,
+    status: typeof req.query?.status === 'string' ? req.query.status : undefined,
+    storeId,
+    search: typeof req.query?.search === 'string' ? req.query.search : undefined,
+    limit: req.query?.limit ? Number(req.query.limit) : undefined,
+  });
+
+  return res.json({ ok: true, ...result });
+});
+
+app.post('/api/audio-notifications/emit', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  if (!body.orderId || !body.notificationType || !body.targetRole) {
+    return res.status(400).json({ ok: false, error: 'orderId, notificationType, and targetRole are required.' });
+  }
+  const result = realtimeAudioNotificationService.emitNotification({
+    eventId: body.eventId,
+    orderId: String(body.orderId),
+    fulfilmentOrderId: body.fulfilmentOrderId ? String(body.fulfilmentOrderId) : undefined,
+    notificationType: body.notificationType,
+    targetRole: String(body.targetRole),
+    targetStoreId: body.targetStoreId || null,
+    targetUserId: body.targetUserId || null,
+    recipientLabel: String(body.recipientLabel || body.targetRole),
+    priority: body.priority,
+    payload: body.payload && typeof body.payload === 'object' ? body.payload : { orderId: String(body.orderId) },
+  });
+  return res.status(result.created ? 201 : 200).json({ ok: true, ...result });
+});
+
+app.post('/api/audio-notifications/:id/acknowledge', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const result = realtimeAudioNotificationService.acknowledgeNotification({
+    notificationIdOrEventId: String(req.params.id || '').trim(),
+    actorId: actor.id,
+    actorName: actor.name,
+  });
+  if (!result.ok) {
+    return res.status(404).json({ ok: false, error: result.error });
+  }
+  return res.json({ ok: true, notification: result.notification });
+});
+
+app.post('/api/audio-notifications/:id/telemetry', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = realtimeAudioNotificationService.recordDeliveryAndPlayback({
+    notificationIdOrEventId: String(req.params.id || '').trim(),
+    markDelivered: Boolean(body.markDelivered),
+    audioPlaybackStatus: body.audioPlaybackStatus,
+  });
+  if (!result.ok) {
+    return res.status(404).json({ ok: false, error: 'Notification not found.' });
+  }
+  return res.json({ ok: true, notification: result.notification });
+});
+
+app.get('/api/audio-notifications/settings', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res);
+  if (!actor) return;
+  return res.json({
+    ok: true,
+    audioSettings: realtimeAudioNotificationService.getAudioSettings(),
+    packerAudioSettings: realtimeAudioNotificationService.getPackerAudioSettings(),
+  });
+});
+
+app.put('/api/audio-notifications/settings', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  if (!ADMIN_AUDIO_ROLES.has(actor.role)) {
+    return res.status(403).json({ ok: false, error: 'Admin permission required to update global audio notification settings.' });
+  }
+  const updated = realtimeAudioNotificationService.updateAudioSettings(
+    req.body || {},
+    `${actor.name} (${actor.role})`
+  );
+  return res.json({ ok: true, audioSettings: updated });
+});
+
+// 3. Packer Barcode Scan Validation, Audio Settings & History
+app.get('/api/packer-scans/audio-settings', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  return res.json({
+    ok: true,
+    settings: realtimeAudioNotificationService.getPackerAudioSettings(),
+    canDisableCriticalWarnings: ADMIN_AUDIO_ROLES.has(actor.role),
+  });
+});
+
+app.put('/api/packer-scans/audio-settings', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const isAuthorizedAdmin = ADMIN_AUDIO_ROLES.has(actor.role);
+  const result = realtimeAudioNotificationService.updatePackerAudioSettings(req.body || {}, {
+    label: `${actor.name} (${actor.role})`,
+    isAuthorizedAdmin,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json({ ok: true, settings: result.settings });
+});
+
+app.post('/api/packer-scans/validate', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.validatePackerBarcodeScan(
+    {
+      idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey) : undefined,
+      orderId: String(body.orderId || body.fulfilmentOrderId || ''),
+      fulfilmentOrderId: body.fulfilmentOrderId ? String(body.fulfilmentOrderId) : undefined,
+      storeId: body.storeId ? String(body.storeId) : actor.allowedStoreIds?.[0],
+      packerId: String(body.packerId || actor.id),
+      packerName: String(body.packerName || actor.name),
+      expectedSku: String(body.expectedSku || ''),
+      expectedProductId: body.expectedProductId ? String(body.expectedProductId) : undefined,
+      expectedProductName: body.expectedProductName ? String(body.expectedProductName) : undefined,
+      expectedBarcodes: Array.isArray(body.expectedBarcodes) ? body.expectedBarcodes.map(String) : undefined,
+      expectedVariant: body.expectedVariant ? String(body.expectedVariant) : undefined,
+      scannedBarcode: String(body.scannedBarcode || ''),
+      scannedVariant: body.scannedVariant ? String(body.scannedVariant) : undefined,
+      requiredQuantity: Number(body.requiredQuantity ?? 1),
+      currentScannedQuantity: Number(body.currentScannedQuantity ?? 0),
+      requestedIncrement: body.requestedIncrement !== undefined ? Number(body.requestedIncrement) : 1,
+      currentOrderStatus: body.currentOrderStatus ? String(body.currentOrderStatus) : undefined,
+      decodeFailed: Boolean(body.decodeFailed),
+      deviceId: body.deviceId ? String(body.deviceId) : actor.deviceId,
+      supervisorOverrideBy: body.supervisorOverrideBy
+        ? String(body.supervisorOverrideBy)
+        : body.supervisorApprovalCode
+          ? String(body.supervisorApprovalCode)
+          : undefined,
+    },
+    actor
+  );
+  return res.json(result);
+});
+
+app.get('/api/packer-scans/history', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const requestedStore = typeof req.query?.storeId === 'string' ? req.query.storeId.trim() : undefined;
+  if (requestedStore && actor.allowedStoreIds && !actor.allowedStoreIds.includes(requestedStore)) {
+    return res.status(403).json({ ok: false, error: 'Unauthorized store scan history access.' });
+  }
+  const records = multiStoreFulfilmentService.listBarcodeScanHistory({
+    orderId: typeof req.query?.orderId === 'string' ? req.query.orderId : undefined,
+    storeId: requestedStore || (actor.allowedStoreIds?.length === 1 ? actor.allowedStoreIds[0] : undefined),
+    result: typeof req.query?.result === 'string' ? req.query.result : undefined,
+    limit: req.query?.limit ? Number(req.query.limit) : undefined,
+  });
+  return res.json({ ok: true, records });
+});
+
+// 4. Multi-Store Order Splitting, Inventory, Relay Delivery & Analytics APIs
+app.get('/api/multistore/settings', (_req, res) => {
+  return res.json({ ok: true, settings: multiStoreFulfilmentService.getSettings() });
+});
+
+app.put('/api/multistore/settings', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  if (!ADMIN_AUDIO_ROLES.has(actor.role)) {
+    return res.status(403).json({ ok: false, error: 'Admin permission required to update multi-store settings.' });
+  }
+  const updated = multiStoreFulfilmentService.updateSettings(
+    req.body || {},
+    `${actor.name} (${actor.role})`
+  );
+  return res.json({ ok: true, settings: updated });
+});
+
+app.get('/api/multistore/stores-inventory', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const data = multiStoreFulfilmentService.getStoresAndInventory();
+  if (actor.allowedStoreIds && actor.allowedStoreIds.length > 0) {
+    const allowed = new Set(actor.allowedStoreIds);
+    return res.json({
+      ok: true,
+      stores: data.stores.filter((s) => allowed.has(s.storeId)),
+      inventory: data.inventory.filter((i) => allowed.has(i.storeId)),
+    });
+  }
+  return res.json({ ok: true, ...data });
+});
+
+app.put('/api/multistore/stores-inventory', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  if (!body.storeId || !body.productId) {
+    return res.status(400).json({ ok: false, error: 'storeId and productId are required.' });
+  }
+  if (actor.allowedStoreIds && !actor.allowedStoreIds.includes(String(body.storeId))) {
+    return res.status(403).json({ ok: false, error: 'Unauthorized store inventory update.' });
+  }
+  const record = multiStoreFulfilmentService.upsertStoreInventory({
+    storeId: String(body.storeId),
+    productId: String(body.productId),
+    sku: String(body.sku || body.productId),
+    barcode: String(body.barcode || body.sku || body.productId),
+    productName: String(body.productName || body.productId),
+    unitPrice: Number(body.unitPrice ?? body.price ?? 0),
+    gstRate: body.gstRate !== undefined ? Number(body.gstRate) : 18,
+    onHand: Number(body.onHand ?? 0),
+  });
+  return res.json({ ok: true, record });
+});
+
+// Public read-only cart split preview so storefront checkout can display exact split count, delivery fees & ETAs
+app.post('/api/multistore/preview', (req, res) => {
+  const body = req.body || {};
+  if (!Array.isArray(body.items) || body.items.length === 0) {
+    return res.status(400).json({ ok: false, error: 'Cart items array is required.' });
+  }
+  const preview = multiStoreFulfilmentService.previewAllocation({
+    items: body.items,
+    deliveryPincode: String(body.deliveryPincode || '401209'),
+    customerLat: body.customerLat !== undefined ? Number(body.customerLat) : undefined,
+    customerLng: body.customerLng !== undefined ? Number(body.customerLng) : undefined,
+    preferredStrategy: body.preferredStrategy,
+  });
+  return res.json({ ok: true, preview });
+});
+
+// Atomic multi-store checkout order creation (idempotency-protected, reserves stock, fires Store New Order alerts)
+app.post('/api/multistore/orders', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.createSplitOrdersAtomic({
+    idempotencyKey: String(body.idempotencyKey || ''),
+    customerId: actor.role === 'customer' ? actor.id : String(body.customerId || actor.id),
+    customerName: String(body.customerName || actor.name),
+    customerPhone: String(body.customerPhone || ''),
+    deliveryPincode: String(body.deliveryPincode || '401209'),
+    deliveryArea: String(body.deliveryArea || 'Nalasopara East'),
+    deliveryAddressLine: String(body.deliveryAddressLine || ''),
+    customerLat: body.customerLat !== undefined ? Number(body.customerLat) : undefined,
+    customerLng: body.customerLng !== undefined ? Number(body.customerLng) : undefined,
+    paymentMethod: String(body.paymentMethod || 'UPI'),
+    paymentStatus: body.paymentStatus ? String(body.paymentStatus) : 'paid',
+    preferredStrategy: body.preferredStrategy,
+    items: Array.isArray(body.items) ? body.items : [],
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({
+      ok: false,
+      error: result.error,
+      unallocatedItems: result.unallocatedItems,
+    });
+  }
+  return res.status(result.deduplicated ? 200 : 201).json(result);
+});
+
+app.get('/api/multistore/orders', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res);
+  if (!actor) return;
+  const modeRaw = typeof req.query?.mode === 'string' ? req.query.mode.trim() : undefined;
+  const result = multiStoreFulfilmentService.listFulfilmentOrdersForActor(actor, {
+    storeId: typeof req.query?.storeId === 'string' && req.query.storeId.trim() ? req.query.storeId.trim() : undefined,
+    customerId: typeof req.query?.customerId === 'string' && req.query.customerId.trim() ? req.query.customerId.trim() : undefined,
+    riderId: typeof req.query?.riderId === 'string' && req.query.riderId.trim() ? req.query.riderId.trim() : undefined,
+    mode: modeRaw as any,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/orders/:id/accept-store', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const storeId = String(body.storeId || actor.allowedStoreIds?.[0] || '').trim();
+  if (!storeId) {
+    return res.status(400).json({ ok: false, error: 'storeId is required.' });
+  }
+  const result = multiStoreFulfilmentService.acceptStoreOrderAndAssignPacker({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    storeId,
+    packerId: String(body.packerId || actor.id),
+    packerName: String(body.packerName || actor.name),
+    pickingInstructions: body.pickingInstructions ? String(body.pickingInstructions) : undefined,
+    priority: body.priority,
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/orders/:id/complete-packing', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const storeId = String(body.storeId || actor.allowedStoreIds?.[0] || '').trim();
+  if (!storeId) {
+    return res.status(400).json({ ok: false, error: 'storeId is required.' });
+  }
+  const result = multiStoreFulfilmentService.completeStorePackingAndHandoverToCounter({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    storeId,
+    packerId: String(body.packerId || actor.id),
+    packerName: String(body.packerName || actor.name),
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/orders/:id/counter-handover', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const storeId = String(body.storeId || actor.allowedStoreIds?.[0] || '').trim();
+  if (!storeId) {
+    return res.status(400).json({ ok: false, error: 'storeId is required.' });
+  }
+  const result = multiStoreFulfilmentService.confirmCounterHandover({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    storeId,
+    refuse: Boolean(body.refuse),
+    refusalReason: body.refusalReason ? String(body.refusalReason) : undefined,
+    assignedRiderId: body.assignedRiderId ? String(body.assignedRiderId) : undefined,
+    assignedRiderName: body.assignedRiderName ? String(body.assignedRiderName) : undefined,
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.get('/api/multistore/relay-tasks', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const riderId =
+    actor.role === 'delivery_staff'
+      ? actor.id
+      : typeof req.query?.riderId === 'string' && req.query.riderId.trim()
+        ? req.query.riderId.trim()
+        : undefined;
+  return res.json({
+    ok: true,
+    relayTasks: multiStoreFulfilmentService.listRelayTasks(riderId),
+  });
+});
+
+app.post('/api/multistore/relay-tasks/:id/accept', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.acceptRelayTask({
+    relayTaskId: String(req.params.id || '').trim(),
+    riderId: String(body.riderId || actor.id),
+    riderName: String(body.riderName || actor.name),
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/relay-tasks/:id/collect-package', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.relayRiderScanCollectPackage({
+    relayTaskId: String(req.params.id || '').trim(),
+    packageBarcode: String(body.packageBarcode || ''),
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/relay-tasks/:id/report-failure', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.reportRelayCollectionFailure({
+    relayTaskId: String(req.params.id || '').trim(),
+    reason: String(body.reason || 'Relay rider unable to collect package'),
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/relay-tasks/:id/verify-consolidation', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.verifyConsolidationHandover({
+    relayTaskId: String(req.params.id || '').trim(),
+    scannedPackageBarcodes: Array.isArray(body.scannedPackageBarcodes) ? body.scannedPackageBarcodes : [],
+    assignedFinalRiderId: body.assignedFinalRiderId ? String(body.assignedFinalRiderId) : undefined,
+    assignedFinalRiderName: body.assignedFinalRiderName ? String(body.assignedFinalRiderName) : undefined,
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({
+      ok: false,
+      error: result.error,
+      missingPackageIds: result.missingPackageIds,
+    });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/orders/:id/final-rider-pickup', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.confirmFinalRiderPickup({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    scannedPackageBarcodes: Array.isArray(body.scannedPackageBarcodes) ? body.scannedPackageBarcodes : [],
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({
+      ok: false,
+      error: result.error,
+      missingPackageIds: result.missingPackageIds,
+    });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/orders/:id/deliver', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.confirmFinalDelivery({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    deliveryOtp: String(body.deliveryOtp || ''),
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/orders/:id/cancel', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.cancelFulfilmentOrder({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    reason: String(body.reason || 'Cancelled by user'),
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.get('/api/multistore/analytics', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  return res.json({
+    ok: true,
+    report: multiStoreFulfilmentService.getAnalyticsReport({
+      from: typeof req.query?.from === 'string' ? req.query.from : undefined,
+      to: typeof req.query?.to === 'string' ? req.query.to : undefined,
+      storeId: typeof req.query?.storeId === 'string' ? req.query.storeId : undefined,
+      warehouseId: typeof req.query?.warehouseId === 'string' ? req.query.warehouseId : undefined,
+      city: typeof req.query?.city === 'string' ? req.query.city : undefined,
+      deliveryMode: typeof req.query?.deliveryMode === 'string' ? req.query.deliveryMode : undefined,
+      orderType: typeof req.query?.orderType === 'string' ? req.query.orderType : undefined,
+      strategy: typeof req.query?.strategy === 'string' ? req.query.strategy : undefined,
+    }),
+  });
+});
+
+// 5. Enterprise Order Lifecycle Security: Offline Scan Sync, Payment Gateways/Webhooks,
+//    OTP Resend, Finance-Only Refunds, Controlled Exceptions, Immutable Audit & SLA Escalations
+app.post('/api/packer-scans/sync-offline', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const scans = Array.isArray(req.body?.scans) ? req.body.scans : [];
+  if (scans.length === 0) {
+    return res.status(400).json({ ok: false, error: 'scans array is required for offline sync.' });
+  }
+  const syncOut = multiStoreFulfilmentService.syncOfflinePackerScans(scans, actor);
+  return res.json(syncOut);
+});
+
+app.post('/api/payments/gateway/create-order', upiPaymentLimiter, (req, res) => {
+  const actor = resolveFulfilmentActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = enterpriseOrderSecurityService.createPaymentTransaction({
+    idempotencyKey: String(body.idempotencyKey || `pay-${actor.id}-${Date.now()}`),
+    customerId: actor.role === 'customer' ? actor.id : String(body.customerId || actor.id),
+    customerGroupId: body.customerGroupId ? String(body.customerGroupId) : undefined,
+    fulfilmentOrderId: body.fulfilmentOrderId ? String(body.fulfilmentOrderId) : undefined,
+    provider: body.provider || 'razorpay',
+    paymentMethod: String(body.paymentMethod || 'UPI'),
+    amount: Number(body.amount || 0),
+    actorId: actor.id,
+    initialStatus: 'pending',
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.status(result.deduplicated ? 200 : 201).json(result);
+});
+
+app.post('/api/payments/webhooks/:provider', (req, res) => {
+  const provider = String(req.params.provider || 'razorpay').trim().toLowerCase();
+  const body = req.body || {};
+  const rawBody = typeof body.rawPayload === 'string' ? body.rawPayload : JSON.stringify(body);
+  const signatureHeader = String(
+    req.get('x-webhook-signature') ||
+      req.get('x-razorpay-signature') ||
+      req.get('x-jemart-signature') ||
+      ''
+  );
+  const webhookEventId = String(body.eventId || req.get('x-webhook-event-id') || '').trim();
+  const eventStatus = String(body.status || body.eventStatus || '').toLowerCase() === 'failed' ? 'failed' : 'verified_paid';
+
+  const result = enterpriseOrderSecurityService.processPaymentWebhook({
+    provider,
+    webhookEventId,
+    rawBody,
+    signatureHeader,
+    paymentTransactionId: body.paymentTransactionId ? String(body.paymentTransactionId) : undefined,
+    gatewayOrderId: body.gatewayOrderId ? String(body.gatewayOrderId) : undefined,
+    gatewayPaymentId: body.gatewayPaymentId ? String(body.gatewayPaymentId) : undefined,
+    eventStatus,
+    amount: body.amount !== undefined ? Number(body.amount) : undefined,
+  });
+
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+
+  const releasedOrders: unknown[] = [];
+  if (result.transaction && result.transaction.verificationStatus === 'verified_paid') {
+    const sysActor = { id: `webhook:${provider}`, name: `${provider} Webhook`, role: 'system' };
+    const ordersLookup = multiStoreFulfilmentService.listFulfilmentOrdersForActor({
+      id: sysActor.id,
+      name: sysActor.name,
+      role: 'super_admin',
+    });
+    const targetIds = ordersLookup.ok
+      ? ordersLookup.orders
+          .filter(
+            (o) =>
+              o.workflowStatus === 'payment_pending' &&
+              (o.id === result.transaction?.fulfilmentOrderId ||
+                (result.transaction?.customerGroupId && o.customerGroupId === result.transaction.customerGroupId))
+          )
+          .map((o) => o.id)
+      : result.transaction.fulfilmentOrderId
+        ? [result.transaction.fulfilmentOrderId]
+        : [];
+    for (const fid of targetIds) {
+      const releaseRes = multiStoreFulfilmentService.releasePaymentPendingOrder({
+        fulfilmentOrderId: fid,
+        paymentTransactionId: result.transaction.id,
+        actor: sysActor,
+      });
+      if (releaseRes.ok) releasedOrders.push(releaseRes.order);
+    }
+  }
+
+  return res.status(result.status).json({
+    ok: true,
+    deduplicated: result.deduplicated,
+    transaction: result.transaction,
+    releasedOrdersCount: releasedOrders.length,
+  });
+});
+
+app.post('/api/multistore/orders/:id/release-payment', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  if (!FINANCE_REFUND_ROLES.has(actor.role)) {
+    return res.status(403).json({ ok: false, error: 'Only authorized Finance officers can manually verify and release payment_pending orders.' });
+  }
+  const paymentTransactionId = String(req.body?.paymentTransactionId || '').trim();
+  if (!paymentTransactionId) {
+    return res.status(400).json({ ok: false, error: 'paymentTransactionId is required to release a payment_pending order.' });
+  }
+  const result = multiStoreFulfilmentService.releasePaymentPendingOrder({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    paymentTransactionId,
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/orders/:id/otp/resend', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res);
+  if (!actor) return;
+  const result = multiStoreFulfilmentService.resendDeliveryOtpForCustomer({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/orders/:id/refund', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  if (!FINANCE_REFUND_ROLES.has(actor.role)) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Financial isolation enforced: only Finance Admin, Finance Manager, or Super Admin can approve refunds.',
+    });
+  }
+  const result = multiStoreFulfilmentService.approveRefundForOrder({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    remarks: req.body?.remarks ? String(req.body.remarks) : undefined,
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/multistore/orders/:id/transition', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const body = req.body || {};
+  const result = multiStoreFulfilmentService.transitionControlledException({
+    fulfilmentOrderId: String(req.params.id || '').trim(),
+    nextStatus: body.nextStatus || body.targetStatus,
+    reason: String(body.reason || ''),
+    actor,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.get('/api/audit/events', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  if (!['super_admin', 'admin', 'operations_manager', 'finance_admin', 'finance_manager', 'hr_manager'].includes(actor.role)) {
+    return res.status(403).json({ ok: false, error: 'Audit viewer permission required.' });
+  }
+  const events = enterpriseOrderSecurityService.listAuditEvents({
+    recordId: typeof req.query?.recordId === 'string' ? req.query.recordId : undefined,
+    module: typeof req.query?.module === 'string' ? req.query.module : undefined,
+    role: typeof req.query?.role === 'string' ? req.query.role : undefined,
+    storeId: typeof req.query?.storeId === 'string' ? req.query.storeId : undefined,
+    limit: req.query?.limit ? Number(req.query.limit) : 150,
+  });
+  return res.json({ ok: true, events });
+});
+
+// Enforce strict append-only audit immutability (Express 5 compatible prefix handler)
+app.use('/api/audit/events', (req, res) => {
+  if (req.method === 'GET') {
+    return res.status(404).json({ ok: false, error: 'Audit endpoint not found.' });
+  }
+  return res.status(405).json({ ok: false, error: 'Order audit logs are append-only and immutable.' });
+});
+
+app.get('/api/escalations/rules', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  return res.json({ ok: true, rules: enterpriseOrderSecurityService.getSlaRules() });
+});
+
+app.put('/api/escalations/rules/:id', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  if (!ADMIN_AUDIO_ROLES.has(actor.role)) {
+    return res.status(403).json({ ok: false, error: 'Admin or Operations Manager permission required to configure SLA rules.' });
+  }
+  const result = enterpriseOrderSecurityService.updateSlaRule(
+    String(req.params.id || '').trim(),
+    req.body || {},
+    `${actor.name} (${actor.role})`
+  );
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.get('/api/escalations/events', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const events = enterpriseOrderSecurityService.listSlaExceptions(
+    typeof req.query?.status === 'string' ? req.query.status : undefined
+  );
+  return res.json({ ok: true, events });
+});
+
+app.post('/api/escalations/evaluate', (req, res) => {
+  const actor = resolveFulfilmentActor(req, res, { requireOperational: true });
+  if (!actor) return;
+  const summary = multiStoreFulfilmentService.evaluateSlaEscalations();
+  return res.json({ ok: true, ...summary });
+});
+
+// ============================================================================
+// OPERATIONAL EMPLOYEE REGISTRATION (ZERO SELF-ROLE), PRIVATE KYC VAULT,
+// RESTRICTED BANK/PAYOUT, HR APPROVAL & TWO-STEP TRANSFER APIs
+// ============================================================================
+
+function resolveEmployeeServiceActor(req: express.Request, res: express.Response): EmployeeServiceActor | null {
+  const actor = resolveFulfilmentActor(req, res);
+  if (!actor) return null;
+  return {
+    id: actor.id,
+    name: actor.name,
+    role: actor.role,
+    ipAddress: getClientIp(req),
+  };
+}
+
+// Public Contact Verification OTP for Operational Employee Registration
+app.post('/api/employees/register/send-otp', orderLookupLimiter, (req, res) => {
+  const body = req.body || {};
+  const result = employeeOnboardingService.sendVerificationOtp({
+    channel: body.channel === 'email' ? 'email' : 'mobile',
+    target: String(body.target || ''),
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.post('/api/employees/register/verify-otp', orderLookupLimiter, (req, res) => {
+  const body = req.body || {};
+  const result = employeeOnboardingService.verifyContactOtp({
+    channel: body.channel === 'email' ? 'email' : 'mobile',
+    target: String(body.target || ''),
+    otp: String(body.otp || ''),
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+// Public Operational Employee Self-Registration (STRICTLY ZERO SELF-ROLE SELECTION)
+app.post('/api/employees/register', orderLookupLimiter, (req, res) => {
+  const result = employeeOnboardingService.registerOperationalEmployee(
+    (req.body || {}) as Record<string, unknown>,
+    getClientIp(req)
+  );
+  if (!result.ok) {
+    return res.status(result.status).json({
+      ok: false,
+      error: result.error,
+      rejectedFields: result.rejectedFields,
+    });
+  }
+  return res.status(201).json({
+    ok: true,
+    employee: result.employee,
+    documents: result.documents,
+    bankDetail: result.bankDetail,
+    message:
+      'Application submitted. Your account is pending HR/Admin approval and official role assignment before dashboard access is enabled.',
+  });
+});
+
+// ============================================================================
+// FIREBASE PHONE AUTHENTICATION TOKEN VERIFICATION & MOBILE LOGIN ROUTES
+// ============================================================================
+
+app.post('/api/auth/firebase-phone/verify', orderLookupLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const body = req.body || {};
+  const allowedPurposes = new Set([
+    'customer_login',
+    'customer_registration',
+    'employee_registration',
+    'operational_login',
+  ]);
+  const purpose = allowedPurposes.has(String(body.purpose))
+    ? (String(body.purpose) as
+        | 'customer_login'
+        | 'customer_registration'
+        | 'employee_registration'
+        | 'operational_login')
+    : 'customer_registration';
+
+  const result = await verifyFirebasePhoneIdToken({
+    idToken: String(body.idToken || ''),
+    expectedMobileNumber: body.mobileNumber ? String(body.mobileNumber) : undefined,
+    purpose,
+  });
+
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+
+  if (purpose === 'employee_registration') {
+    employeeOnboardingService.markFirebaseMobileVerified({
+      mobileNumber: result.mobile10,
+      firebaseUid: result.firebaseUid,
+      phoneNumberE164: result.phoneNumberE164,
+    });
+  }
+
+  appendServerAuditLog({
+    userId: result.firebaseUid,
+    userName: result.phoneNumberE164,
+    role: purpose === 'operational_login' || purpose === 'employee_registration' ? 'operational_applicant' : 'customer',
+    eventType: 'auth_login',
+    action: `firebase_phone_verified_${purpose}`,
+    module: 'auth',
+    recordRef: `XXXXXX${result.mobile10.slice(-4)}`,
+    status: 'success',
+    detail: `Verified Firebase Phone Auth ID token for ${purpose}.`,
+    ipAddress: getClientIp(req),
+  });
+
+  return res.json({
+    ok: true,
+    verified: true,
+    firebaseUid: result.firebaseUid,
+    phoneNumberE164: result.phoneNumberE164,
+    mobile10: result.mobile10,
+    phoneVerificationProofToken: result.phoneVerificationProofToken,
+    expiresAt: result.expiresAt,
+  });
+});
+
+app.post('/api/auth/firebase-phone/customer-login', adminAuthLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const body = req.body || {};
+  const verification = await verifyFirebasePhoneIdToken({
+    idToken: String(body.idToken || ''),
+    expectedMobileNumber: body.mobileNumber ? String(body.mobileNumber) : undefined,
+    purpose: 'customer_login',
+  });
+
+  if (!verification.ok) {
+    return res.status(verification.status).json({ ok: false, error: verification.error });
+  }
+
+  const matched = INITIAL_ACCOUNTS.find((acc) => {
+    if (acc.role !== 'customer') return false;
+    return extractIndian10Digits(acc.phone) === verification.mobile10;
+  });
+
+  if (matched && (matched.isActive === false || (matched.accountStatus && matched.accountStatus !== 'active'))) {
+    return res.status(403).json({ ok: false, error: 'Customer account is not active.' });
+  }
+
+  const subject: ServerOrderSubject = {
+    id: matched?.id || `fb_${verification.firebaseUid}`,
+    name: matched?.name || String(body.displayName || 'Verified Customer').trim().slice(0, 80),
+    email: matched?.email || `${verification.mobile10}@phone.jemart.local`,
+    phone: verification.mobile10,
+    role: 'customer',
+    isAuthenticated: true,
+    isActive: true,
+    adminApprovalStatus: 'approved',
+  };
+
+  const token = issueRbacBearerToken(subject);
+  setCrossSubdomainSessionCookie(req, res, token);
+
+  appendServerAuditLog({
+    userId: subject.id,
+    userName: subject.name,
+    role: 'customer',
+    eventType: 'auth_login',
+    action: 'customer_firebase_phone_login',
+    module: 'auth',
+    recordRef: `XXXXXX${verification.mobile10.slice(-4)}`,
+    status: 'success',
+    detail: 'Customer authenticated via Firebase Phone Auth OTP.',
+    ipAddress: getClientIp(req),
+  });
+
+  return res.json({
+    ok: true,
+    token,
+    mobile10: verification.mobile10,
+    phoneNumberE164: verification.phoneNumberE164,
+    firebaseUid: verification.firebaseUid,
+    subject,
+  });
+});
+
+// Operational Employee Login via Firebase Verified Phone Number (Enforces HR Approval Gate)
+app.post('/api/employees/login-phone', orderLookupLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const body = req.body || {};
+  const verification = await verifyFirebasePhoneIdToken({
+    idToken: String(body.idToken || ''),
+    expectedMobileNumber: body.mobileNumber ? String(body.mobileNumber) : undefined,
+    purpose: 'operational_login',
+  });
+
+  if (!verification.ok) {
+    return res.status(verification.status).json({ ok: false, error: verification.error });
+  }
+
+  const result = employeeOnboardingService.authenticateOperationalEmployeeByVerifiedPhone({
+    mobileNumber: verification.mobile10,
+    ipAddress: getClientIp(req),
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({
+      ok: false,
+      code: result.code,
+      error: result.error,
+      employeeStatus: result.employeeStatus,
+    });
+  }
+
+  const token = issueRbacBearerToken({
+    id: result.employee.id,
+    name: result.employee.fullName,
+    email: result.employee.email,
+    phone: result.employee.mobileNumber,
+    role: result.employee.officialRoleId!,
+    additionalRoles: result.employee.additionalRoleIds,
+    outletId: result.assignedStoreIds[0],
+    storeId: result.assignedStoreIds[0],
+    allowedOutletIds: result.assignedStoreIds,
+    allowedWarehouseIds: result.assignedWarehouseIds,
+    isAuthenticated: true,
+    isActive: true,
+    adminApprovalStatus: 'approved',
+  });
+
+  return res.json({
+    ok: true,
+    token,
+    employee: result.employee,
+    assignedRoles: result.assignedRoles,
+    assignedStoreIds: result.assignedStoreIds,
+    assignedWarehouseIds: result.assignedWarehouseIds,
+    phoneNumberE164: verification.phoneNumberE164,
+    firebaseUid: verification.firebaseUid,
+  });
+});
+
+// Operational Employee Login (Enforces HR Approval Gate + Issues Authoritative RBAC Session)
+app.post('/api/employees/login', orderLookupLimiter, (req, res) => {
+  const body = req.body || {};
+  const result = employeeOnboardingService.authenticateOperationalEmployee({
+    identifier: String(body.identifier || body.email || body.mobileNumber || ''),
+    password: String(body.password || ''),
+    ipAddress: getClientIp(req),
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({
+      ok: false,
+      code: result.code,
+      error: result.error,
+      employeeStatus: result.employeeStatus,
+    });
+  }
+
+  const token = issueRbacBearerToken({
+    id: result.employee.id,
+    name: result.employee.fullName,
+    email: result.employee.email,
+    phone: result.employee.mobileNumber,
+    role: result.employee.officialRoleId!,
+    additionalRoles: result.employee.additionalRoleIds,
+    outletId: result.assignedStoreIds[0],
+    storeId: result.assignedStoreIds[0],
+    allowedOutletIds: result.assignedStoreIds,
+    allowedWarehouseIds: result.assignedWarehouseIds,
+    isAuthenticated: true,
+    isActive: true,
+    adminApprovalStatus: 'approved',
+  });
+
+  return res.json({
+    ok: true,
+    token,
+    employee: result.employee,
+    assignedRoles: result.assignedRoles,
+    assignedStoreIds: result.assignedStoreIds,
+    assignedWarehouseIds: result.assignedWarehouseIds,
+  });
+});
+
+// Dynamic RBAC Role Registry (HR/Admin ONLY — never used during employee self-registration)
+app.get('/api/employees/roles-registry', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  if (!['super_admin', 'admin', 'hr_manager', 'hr_staff'].includes(actor.role)) {
+    return res.status(403).json({ ok: false, error: 'HR/Admin permission required to inspect official role registry.' });
+  }
+  return res.json({
+    ok: true,
+    roles: DEFAULT_RBAC_ROLES.filter((r) => r.id !== 'customer').map((r) => ({
+      id: r.id,
+      name: r.name,
+      department: r.department,
+      description: r.description,
+      isHighPrivilege: ['super_admin', 'admin', 'finance_admin', 'finance_manager', 'operations_manager'].includes(r.id),
+    })),
+  });
+});
+
+// Employee Search & Pending Applications Queue
+app.get('/api/employees/search', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const result = employeeOnboardingService.searchEmployees({
+    query: typeof req.query?.q === 'string' ? req.query.q : undefined,
+    status: typeof req.query?.status === 'string' ? req.query.status : undefined,
+    kycStatus: typeof req.query?.kycStatus === 'string' ? req.query.kycStatus : undefined,
+    bankStatus: typeof req.query?.bankStatus === 'string' ? req.query.bankStatus : undefined,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.get('/api/employees/applications', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const result = employeeOnboardingService.searchEmployees({
+    status: typeof req.query?.status === 'string' ? req.query.status : 'all',
+    query: typeof req.query?.q === 'string' ? req.query.q : undefined,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+// Two-Step Employee Transfer Queue
+app.get('/api/employees/transfers', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const result = employeeOnboardingService.listTransferRequests({
+    status: typeof req.query?.status === 'string' ? req.query.status : undefined,
+    employeeId: typeof req.query?.employeeId === 'string' ? req.query.employeeId : undefined,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.post('/api/employees/transfers/:transferId/review', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const decision = String(body.decision || '').toLowerCase() === 'reject' ? 'reject' : 'approve';
+  const result = employeeOnboardingService.reviewTransferRequest({
+    transferId: String(req.params.transferId || '').trim(),
+    decision,
+    remarks: body.remarks ? String(body.remarks) : undefined,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+// Private KYC / Bank Document Signed Viewing & Verification
+app.get('/api/employees/documents/:docId/signed-url', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const result = employeeOnboardingService.issueSignedDocumentUrl({
+    documentId: String(req.params.docId || '').trim(),
+    actor,
+    ttlSeconds: req.query?.ttl ? Number(req.query.ttl) : 300,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.get('/api/employees/documents/:docId/view', (req, res) => {
+  const result = employeeOnboardingService.verifySignedDocumentAccess({
+    documentId: String(req.params.docId || '').trim(),
+    uid: String(req.query?.uid || ''),
+    exp: Number(req.query?.exp || 0),
+    sig: String(req.query?.sig || ''),
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Content-Type', result.mimeType);
+  res.setHeader('Content-Disposition', `inline; filename="${result.fileName.replace(/"/g, '')}"`);
+  return res.send(result.buffer);
+});
+
+app.post('/api/employees/documents/:docId/verify', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = employeeOnboardingService.verifyEmployeeDocument({
+    documentId: String(req.params.docId || '').trim(),
+    decision: body.decision,
+    remarks: body.remarks ? String(body.remarks) : undefined,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+// Restricted Bank Verification (Finance / HR Admin)
+app.post('/api/employees/bank/:bankId/verify', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = employeeOnboardingService.verifyEmployeeBankDetails({
+    bankDetailId: String(req.params.bankId || '').trim(),
+    decision: body.decision,
+    remarks: body.remarks ? String(body.remarks) : undefined,
+    verificationMethod: body.verificationMethod ? String(body.verificationMethod) : undefined,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+// Centralized Employee Profile, Document Upload, Bank Change Request, Approval & Transfer Initiation
+app.get('/api/employees/:id/profile', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const result = employeeOnboardingService.getEmployeeFullProfile({
+    employeeId: String(req.params.id || '').trim(),
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.patch('/api/employees/:id/profile', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const result = employeeOnboardingService.updateEmployeePermittedProfile({
+    employeeId: String(req.params.id || '').trim(),
+    patch: (req.body || {}) as Record<string, unknown>,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.post('/api/employees/:id/documents', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = employeeOnboardingService.uploadEmployeeDocument({
+    employeeId: String(req.params.id || '').trim(),
+    documentCategory: body.documentCategory || 'kyc',
+    documentType: body.documentType,
+    fileName: String(body.fileName || ''),
+    mimeType: String(body.mimeType || ''),
+    base64Content: String(body.base64Content || ''),
+    resubmissionOfDocumentId: body.resubmissionOfDocumentId ? String(body.resubmissionOfDocumentId) : undefined,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json(result);
+});
+
+app.post('/api/employees/:id/bank/change-request', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = employeeOnboardingService.submitBankChangeRequest({
+    employeeId: String(req.params.id || '').trim(),
+    accountHolderName: String(body.accountHolderName || ''),
+    accountNumber: String(body.accountNumber || ''),
+    confirmAccountNumber: String(body.confirmAccountNumber || ''),
+    ifscCode: String(body.ifscCode || ''),
+    bankName: String(body.bankName || ''),
+    branchName: String(body.branchName || ''),
+    changeReason: String(body.changeReason || ''),
+    proofDocumentId: body.proofDocumentId ? String(body.proofDocumentId) : undefined,
+    proofUpload: body.proofUpload,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json(result);
+});
+
+app.post('/api/employees/:id/approval', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = employeeOnboardingService.approveOrRejectEmployeeApplication({
+    employeeId: String(req.params.id || '').trim(),
+    decision: body.decision,
+    employeeCode: body.employeeCode ? String(body.employeeCode) : undefined,
+    department: body.department ? String(body.department) : undefined,
+    designation: body.designation ? String(body.designation) : undefined,
+    officialRoleId: body.officialRoleId ? String(body.officialRoleId) : undefined,
+    additionalRoleIds: Array.isArray(body.additionalRoleIds) ? body.additionalRoleIds : undefined,
+    reportingManagerId: body.reportingManagerId ? String(body.reportingManagerId) : undefined,
+    reportingManagerName: body.reportingManagerName ? String(body.reportingManagerName) : undefined,
+    assignedCity: body.assignedCity ? String(body.assignedCity) : undefined,
+    assignedZone: body.assignedZone ? String(body.assignedZone) : undefined,
+    assignedStoreIds: Array.isArray(body.assignedStoreIds) ? body.assignedStoreIds : undefined,
+    assignedWarehouseIds: Array.isArray(body.assignedWarehouseIds) ? body.assignedWarehouseIds : undefined,
+    employmentType: body.employmentType,
+    joiningDate: body.joiningDate ? String(body.joiningDate) : undefined,
+    customPermissions: body.customPermissions,
+    remarks: body.remarks ? String(body.remarks) : undefined,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.post('/api/employees/:id/transfers', (req, res) => {
+  const actor = resolveEmployeeServiceActor(req, res);
+  if (!actor) return;
+  const body = req.body || {};
+  const result = employeeOnboardingService.initiateTransferRequest({
+    employeeId: String(req.params.id || '').trim(),
+    changeTypes: Array.isArray(body.changeTypes) ? body.changeTypes : [],
+    proposed: body.proposed || {},
+    effectiveDate: String(body.effectiveDate || new Date().toISOString().slice(0, 10)),
+    reason: String(body.reason || ''),
+    supportingDocumentId: body.supportingDocumentId ? String(body.supportingDocumentId) : undefined,
+    actor,
+  });
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.status(201).json(result);
 });
 
 // JSON 404 fallback for unmatched /api/* endpoints (never return raw HTML to API callers)
@@ -7689,17 +9601,51 @@ app.use(
 
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
-    const vitePkg = 'vite';
-    const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: false,
-        ws: false,
-      },
-      appType: 'spa',
+    let viteInstance: any = null;
+    let viteInitPromise: Promise<any> | null = null;
+
+    const getViteInstance = () => {
+      if (viteInstance) return Promise.resolve(viteInstance);
+      if (!viteInitPromise) {
+        viteInitPromise = (async () => {
+          const vitePkg = 'vite';
+          const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
+          const created = await createViteServer({
+            server: {
+              middlewareMode: true,
+              hmr: false,
+              ws: false,
+              allowedHosts: true,
+              watch: process.env.DISABLE_HMR === 'true' ? null : undefined,
+            },
+            appType: 'spa',
+          });
+          viteInstance = created;
+          return created;
+        })().catch((err) => {
+          viteInitPromise = null;
+          console.error('Vite dev middleware initialization failed:', err);
+          throw err;
+        });
+      }
+      return viteInitPromise;
+    };
+
+    // Warm up Vite middleware in the background without blocking port binding
+    void getViteInstance().catch(() => {});
+
+    app.use(async (req: RequestWithDomain, res, next) => {
+      const url = req.originalUrl || req.url || '/';
+      if (url.startsWith('/api') || url.startsWith('/.well-known')) {
+        return next();
+      }
+      try {
+        const vite = await getViteInstance();
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
     });
-    app.use(vite.middlewares);
 
     // Fallback for HTML5 SPA routing in dev mode (Express 5 compatible)
     app.use(async (req: RequestWithDomain, res, next) => {
@@ -7709,13 +9655,14 @@ async function startServer() {
         return next();
       }
       try {
+        const vite = await getViteInstance();
         const indexPath = path.resolve(__dirname, 'index.html');
         let template = fs.readFileSync(indexPath, 'utf-8');
         template = await vite.transformIndexHtml(url, template);
         const statusCode = req.domainContext?.resolutionStatus === 'unknown_domain' ? 404 : 200;
         res.status(statusCode).set({ 'Content-Type': 'text/html' }).end(template);
       } catch (e) {
-        vite.ssrFixStacktrace(e as Error);
+        if (viteInstance) viteInstance.ssrFixStacktrace(e as Error);
         next(e);
       }
     });

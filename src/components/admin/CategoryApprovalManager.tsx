@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { MANDATORY_EAN_FORMAT_FIELD } from '../../data/categoryFormatsData';
 import { normalizeEanNumbers } from '../../utils/ean';
 import { EanNumbersInputSection } from './EanNumbersInputSection';
@@ -201,6 +202,7 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
     addProduct,
     submitProductForApproval,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin';
 
@@ -317,9 +319,17 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
 
   // Delete Format
   const handleDeleteFormat = (format: CategoryListingFormat) => {
-    const res = deleteCategoryFormat(format.id);
-    setStatusMsg({ type: res.success ? 'success' : 'error', text: res.message });
-    setTimeout(() => setStatusMsg(null), 4000);
+    confirmAction({
+      action: `delete category listing format "${format.formatTitle}"`,
+      module: 'category_management',
+      targetId: format.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = deleteCategoryFormat(format.id);
+        setStatusMsg({ type: res.success ? 'success' : 'error', text: res.message });
+        setTimeout(() => setStatusMsg(null), 4000);
+      },
+    });
   };
 
   // Add Field inside Format Editor
@@ -384,39 +394,48 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
     const subCatObj = matchedCat?.subCategories?.find((sc) => sc.id === fmtSubCategoryId);
     const finalSubCatName = fmtSubCategoryName.trim() || subCatObj?.name || undefined;
 
-    if (editingFormatId) {
-      const res = updateCategoryFormat(editingFormatId, {
-        categoryId: finalCatId,
-        categoryName: finalCatName,
-        subCategoryId: fmtSubCategoryId || undefined,
-        subCategoryName: finalSubCatName,
-        formatTitle: fmtTitle.trim(),
-        description: fmtDescription.trim(),
-        defaultHsnCode: fmtHsnCode.trim() || '8528',
-        defaultGstRate: Number(fmtGstRate) || 18,
-        fields: fmtFields,
-        updatedBy: isSuperAdmin ? 'Super Admin' : currentUser.name,
-      });
-      setStatusMsg({ type: 'success', text: res.message });
-    } else {
-      const res = createCategoryFormat({
-        categoryId: finalCatId,
-        categoryName: finalCatName,
-        subCategoryId: fmtSubCategoryId || undefined,
-        subCategoryName: finalSubCatName,
-        formatTitle: fmtTitle.trim(),
-        description: fmtDescription.trim(),
-        defaultHsnCode: fmtHsnCode.trim() || '8528',
-        defaultGstRate: Number(fmtGstRate) || 18,
-        fields: fmtFields,
-        isActive: true,
-        updatedBy: isSuperAdmin ? 'Super Admin' : currentUser.name,
-      });
-      setStatusMsg({ type: res.success ? 'success' : 'error', text: res.message });
-    }
+    confirmAction({
+      action: editingFormatId
+        ? `update category listing format "${fmtTitle.trim()}"`
+        : `create category listing format "${fmtTitle.trim()}"`,
+      module: 'category_management',
+      targetId: editingFormatId || finalCatId,
+      onConfirm: () => {
+        if (editingFormatId) {
+          const res = updateCategoryFormat(editingFormatId, {
+            categoryId: finalCatId,
+            categoryName: finalCatName,
+            subCategoryId: fmtSubCategoryId || undefined,
+            subCategoryName: finalSubCatName,
+            formatTitle: fmtTitle.trim(),
+            description: fmtDescription.trim(),
+            defaultHsnCode: fmtHsnCode.trim() || '8528',
+            defaultGstRate: Number(fmtGstRate) || 18,
+            fields: fmtFields,
+            updatedBy: isSuperAdmin ? 'Super Admin' : currentUser.name,
+          });
+          setStatusMsg({ type: 'success', text: res.message });
+        } else {
+          const res = createCategoryFormat({
+            categoryId: finalCatId,
+            categoryName: finalCatName,
+            subCategoryId: fmtSubCategoryId || undefined,
+            subCategoryName: finalSubCatName,
+            formatTitle: fmtTitle.trim(),
+            description: fmtDescription.trim(),
+            defaultHsnCode: fmtHsnCode.trim() || '8528',
+            defaultGstRate: Number(fmtGstRate) || 18,
+            fields: fmtFields,
+            isActive: true,
+            updatedBy: isSuperAdmin ? 'Super Admin' : currentUser.name,
+          });
+          setStatusMsg({ type: res.success ? 'success' : 'error', text: res.message });
+        }
 
-    setShowFormatEditor(false);
-    setTimeout(() => setStatusMsg(null), 4000);
+        setShowFormatEditor(false);
+        setTimeout(() => setStatusMsg(null), 4000);
+      },
+    });
   };
 
   // Open Store Product Upload Form for a Selected Category Format
@@ -613,27 +632,36 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
       sellerListings: [initialSellerListing],
     };
 
-    if (isSuperAdmin) {
-      addProduct(productPayload);
-      setStatusMsg({
-        type: 'success',
-        text: `Product "${prodName}" published directly using ${uploadingFormat.formatTitle}!`,
-      });
-    } else {
-      const res = submitProductForApproval(productPayload, {
-        userId: currentUser.id || 'usr_store',
-        userName: currentUser.name || 'Store Manager',
-        role: currentRole,
-        storeName: outlet.name,
-      });
-      setStatusMsg({
-        type: 'success',
-        text: res.message,
-      });
-    }
+    confirmAction({
+      action: isSuperAdmin
+        ? `publish product "${prodName}"`
+        : `submit product "${prodName}" for approval`,
+      module: 'category_management',
+      targetId: productPayload.sku,
+      onConfirm: () => {
+        if (isSuperAdmin) {
+          addProduct(productPayload);
+          setStatusMsg({
+            type: 'success',
+            text: `Product "${prodName}" published directly using ${uploadingFormat.formatTitle}!`,
+          });
+        } else {
+          const res = submitProductForApproval(productPayload, {
+            userId: currentUser.id || 'usr_store',
+            userName: currentUser.name || 'Store Manager',
+            role: currentRole,
+            storeName: outlet.name,
+          });
+          setStatusMsg({
+            type: 'success',
+            text: res.message,
+          });
+        }
 
-    setUploadingFormat(null);
-    setTimeout(() => setStatusMsg(null), 5000);
+        setUploadingFormat(null);
+        setTimeout(() => setStatusMsg(null), 5000);
+      },
+    });
   };
 
   const filteredCategories = businessCategories.filter((cat) => {
@@ -690,47 +718,63 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
     e.preventDefault();
     if (!name || !code) return;
 
-    createBusinessCategory({
-      name,
-      code,
-      slug: slug || name.toLowerCase().replace(/\s+/g, '-'),
-      iconName: 'Package',
-      description,
-      customAttributes: [
-        {
-          id: 'attr_1',
-          name: 'Brand Warranty Period',
-          type: 'select',
-          required: true,
-          options: ['6 Months', '1 Year', '2 Years'],
-        },
-        { id: 'attr_2', name: 'Color Finish', type: 'text', required: false },
-      ],
-      requiresBatchNumber,
-      requiresExpiryDate,
-      requiresPrescription,
-      requiresEanBarcode,
-      defaultGstRate: Number(defaultGstRate),
-      returnWindowDays: Number(returnWindowDays),
-      defaultCommissionPercent: Number(defaultCommission),
-      approvalStatus: isSuperAdmin ? 'approved' : 'submitted',
-      proposedBy: isSuperAdmin ? 'Super Admin' : 'Store Manager',
-      approvedBy: isSuperAdmin ? 'Super Admin' : undefined,
-      isActive: true,
-    });
+    confirmAction({
+      action: `${isSuperAdmin ? 'create' : 'propose'} business category "${name.trim()}"`,
+      module: 'category_management',
+      targetId: code.trim(),
+      onConfirm: () => {
+        createBusinessCategory({
+          name,
+          code,
+          slug: slug || name.toLowerCase().replace(/\s+/g, '-'),
+          iconName: 'Package',
+          description,
+          customAttributes: [
+            {
+              id: 'attr_1',
+              name: 'Brand Warranty Period',
+              type: 'select',
+              required: true,
+              options: ['6 Months', '1 Year', '2 Years'],
+            },
+            { id: 'attr_2', name: 'Color Finish', type: 'text', required: false },
+          ],
+          requiresBatchNumber,
+          requiresExpiryDate,
+          requiresPrescription,
+          requiresEanBarcode,
+          defaultGstRate: Number(defaultGstRate),
+          returnWindowDays: Number(returnWindowDays),
+          defaultCommissionPercent: Number(defaultCommission),
+          approvalStatus: isSuperAdmin ? 'approved' : 'submitted',
+          proposedBy: isSuperAdmin ? 'Super Admin' : 'Store Manager',
+          approvedBy: isSuperAdmin ? 'Super Admin' : undefined,
+          isActive: true,
+        });
 
-    setShowCreateModal(false);
-    setName('');
-    setCode('');
-    setSlug('');
-    setDescription('');
+        setShowCreateModal(false);
+        setName('');
+        setCode('');
+        setSlug('');
+        setDescription('');
+      },
+    });
   };
 
   const handleUpdateStatus = (status: CategoryApprovalStatus) => {
     if (!reviewingCategory) return;
-    updateCategoryApprovalStatus(reviewingCategory.id, status, reviewNote);
-    setReviewingCategory(null);
-    setReviewNote('');
+    const targetCategory = reviewingCategory;
+    confirmAction({
+      action: `set category "${targetCategory.name}" status to ${status.replace('_', ' ')}`,
+      module: 'category_management',
+      targetId: targetCategory.id,
+      variant: status === 'rejected' ? 'danger' : 'default',
+      onConfirm: () => {
+        updateCategoryApprovalStatus(targetCategory.id, status, reviewNote);
+        setReviewingCategory(null);
+        setReviewNote('');
+      },
+    });
   };
 
   return (

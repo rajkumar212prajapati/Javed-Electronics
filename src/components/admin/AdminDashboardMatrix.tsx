@@ -621,19 +621,9 @@ export const AdminDashboardMatrix: React.FC = () => {
       <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
-              <span className="font-medium text-slate-700">Executive Matrix</span>
-              <span aria-hidden="true">·</span>
-              <span>15-day window</span>
-              <span aria-hidden="true">·</span>
-              <span>Cancelled auto-delete daily</span>
-            </div>
-            <h2 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight mt-1">
-              Admin Dashboard Matrix — Operations, WMS, RTO &amp; Profit/Loss
+            <h2 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">
+              Operations &amp; P&amp;L Matrix
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Real-time overview of DEQ value, adjustments, putaway, receiving, active stores &amp; sales, live visitors, store-wise/day-wise RTO %, P&amp;L, and Admin commission.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">

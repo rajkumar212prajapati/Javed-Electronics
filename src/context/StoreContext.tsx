@@ -1,5 +1,15 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import {
+  CustomerSelectedLocation,
+  LocationServiceabilityResult,
+  SavedFavoriteLocation,
+  evaluateOutletsForLocation,
+} from '../utils/locationServiceability';
 import { getOrderItemReturnBlockInfo } from '../utils/warrantyPolicy';
+import {
+  fetchDynamicCategoriesFromSupabase,
+  mergeSupabaseCategoriesWithExisting,
+} from '../services/categoryCatalogService';
 import {
   DEFAULT_SERVICE_CATEGORIES,
   DEFAULT_SERVICE_TERMS,
@@ -45,6 +55,11 @@ import {
 } from '../services/deviceService';
 import { triggerWhatsAppAutomationEvent } from '../services/whatsappCrmService';
 import {
+  recordStorefrontAffiliateConversion,
+  syncStorefrontAffiliateOrderStatus,
+  trackStorefrontAffiliateFunnel,
+} from '../services/affiliateService';
+import {
   PermissionAction,
   RbacAuditEventType,
   RbacAuditLogEntry,
@@ -57,6 +72,7 @@ import {
   RbacSubject,
   RolePermissionMatrix,
 } from '../types/rbac';
+import { PosStaffMember, PosStaffRole } from '../types/pos';
 import {
   ActiveStoreMode,
   ServiceCategoryItem,
@@ -460,6 +476,22 @@ interface StoreContextType {
     otpCode: string,
     activeSessionOtp?: string
   ) => { success: boolean; message: string; user?: UserProfile };
+  loginCustomerByVerifiedPhone: (
+    phone10: string,
+    firebaseUid?: string
+  ) => { success: boolean; message: string; user?: UserProfile };
+  loginOperationalByVerifiedPhone: (
+    phone10: string
+  ) => { success: boolean; message: string; user?: UserProfile };
+  completeOperationalServerLogin: (payload: {
+    id: string;
+    name: string;
+    email?: string;
+    phone?: string;
+    role: string;
+    additionalRoles?: string[];
+    storeId?: string;
+  }) => { success: boolean; message: string; role?: Role };
   registerCustomer: (data: { name: string; email: string; phone: string; isMobileOnWhatsapp?: boolean; whatsappNumber?: string; password: string; state?: string; district?: string; city?: string; pincode?: string; addressLine?: string }) => { success: boolean; message: string; user?: UserProfile };
   initiateCustomerSignupOtp: (data: { name: string; email: string; phone: string; isMobileOnWhatsapp?: boolean; whatsappNumber?: string; password: string; state?: string; district?: string; city?: string; pincode?: string; addressLine?: string }) => { success: boolean; message: string; otpCode?: string; resendSeconds?: number };
   resendCustomerSignupOtp: (email: string) => { success: boolean; message: string; otpCode?: string; resendSeconds?: number };
@@ -512,6 +544,12 @@ interface StoreContextType {
   activeOutletId: string;
   setActiveOutletId: (id: string) => void;
   activeOutlet: Outlet | undefined;
+  customerLocation: CustomerSelectedLocation | null;
+  setCustomerLocation: (loc: CustomerSelectedLocation | null) => void;
+  locationServiceability: LocationServiceabilityResult;
+  savedLocations: SavedFavoriteLocation[];
+  saveFavoriteLocation: (loc: Omit<SavedFavoriteLocation, 'id' | 'createdAt'>) => SavedFavoriteLocation;
+  removeFavoriteLocation: (id: string) => void;
   createOutlet: (outlet: Omit<Outlet, 'id' | 'createdAt'>) => { success: boolean; message: string; outlet?: Outlet };
   updateOutlet: (outlet: Outlet) => { success: boolean; message: string };
   deleteOutlet: (id: string) => {
@@ -707,6 +745,9 @@ interface StoreContextType {
     };
     deferPaymentProof?: boolean;
     pickupCounterId?: string;
+    pickupOutletId?: string;
+    pickupDate?: string;
+    pickupSlotLabel?: string;
     itemPickupLocations?: ItemPickupAssignment[];
   }) => Promise<Order>;
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string, updatedBy?: string) => void;
@@ -1842,9 +1883,41 @@ interface StoreContextType {
     productIds?: string[]
   ) => { success: boolean; message: string; clampedCount: number };
 
-  // Service Store Mode Switcher (Sale Store <-> Service Store) & Complete Service Lifecycle
+  // Service Store & Store Pickup QR Mode Switcher
   activeStoreMode: ActiveStoreMode;
   setActiveStoreMode: (mode: ActiveStoreMode) => void;
+  pickupStoreQrOutletId: string | null;
+  setPickupStoreQrOutletId: (outletId: string | null) => void;
+  findCustomerByPhone: (phone10: string) => { exists: boolean; name?: string; isCustomer?: boolean };
+  loginOrRegisterPickupCustomer: (payload: {
+    phone: string;
+    name?: string;
+  }) => Promise<{ success: boolean; message: string; isNewUser?: boolean; user?: UserProfile }>;
+  posStaffMembers: PosStaffMember[];
+  addPosStaffMember: (payload: {
+    name: string;
+    phone: string;
+    role: PosStaffRole;
+    outletId: string;
+    pin?: string;
+  }) => { success: boolean; message: string; member?: PosStaffMember };
+  updatePosStaffRole: (staffId: string, role: PosStaffRole) => void;
+  removePosStaffMember: (staffId: string) => void;
+  quickListPosProduct: (payload: {
+    ean: string;
+    name: string;
+    imageUrl: string;
+    sellingPrice: number;
+    mrp?: number;
+    openingStock: number;
+    outletId: string;
+    outletName: string;
+    isLooseItem?: boolean;
+    saleUnit?: Product['saleUnit'];
+    gstRate?: number;
+    brand?: string;
+    categoryId?: ProductCategory;
+  }) => { success: boolean; message: string; product?: Product };
   serviceCategories: ServiceCategoryItem[];
   addServiceCategory: (payload: {
     name: string;
@@ -3083,6 +3156,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [activeOutletId, setActiveOutletId] = useState<string>(() => {
     return localStorage.getItem(`${STORAGE_KEY_PREFIX}activeOutletId`) || 'out_hazratganj';
+  });
+
+  const [customerLocation, setCustomerLocationState] = useState<CustomerSelectedLocation | null>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}customer_location`);
+      if (!saved) return null;
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
+        return parsed as CustomerSelectedLocation;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [savedLocations, setSavedLocations] = useState<SavedFavoriteLocation[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}saved_locations`);
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? (parsed as SavedFavoriteLocation[]) : [];
+    } catch {
+      return [];
+    }
   });
 
   const [ownershipModels, setOwnershipModels] = useState<OutletOwnershipRules[]>(() => {
@@ -4446,6 +4544,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}categories`, JSON.stringify(categories));
   }, [categories]);
 
+  // Dynamically fetch active storefront categories & subcategories from Supabase when configured
+  useEffect(() => {
+    let active = true;
+    void fetchDynamicCategoriesFromSupabase()
+      .then((res) => {
+        if (!active || res.source !== 'supabase' || res.categories.length === 0) return;
+        setCategories((prev) => mergeSupabaseCategoriesWithExisting(res.categories, prev));
+      })
+      .catch(() => {
+        // Keep existing store categories cleanly when Supabase is unreachable or unconfigured
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}outlets`, JSON.stringify(outlets));
   }, [outlets]);
@@ -4852,6 +4966,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       escalatedSessionId: null,
     });
 
+    // Track affiliate add-to-cart funnel event when visitor arrived via referral link
+    trackStorefrontAffiliateFunnel('add_to_cart');
+
     return {
       success: true,
       message: `Added ${product.name} to cart.`,
@@ -5127,6 +5244,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     deferPaymentProof?: boolean;
     pickupCounterId?: string;
+    pickupOutletId?: string;
+    pickupDate?: string;
+    pickupSlotLabel?: string;
     itemPickupLocations?: ItemPickupAssignment[];
   }): Promise<Order> => {
     // 0. Surge Throttling Protection Check
@@ -5454,8 +5574,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const generatedCustomerCode8Digit = Math.floor(10000000 + Math.random() * 90000000).toString();
     const generatedRiderCode8Digit = Math.floor(10000000 + Math.random() * 90000000).toString();
 
+    const resolvedOutlet =
+      (payload.deliveryType === 'store_pickup' && payload.pickupOutletId
+        ? outlets.find((o) => o.id === payload.pickupOutletId)
+        : undefined) || activeOutlet;
+
     const matchingCounters = pickupCounters.filter(
-      (c) => c.isActive && (!c.outletId || c.outletId === (activeOutlet?.id || 'OUTLET-NALASOPARA-MAIN'))
+      (c) => c.isActive && (!c.outletId || c.outletId === (resolvedOutlet?.id || 'OUTLET-NALASOPARA-MAIN'))
     );
     const chosenCounter =
       (payload.pickupCounterId ? pickupCounters.find((c) => c.id === payload.pickupCounterId) : undefined) ||
@@ -5480,19 +5605,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       userId: currentUser?.id,
       invoiceNumber,
       createdAt: nowIso,
-      outletId: activeOutlet?.id,
-      outletName: activeOutlet?.name,
+      outletId: resolvedOutlet?.id,
+      outletName: resolvedOutlet?.name,
       deliveryCode: generatedDeliveryCode,
       pickupCounterId: chosenCounter?.id,
       pickupCounterNumber: chosenCounter?.counterNumber || 'Counter #1',
       pickupCounterName: chosenCounter?.counterName || 'Customer Express Pickup Desk',
       pickupStoreCompleteAddress:
         chosenCounter?.completeAddress ||
-        `${activeOutlet?.address || 'Shop 09, Sai Dham Building, Near Achole Talav'}, ${activeOutlet?.city || 'Nalasopara East'}, ${activeOutlet?.pincode || '401209'}`,
+        `${resolvedOutlet?.address || 'Shop 09, Sai Dham Building, Near Achole Talav'}, ${resolvedOutlet?.city || 'Nalasopara East'}, ${resolvedOutlet?.pincode || '401209'}`,
       pickupStoreContactPerson:
-        chosenCounter?.contactPerson || activeOutlet?.managerName || 'Imran Siddiqui (Store Counter Head)',
+        chosenCounter?.contactPerson || resolvedOutlet?.managerName || 'Store Counter Head',
       pickupStoreContactPhone:
-        chosenCounter?.contactPhone || settings.phone || '+91 98390 11223',
+        chosenCounter?.contactPhone || resolvedOutlet?.managerPhone || resolvedOutlet?.ownerPhone || settings.phone || '+91 98390 11223',
+      pickupDate: payload.deliveryType === 'store_pickup' ? payload.pickupDate : undefined,
+      pickupSlotLabel: payload.deliveryType === 'store_pickup' ? payload.pickupSlotLabel : undefined,
       itemPickupLocations:
         payload.deliveryType === 'store_pickup' && payload.itemPickupLocations && payload.itemPickupLocations.length > 0
           ? payload.itemPickupLocations
@@ -5662,6 +5789,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // Clear cart
     clearCart();
+
+    // Non-blocking influencer/affiliate purchase attribution & commission calculation
+    trackStorefrontAffiliateFunnel('checkout');
+    const priorCustomerOrdersCount = orders.filter(
+      (o) =>
+        (currentUser?.id && o.userId === currentUser.id) ||
+        (currentCustomerPhone && o.customer?.phone === currentCustomerPhone)
+    ).length;
+    void recordStorefrontAffiliateConversion({
+      orderId: newOrder.id,
+      customerId: newOrder.userId || newOrder.customer.id,
+      customerName: newOrder.customer.name,
+      customerPhone: newOrder.customer.phone,
+      customerEmail: newOrder.customer.email,
+      orderTotal: newOrder.finalTotal,
+      paymentMethod: newOrder.paymentMethod,
+      couponCode: newOrder.couponCode,
+      isFirstCustomerOrder: priorCustomerOrdersCount === 0,
+      branchId: newOrder.outletId,
+      orderTimestamp: newOrder.createdAt,
+      items: newOrder.items.map((item) => {
+        const matchedProd = products.find((p) => p.id === item.productId);
+        const matchedCat = matchedProd
+          ? categories.find((c) => c.id === matchedProd.categoryId)?.name
+          : undefined;
+        return {
+          productId: item.productId,
+          productName: item.productName,
+          category: matchedCat || matchedProd?.categoryId || 'Electronics',
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: item.total,
+        };
+      }),
+    });
 
     // Auto-route order to COCO Warehouse WMS & generate walking picklist
     try {
@@ -5897,6 +6059,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           // Non-blocking: never interfere with core order status updates
         });
       }
+    }
+
+    // Non-blocking affiliate commission lifecycle sync when order is delivered, cancelled, or returned
+    if (targetOrder && (newStatus === 'delivered' || newStatus === 'cancelled' || newStatus === 'returned')) {
+      void syncStorefrontAffiliateOrderStatus(targetOrder.id, newStatus);
     }
   };
 
@@ -6165,6 +6332,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     setActiveModal(modal);
   };
+
+  const setActiveModalSafeRef = useRef(setActiveModalSafe);
+  setActiveModalSafeRef.current = setActiveModalSafe;
+  const setActiveModalStable = useCallback((modal: string | null) => {
+    setActiveModalSafeRef.current(modal);
+  }, []);
 
   // Clear selected order immediately if user signs out or loses ownership
   useEffect(() => {
@@ -9061,6 +9234,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const normalizedEans = normalizeEanNumbers(newProd.eanNumbers, newProd.barcode);
 
+    const isPosOnlyListing = Boolean(newProd.listedViaPos && newProd.showOnStorefront !== true);
+
     const product: Product = {
       ...newProd,
       id: newId,
@@ -9074,9 +9249,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             minStockLevel: newProd.stock?.minStockLevel || 3,
           }
         : newProd.stock,
-      approvalStatus: isStoreRole ? 'pending' : (newProd.approvalStatus || 'approved'),
-      status: isStoreRole ? 'draft' : (newProd.status || 'published'),
-      approvalFeedback: isStoreRole
+      approvalStatus: isPosOnlyListing
+        ? 'approved'
+        : isStoreRole
+        ? 'pending'
+        : (newProd.approvalStatus || 'approved'),
+      status: isPosOnlyListing
+        ? 'published'
+        : isStoreRole
+        ? 'draft'
+        : (newProd.status || 'published'),
+      listedViaPos: newProd.listedViaPos ?? false,
+      showOnStorefront: isPosOnlyListing ? false : (newProd.showOnStorefront ?? true),
+      approvalFeedback: isPosOnlyListing
+        ? 'POS-only item — Hidden from online storefront.'
+        : isStoreRole
         ? 'New product created by Store — Pending Catalogue Manager review & approval.'
         : newProd.approvalFeedback,
       submittedBy: isStoreRole
@@ -9104,8 +9291,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           quantity: product.stock.onHand,
           previousStock: 0,
           newStock: product.stock.onHand,
-          referenceId: 'PO-NEW-ITEM',
-          note: 'Opening stock entry by Store',
+          referenceId: isPosOnlyListing ? 'POS-QUICK-LIST' : 'PO-NEW-ITEM',
+          note: isPosOnlyListing ? 'Opening stock entry via POS Quick List' : 'Opening stock entry by Store',
           timestamp: new Date().toISOString(),
           staffName: currentUser.name || 'Store Manager',
           outletId: activeOutlet?.id,
@@ -9115,8 +9302,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ]);
     }
 
-    // Trigger New Product Uploaded Notification
-    if (product.status === 'published' && product.approvalStatus !== 'pending') {
+    // Trigger New Product Uploaded Notification only for storefront-visible products
+    if (
+      !isPosOnlyListing &&
+      product.showOnStorefront !== false &&
+      product.status === 'published' &&
+      product.approvalStatus !== 'pending'
+    ) {
       const displayPrice = product.dealPrice && product.dealPrice > 0 ? product.dealPrice : product.regularPrice;
       pushStoreNotification({
         type: 'new_product',
@@ -10515,6 +10707,324 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   };
 
+  const loginCustomerByVerifiedPhone = (
+    phone10: string,
+    _firebaseUid?: string
+  ): { success: boolean; message: string; user?: UserProfile } => {
+    const clean10 = phone10.replace(/\D/g, '').slice(-10);
+    if (clean10.length !== 10) {
+      return { success: false, message: 'A verified 10-digit mobile number is required.' };
+    }
+
+    const account = accounts.find(
+      (acc) => acc.phone.replace(/\D/g, '').slice(-10) === clean10
+    );
+
+    if (!account) {
+      return {
+        success: false,
+        message: 'No customer account found for this verified mobile number. Please switch to Customer Register to create an account.',
+      };
+    }
+
+    if (account.role !== 'customer') {
+      return {
+        success: false,
+        message: 'Operational & Staff accounts must sign in from the separate Operational Login page.',
+      };
+    }
+
+    const effectiveStatus: AccountStatus =
+      account.accountStatus || (account.isActive === false ? 'suspended' : 'active');
+    if (effectiveStatus === 'terminated') {
+      return {
+        success: false,
+        message: `Account Terminated: ${account.sanction?.reason || 'Access revoked.'}`,
+      };
+    }
+    if (effectiveStatus === 'suspended' || effectiveStatus === 'on_hold' || !account.isActive) {
+      return {
+        success: false,
+        message: `Account is currently ${effectiveStatus.replace('_', ' ')}. Please contact support.`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === account.id ? { ...a, lastLoginAt: nowIso } : a))
+    );
+    clearOpaqueOrderTokens();
+    setSelectedOrderForModal(null);
+
+    const isSeededInitialUser =
+      account.email.toLowerCase() === INITIAL_USER.email.toLowerCase();
+
+    const profile: UserProfile = {
+      id: account.id,
+      name: account.name,
+      email: account.email,
+      phone: account.phone,
+      isMobileOnWhatsapp: account.isMobileOnWhatsapp,
+      whatsappNumber: account.whatsappNumber,
+      role: 'customer',
+      storeId: account.outletId,
+      posCounterCode: account.posCounterCode,
+      referralCode:
+        account.referralCode ||
+        `JAVED-${account.name.slice(0, 3).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
+      savedAddresses: isSeededInitialUser ? INITIAL_USER.savedAddresses : [],
+      rewardBalance: account.rewardBalance ?? (isSeededInitialUser ? INITIAL_USER.rewardBalance : 0),
+      jeCashBalance: isSeededInitialUser ? INITIAL_USER.jeCashBalance : 0,
+    };
+
+    setCurrentUser(profile);
+    setCurrentRoleState('customer');
+    setIsAuthenticated(true);
+    setOrderSecurityNotice(null);
+
+    logRbacAudit({
+      eventType: 'auth_login',
+      action: 'auth.firebase_phone_login',
+      module: 'auth',
+      recordRef: account.email,
+      status: 'success',
+      detail: `Customer "${account.name}" authenticated via Firebase Mobile OTP.`,
+      actorOverride: {
+        id: account.id,
+        name: account.name,
+        role: 'customer',
+        effectiveRoles: ['customer'],
+      },
+    });
+
+    void registerDeviceLoginSession({
+      userId: account.id,
+      userName: account.name,
+      userEmail: account.email,
+      userRole: 'customer',
+      eventKind: 'login',
+    });
+
+    return {
+      success: true,
+      message: `Mobile verified! Welcome back, ${account.name}.`,
+      user: profile,
+    };
+  };
+
+  const loginOperationalByVerifiedPhone = (
+    phone10: string
+  ): { success: boolean; message: string; user?: UserProfile } => {
+    const clean10 = phone10.replace(/\D/g, '').slice(-10);
+    if (clean10.length !== 10) {
+      return { success: false, message: 'A verified 10-digit mobile number is required.' };
+    }
+
+    const account = accounts.find(
+      (acc) => acc.phone.replace(/\D/g, '').slice(-10) === clean10
+    );
+
+    if (!account) {
+      return {
+        success: false,
+        message: 'No operational account found for this verified mobile number.',
+      };
+    }
+
+    if (account.role === 'customer') {
+      return {
+        success: false,
+        message: 'Customer accounts cannot sign in here. Please use the separate Customer Login page.',
+      };
+    }
+
+    if (account.role !== 'super_admin') {
+      if (account.adminApprovalStatus === 'pending_admin_approval') {
+        return {
+          success: false,
+          message: 'Pending Super Admin / HR Approval before operational sign in.',
+        };
+      }
+      if (account.adminApprovalStatus === 'rejected') {
+        return {
+          success: false,
+          message: `Account Access Rejected: ${account.rejectedByAdminReason || 'Contact Admin.'}`,
+        };
+      }
+    }
+
+    const effectiveStatus: AccountStatus =
+      account.accountStatus || (account.isActive === false ? 'suspended' : 'active');
+    if (!account.isActive || ['terminated', 'suspended', 'on_hold'].includes(effectiveStatus)) {
+      return {
+        success: false,
+        message: `Operational account is ${effectiveStatus.replace('_', ' ')}.`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === account.id ? { ...a, lastLoginAt: nowIso } : a))
+    );
+    clearOpaqueOrderTokens();
+    setSelectedOrderForModal(null);
+
+    const profile: UserProfile = {
+      id: account.id,
+      name: account.name,
+      email: account.email,
+      phone: account.phone,
+      isMobileOnWhatsapp: account.isMobileOnWhatsapp,
+      whatsappNumber: account.whatsappNumber,
+      role: account.role,
+      storeId: account.outletId,
+      posCounterCode: account.posCounterCode,
+      referralCode:
+        account.referralCode ||
+        `JAVED-${account.name.slice(0, 3).toUpperCase()}${Math.floor(100 + Math.random() * 900)}`,
+      savedAddresses: [],
+      rewardBalance: account.rewardBalance ?? 0,
+      jeCashBalance: 0,
+      additionalRoles: account.additionalRoles,
+      department: account.department,
+      allowedDepartments: account.allowedDepartments,
+      allowedOutletIds: account.allowedOutletIds,
+      allowedWarehouseIds: account.allowedWarehouseIds,
+      temporaryGrants: account.temporaryGrants,
+      linkedRiderId: account.linkedRiderId,
+    };
+
+    setCurrentUser(profile);
+    setCurrentRoleState(account.role);
+    if (account.outletId) {
+      setActiveOutletId(account.outletId);
+    }
+    setIsAuthenticated(true);
+    setOrderSecurityNotice(null);
+    setIsOperationalView(true);
+    setIsPartnerPortalOpen(false);
+
+    logRbacAudit({
+      eventType: 'auth_login',
+      action: 'auth.operational_firebase_phone_login',
+      module: 'auth',
+      recordRef: account.email,
+      status: 'success',
+      detail: `Operational user "${account.name}" authenticated via Firebase Mobile OTP.`,
+      actorOverride: {
+        id: account.id,
+        name: account.name,
+        role: account.role,
+        effectiveRoles: [account.role, ...(account.additionalRoles || [])],
+      },
+    });
+
+    void registerDeviceLoginSession({
+      userId: account.id,
+      userName: account.name,
+      userEmail: account.email,
+      userRole: account.role,
+      eventKind: 'login',
+    });
+
+    return {
+      success: true,
+      message: `Mobile verified! Welcome back, ${account.name}.`,
+      user: profile,
+    };
+  };
+
+  const completeOperationalServerLogin = (payload: {
+    id: string;
+    name: string;
+    email?: string;
+    phone?: string;
+    role: string;
+    additionalRoles?: string[];
+    storeId?: string;
+  }): { success: boolean; message: string; role?: Role } => {
+    const ALLOWED_OPERATIONAL_ROLES: Role[] = [
+      'store_manager',
+      'super_admin',
+      'delivery_staff',
+      'outlet_owner',
+      'franchise_manager',
+      'vendor',
+      'supplier',
+      'finance_manager',
+      'finance_admin',
+      'finance_staff',
+      'dispatch_manager',
+      'dispatch_staff',
+      'category_manager',
+      'catalogue_manager',
+      'catalogue_staff',
+      'inventory_manager',
+      'mother_hub_admin',
+      'mother_hub_user',
+      'b2b_dealer_admin',
+      'b2b_dealer_user',
+      'marketing_manager',
+      'marketing_staff',
+      'pos_user',
+      'service_provider',
+      'service_man',
+      'hr_manager',
+      'crm_manager',
+      'crm_agent',
+      'crm_viewer',
+      'influencer_manager',
+      'influencer',
+    ];
+    const normalized = String(payload.role || '').trim().toLowerCase() as Role;
+    const resolvedRole: Role = ALLOWED_OPERATIONAL_ROLES.includes(normalized)
+      ? normalized
+      : 'store_manager';
+
+    if (String(payload.role || '').trim().toLowerCase() === 'customer') {
+      return {
+        success: false,
+        message: 'Customer accounts cannot sign in through Operational Login.',
+      };
+    }
+
+    const extraRoles = Array.isArray(payload.additionalRoles)
+      ? payload.additionalRoles
+          .map((r) => String(r || '').trim().toLowerCase() as Role)
+          .filter((r) => ALLOWED_OPERATIONAL_ROLES.includes(r) && r !== resolvedRole)
+      : undefined;
+
+    const profile: UserProfile = {
+      id: payload.id || `emp-${Date.now()}`,
+      name: payload.name || 'Team Member',
+      email: payload.email || '',
+      phone: payload.phone || '',
+      role: resolvedRole,
+      storeId: payload.storeId,
+      additionalRoles: extraRoles,
+      referralCode: `JE-${(payload.name || 'EMP').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase() || 'EMP'}`,
+      savedAddresses: [],
+      rewardBalance: 0,
+      jeCashBalance: 0,
+    };
+
+    setCurrentUser(profile);
+    setCurrentRoleState(resolvedRole);
+    if (payload.storeId && outlets.some((o) => o.id === payload.storeId)) {
+      setActiveOutletId(payload.storeId);
+    }
+    setIsAuthenticated(true);
+    setOrderSecurityNotice(null);
+    setIsOperationalView(true);
+    setIsPartnerPortalOpen(false);
+
+    return {
+      success: true,
+      message: `Signed in as ${profile.name}.`,
+      role: resolvedRole,
+    };
+  };
+
   const verifyAdminOtpAndLogin = (
     accountId: string,
     otpCode: string,
@@ -11733,6 +12243,84 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const activeOutlet = useMemo(() => {
     return outlets.find((o) => o.id === activeOutletId) || outlets[0];
   }, [outlets, activeOutletId]);
+
+  const locationServiceability = useMemo<LocationServiceabilityResult>(() => {
+    return evaluateOutletsForLocation(customerLocation, outlets);
+  }, [customerLocation, outlets]);
+
+  const setCustomerLocation = useCallback(
+    (loc: CustomerSelectedLocation | null) => {
+      setCustomerLocationState(loc);
+      try {
+        if (loc) {
+          localStorage.setItem(`${STORAGE_KEY_PREFIX}customer_location`, JSON.stringify(loc));
+        } else {
+          localStorage.removeItem(`${STORAGE_KEY_PREFIX}customer_location`);
+        }
+      } catch {
+        // Ignore storage quota errors
+      }
+      if (loc) {
+        const res = evaluateOutletsForLocation(loc, outlets);
+        if (res.isServiceable && res.nearestOutlet) {
+          const isCurrentValid = res.serviceableOutletIds.includes(activeOutletId);
+          if (!isCurrentValid) {
+            setActiveOutletId(res.nearestOutlet.id);
+            try {
+              localStorage.setItem(`${STORAGE_KEY_PREFIX}activeOutletId`, res.nearestOutlet.id);
+            } catch {
+              // Ignore
+            }
+          }
+        }
+      }
+    },
+    [outlets, activeOutletId]
+  );
+
+  const saveFavoriteLocation = useCallback(
+    (input: Omit<SavedFavoriteLocation, 'id' | 'createdAt'>): SavedFavoriteLocation => {
+      const lat = Number(input.lat.toFixed(6));
+      const lng = Number(input.lng.toFixed(6));
+      const entry: SavedFavoriteLocation = {
+        ...input,
+        id: `favloc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        lat,
+        lng,
+        createdAt: new Date().toISOString(),
+      };
+      setSavedLocations((prev) => {
+        // Deduplicate by matching coordinates (~15m) or placeId
+        const filtered = prev.filter((item) => {
+          if (entry.placeId && item.placeId && item.placeId === entry.placeId) return false;
+          const sameCoords =
+            Math.abs(item.lat - lat) < 0.00015 && Math.abs(item.lng - lng) < 0.00015;
+          return !sameCoords;
+        });
+        const next = [entry, ...filtered].slice(0, 20);
+        try {
+          localStorage.setItem(`${STORAGE_KEY_PREFIX}saved_locations`, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+      return entry;
+    },
+    []
+  );
+
+  const removeFavoriteLocation = useCallback((id: string) => {
+    setSavedLocations((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      try {
+        localStorage.setItem(`${STORAGE_KEY_PREFIX}saved_locations`, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
 
   const createOutlet = (outletData: Omit<Outlet, 'id' | 'createdAt'>) => {
     const dup = findPlatformDuplicateIdentity({
@@ -22780,16 +23368,363 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // ============================================================================
   const [activeStoreMode, setActiveStoreModeState] = useState<ActiveStoreMode>(() => {
     try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('pickupStore') || params.get('pickup_store')) return 'pickup';
+      }
       const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}active_store_mode`);
-      return saved === 'service' ? 'service' : 'sale';
+      return saved === 'service' || saved === 'pickup' ? saved : 'sale';
     } catch {
       return 'sale';
+    }
+  });
+
+  const [pickupStoreQrOutletId, setPickupStoreQrOutletId] = useState<string | null>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        return params.get('pickupStore') || params.get('pickup_store') || null;
+      }
+      return null;
+    } catch {
+      return null;
     }
   });
 
   const setActiveStoreMode = (mode: ActiveStoreMode) => {
     setActiveStoreModeState(mode);
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}active_store_mode`, mode);
+  };
+
+  // POS Staff Directory (3 defined roles: biller, product_lister, store_manager)
+  const [posStaffMembers, setPosStaffMembers] = useState<PosStaffMember[]>(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}pos_staff_members`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // fall through to seed
+    }
+    const defaultOutletId = 'OUTLET-NALASOPARA-MAIN';
+    return [
+      {
+        id: 'pos-staff-mgr',
+        name: 'Store Manager',
+        phone: '9839011223',
+        role: 'store_manager',
+        outletId: defaultOutletId,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 'pos-staff-biller',
+        name: 'Counter Biller',
+        phone: '9839011224',
+        role: 'biller',
+        outletId: defaultOutletId,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 'pos-staff-lister',
+        name: 'Product Lister',
+        phone: '9839011225',
+        role: 'product_lister',
+        outletId: defaultOutletId,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+  });
+
+  useEffect(() => {
+    safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}pos_staff_members`, JSON.stringify(posStaffMembers));
+  }, [posStaffMembers]);
+
+  const addPosStaffMember = (payload: {
+    name: string;
+    phone: string;
+    role: PosStaffRole;
+    outletId: string;
+    pin?: string;
+  }): { success: boolean; message: string; member?: PosStaffMember } => {
+    const cleanName = payload.name.trim();
+    const cleanPhone = payload.phone.replace(/\D/g, '').slice(-10);
+    if (!cleanName) return { success: false, message: 'Staff name is required.' };
+    if (cleanPhone.length !== 10) return { success: false, message: 'Enter a valid 10-digit mobile number.' };
+    const member: PosStaffMember = {
+      id: `pos-staff-${Date.now()}`,
+      name: cleanName,
+      phone: cleanPhone,
+      role: payload.role,
+      outletId: payload.outletId,
+      pin: payload.pin?.trim() || undefined,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    setPosStaffMembers((prev) => [member, ...prev]);
+    return { success: true, message: `${cleanName} added as ${payload.role.replace('_', ' ')}.`, member };
+  };
+
+  const updatePosStaffRole = (staffId: string, role: PosStaffRole) => {
+    setPosStaffMembers((prev) => prev.map((m) => (m.id === staffId ? { ...m, role } : m)));
+  };
+
+  const removePosStaffMember = (staffId: string) => {
+    setPosStaffMembers((prev) => prev.filter((m) => m.id !== staffId));
+  };
+
+  const findCustomerByPhone = (phone10: string): { exists: boolean; name?: string; isCustomer?: boolean } => {
+    const clean10 = phone10.replace(/\D/g, '').slice(-10);
+    if (clean10.length !== 10) return { exists: false };
+    const acc = accounts.find((a) => a.phone.replace(/\D/g, '').slice(-10) === clean10);
+    if (!acc) return { exists: false };
+    return { exists: true, name: acc.name, isCustomer: acc.role === 'customer' };
+  };
+
+  const loginOrRegisterPickupCustomer = async (payload: {
+    phone: string;
+    name?: string;
+  }): Promise<{ success: boolean; message: string; isNewUser?: boolean; user?: UserProfile }> => {
+    const clean10 = payload.phone.replace(/\D/g, '').slice(-10);
+    if (clean10.length !== 10) {
+      return { success: false, message: 'Please enter a valid 10-digit mobile number.' };
+    }
+    const existing = accounts.find((a) => a.phone.replace(/\D/g, '').slice(-10) === clean10);
+    if (existing) {
+      if (existing.role !== 'customer') {
+        return {
+          success: false,
+          message: 'This number belongs to a staff account. Please use a customer mobile number.',
+        };
+      }
+      const res = loginCustomerByVerifiedPhone(clean10);
+      return { ...res, isNewUser: false };
+    }
+    const cleanName = (payload.name || '').trim();
+    if (cleanName.length < 2) {
+      return {
+        success: false,
+        isNewUser: true,
+        message: 'New number detected. Please enter your full name to register.',
+      };
+    }
+    const nowIso = new Date().toISOString();
+    const randomPass = `PKP-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const passwordHash = await hashAccountPassword(randomPass);
+    const newId = `cust-pickup-${Date.now()}`;
+    const syntheticEmail = `${clean10}@pickup.jemart.local`;
+    const newAccount: UserAccount = {
+      id: newId,
+      name: cleanName,
+      email: syntheticEmail,
+      phone: `+91 ${clean10.slice(0, 5)} ${clean10.slice(5)}`,
+      password: passwordHash,
+      role: 'customer',
+      isActive: true,
+      accountStatus: 'active',
+      createdAt: nowIso,
+      lastLoginAt: nowIso,
+      rewardBalance: 0,
+      referralCode: `JE-${cleanName.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'PKP'}${clean10.slice(-4)}`,
+    };
+    setAccounts((prev) => [newAccount, ...prev]);
+    const profile: UserProfile = {
+      id: newId,
+      name: cleanName,
+      email: syntheticEmail,
+      phone: newAccount.phone,
+      role: 'customer',
+      referralCode: newAccount.referralCode || `JE-${clean10.slice(-4)}`,
+      savedAddresses: [],
+      rewardBalance: 0,
+      jeCashBalance: 0,
+    };
+    clearOpaqueOrderTokens();
+    setSelectedOrderForModal(null);
+    setCurrentUser(profile);
+    setCurrentRoleState('customer');
+    setIsAuthenticated(true);
+    setOrderSecurityNotice(null);
+    return {
+      success: true,
+      isNewUser: true,
+      message: `Account created! Welcome, ${cleanName}.`,
+      user: profile,
+    };
+  };
+
+  const quickListPosProduct = (payload: {
+    ean: string;
+    name: string;
+    imageUrl: string;
+    sellingPrice: number;
+    mrp?: number;
+    openingStock: number;
+    outletId: string;
+    outletName: string;
+    isLooseItem?: boolean;
+    saleUnit?: Product['saleUnit'];
+    gstRate?: number;
+    brand?: string;
+    categoryId?: ProductCategory;
+  }): { success: boolean; message: string; product?: Product } => {
+    const cleanEan = payload.ean.trim();
+    const cleanName = payload.name.trim();
+    const price = Number(payload.sellingPrice);
+    const stockQty = Number(payload.openingStock);
+    if (!cleanName) return { success: false, message: 'Product name is required.' };
+    if (!cleanEan && !payload.isLooseItem) return { success: false, message: 'Scan or enter EAN barcode (or enable Loose Item).' };
+    if (!Number.isFinite(price) || price <= 0) return { success: false, message: 'Enter a valid selling price.' };
+    if (!Number.isFinite(stockQty) || stockQty < 0) return { success: false, message: 'Enter valid opening stock.' };
+
+    const mrpVal = payload.mrp && payload.mrp >= price ? Number(payload.mrp) : price;
+    const unit = payload.isLooseItem ? payload.saleUnit || 'kg' : payload.saleUnit || 'pcs';
+    const existingByEan = cleanEan
+      ? products.find(
+          (p) =>
+            p.barcode === cleanEan ||
+            (Array.isArray(p.eanNumbers) && p.eanNumbers.includes(cleanEan))
+        )
+      : undefined;
+
+    if (existingByEan) {
+      // Restock at this outlet without publishing to storefront
+      const updatedListings = Array.isArray(existingByEan.sellerListings)
+        ? [...existingByEan.sellerListings]
+        : [];
+      const idx = updatedListings.findIndex((l) => l.outletId === payload.outletId);
+      if (idx >= 0) {
+        updatedListings[idx] = {
+          ...updatedListings[idx],
+          stock: updatedListings[idx].stock + stockQty,
+          sellingPrice: price,
+          mrp: mrpVal,
+          lastUpdated: new Date().toISOString(),
+        };
+      } else {
+        updatedListings.push({
+          id: `sl-pos-${Date.now()}`,
+          sellerId: payload.outletId,
+          sellerName: payload.outletName,
+          outletId: payload.outletId,
+          outletName: payload.outletName,
+          sellingPrice: price,
+          mrp: mrpVal,
+          stock: stockQty,
+          isAvailable: true,
+          deliveryPromiseHours: 1,
+          lastUpdated: new Date().toISOString(),
+        });
+      }
+      const nextProd: Product = {
+        ...existingByEan,
+        regularPrice: price,
+        mrp: mrpVal,
+        stock: {
+          ...existingByEan.stock,
+          onHand: existingByEan.stock.onHand + stockQty,
+        },
+        sellerListings: updatedListings,
+      };
+      setProducts((prev) => prev.map((p) => (p.id === existingByEan.id ? nextProd : p)));
+      return {
+        success: true,
+        message: `Existing EAN matched! Updated stock (+${stockQty} ${unit}) for ${existingByEan.name}.`,
+        product: nextProd,
+      };
+    }
+
+    const newId = `pos-item-${Date.now()}`;
+    const generatedSku = cleanEan
+      ? `POS-${cleanEan.slice(-6).toUpperCase()}`
+      : `POS-LOOSE-${Date.now().toString().slice(-5)}`;
+    const imageList = payload.imageUrl?.trim()
+      ? [payload.imageUrl.trim()]
+      : ['https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=400&q=80'];
+    const newProduct: Product = {
+      id: newId,
+      sku: generatedSku,
+      barcode: cleanEan || generatedSku,
+      eanNumbers: cleanEan ? [cleanEan] : [],
+      name: cleanName,
+      brand: payload.brand?.trim() || (payload.isLooseItem ? 'Loose / Store' : 'Store Item'),
+      categoryId: (payload.categoryId || 'other') as ProductCategory,
+      images: imageList,
+      description: payload.isLooseItem
+        ? `POS loose weight-based item sold per ${unit}.`
+        : 'POS quick-listed item (hidden from online storefront).',
+      specifications: {
+        'Listing Source': 'POS Quick List',
+        'Sale Unit': unit,
+        ...(payload.isLooseItem ? { Type: 'Loose / Weight Based' } : {}),
+      },
+      mrp: mrpVal,
+      regularPrice: price,
+      purchaseCost: Math.round(price * 0.7 * 100) / 100,
+      gstRate: Number.isFinite(Number(payload.gstRate)) ? Number(payload.gstRate) : 18,
+      isTaxInclusive: true,
+      stock: {
+        onHand: stockQty,
+        reserved: 0,
+        minStockLevel: 2,
+      },
+      warrantyMonths: 0,
+      returnEligibleDays: 0,
+      weightKg: payload.isLooseItem && unit === 'kg' ? 1 : 0.25,
+      dimensions: 'Standard',
+      status: 'published',
+      approvalStatus: 'approved',
+      rating: 0,
+      reviewsCount: 0,
+      listedViaPos: true,
+      showOnStorefront: false,
+      isLooseItem: Boolean(payload.isLooseItem),
+      saleUnit: unit,
+      pricePerUnit: price,
+      sellerListings: [
+        {
+          id: `sl-pos-${Date.now()}`,
+          sellerId: payload.outletId,
+          sellerName: payload.outletName,
+          outletId: payload.outletId,
+          outletName: payload.outletName,
+          sellingPrice: price,
+          mrp: mrpVal,
+          stock: stockQty,
+          isAvailable: true,
+          deliveryPromiseHours: 1,
+          lastUpdated: new Date().toISOString(),
+        },
+      ],
+    };
+    setProducts((prev) => [newProduct, ...prev]);
+    if (cleanEan) syncProductEansToRegistry(newProduct);
+    setStockMovements((prev) => [
+      {
+        id: `sm-pos-${Date.now()}`,
+        productId: newId,
+        productName: cleanName,
+        type: 'received',
+        quantity: stockQty,
+        previousStock: 0,
+        newStock: stockQty,
+        referenceId: 'POS-QUICK-LIST',
+        note: `POS-only listing (${unit})${payload.isLooseItem ? ' · Loose item' : ''}`,
+        timestamp: new Date().toISOString(),
+        staffName: currentUser?.name || 'POS Staff',
+        outletId: payload.outletId,
+        outletName: payload.outletName,
+      },
+      ...prev,
+    ]);
+    return {
+      success: true,
+      message: `${cleanName} listed for POS billing only (hidden from storefront).`,
+      product: newProduct,
+    };
   };
 
   const [serviceCategories, setServiceCategories] = useState<ServiceCategoryItem[]>(() => {
@@ -25145,6 +26080,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isAuthenticated,
         loginUser,
         verifyAdminOtpAndLogin,
+        loginCustomerByVerifiedPhone,
+        loginOperationalByVerifiedPhone,
+        completeOperationalServerLogin,
         registerCustomer,
         initiateCustomerSignupOtp,
         resendCustomerSignupOtp,
@@ -25165,6 +26103,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         activeOutletId,
         setActiveOutletId,
         activeOutlet,
+        customerLocation,
+        setCustomerLocation,
+        locationServiceability,
+        savedLocations,
+        saveFavoriteLocation,
+        removeFavoriteLocation,
         createOutlet,
         updateOutlet,
         deleteOutlet,
@@ -25321,7 +26265,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         redeemReferralCode,
 
         activeModal,
-        setActiveModal: setActiveModalSafe,
+        setActiveModal: setActiveModalStable,
         isOperationalView,
         setIsOperationalView,
         isPartnerPortalOpen,
@@ -25707,6 +26651,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         autoClampStoreCatalogueToSafeMargin,
         activeStoreMode,
         setActiveStoreMode,
+        pickupStoreQrOutletId,
+        setPickupStoreQrOutletId,
+        findCustomerByPhone,
+        loginOrRegisterPickupCustomer,
+        posStaffMembers,
+        addPosStaffMember,
+        updatePosStaffRole,
+        removePosStaffMember,
+        quickListPosProduct,
         serviceCategories,
         addServiceCategory,
         updateServiceCategory,

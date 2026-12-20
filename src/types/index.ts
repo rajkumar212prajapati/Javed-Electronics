@@ -392,21 +392,30 @@ export interface CategoryCommissionStructure {
 export interface SubCategoryItem {
   id: string;
   name: string;
+  slug?: string;
   parentCategoryId: ProductCategory;
+  parentId?: string | null;
   description?: string;
   imageUrl?: string;
   iconName?: string;
   commissionPercent?: number;
   itemCount?: number;
+  isActive?: boolean;
+  sortOrder?: number;
+  subCategories?: SubCategoryItem[];
 }
 
 export interface CategoryItem {
   id: ProductCategory;
   name: string;
+  slug?: string;
+  parentId?: string | null;
   iconName: string;
   imageUrl?: string;
   description: string;
   itemCount?: number;
+  isActive?: boolean;
+  sortOrder?: number;
   commissionStructure?: CategoryCommissionStructure;
   subCategories?: SubCategoryItem[];
 }
@@ -575,7 +584,16 @@ export interface Product {
   targetOutletId?: string;
   targetOutletName?: string;
   relistedFromSku?: string;
+  // POS Quick-Listing, Storefront Visibility & Loose / Weight-Based Selling
+  listedViaPos?: boolean;
+  showOnStorefront?: boolean;
+  isLooseItem?: boolean;
+  saleUnit?: ProductSaleUnit;
+  pricePerUnit?: number;
+  tareWeightGrams?: number;
 }
+
+export type ProductSaleUnit = 'pcs' | 'kg' | 'g' | 'ltr' | 'ml' | 'pack';
 
 export interface SellerListing {
   id: string;
@@ -916,6 +934,8 @@ export interface Order {
   pickupStoreCompleteAddress?: string;
   pickupStoreContactPerson?: string;
   pickupStoreContactPhone?: string;
+  pickupDate?: string; // e.g. '2026-12-18'
+  pickupSlotLabel?: string; // e.g. '10:00 AM - 12:00 PM'
   itemPickupLocations?: ItemPickupAssignment[];
 
   // 8-Digit Verification Codes for Counter Pickup

@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { ProductCategory } from '../../types';
 import { renderCategoryIconByName } from '../admin/CategoryMasterManager';
+import { getVisibleSortedCategories } from '../../services/categoryCatalogService';
+import { isStorefrontVisibleProduct } from '../../utils/productVisibility';
+import { isProductAvailableInOutlets } from '../../utils/locationServiceability';
 import {
   LayoutGrid,
   Tag,
   Plus,
   Check,
   X,
-  Maximize2,
 } from 'lucide-react';
 
 export const CategoryPills: React.FC = () => {
@@ -21,12 +23,28 @@ export const CategoryPills: React.FC = () => {
     setSelectedSubCategory,
     setFullScreenCategory,
     addCategory,
+    isAuthenticated,
+    currentRole,
+    customerLocation,
+    locationServiceability,
   } = useStore();
+  const hasLocationFilter = Boolean(customerLocation);
+  const serviceableOutletIds = locationServiceability.serviceableOutletIds;
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [customCatInput, setCustomCatInput] = useState('');
   const [customFeedback, setCustomFeedback] = useState<string | null>(null);
 
-  const currentCatObj = categories.find((c) => c.id === selectedCategory);
+  const visibleCategories = React.useMemo(
+    () => getVisibleSortedCategories(categories),
+    [categories]
+  );
+  const canManageCategories =
+    isAuthenticated &&
+    (currentRole === 'super_admin' ||
+      currentRole === 'catalogue_manager' ||
+      currentRole === 'category_manager');
+
+  const currentCatObj = visibleCategories.find((c) => c.id === selectedCategory);
   const currentSubCategories = currentCatObj?.subCategories || [];
 
   const handleCategoryClick = (catId: ProductCategory | 'all') => {
@@ -65,42 +83,34 @@ export const CategoryPills: React.FC = () => {
     >
       <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 shadow-2xs space-y-4">
         {/* Header Row */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-              Shop by Category
-            </h2>
-            <span className="text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-              All {categories.length} Categories
-            </span>
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+            Shop by Category
+          </h2>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setFullScreenCategory(selectedCategory === 'all' ? 'all' : selectedCategory)}
-              className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1.5 cursor-pointer bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl border border-blue-200 transition-colors"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span>Full Screen View</span>
-            </button>
+          {canManageCategories && (
             <button
               type="button"
               onClick={() => setShowCustomModal(true)}
               className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer bg-indigo-50/80 hover:bg-indigo-100 px-3 py-1.5 rounded-xl border border-indigo-200/80 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>+ Add Category</span>
+              <span>Add Category</span>
             </button>
-          </div>
+          )}
         </div>
 
-        {/* All Categories Visual Grid (Shows ALL categories with Image or Icon) */}
-        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 gap-2.5 sm:gap-3">
-          {categories.map((cat) => {
+        {/* All Categories Slidable Horizontal Carousel */}
+        <div
+          className="flex items-stretch gap-2.5 sm:gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth scrollbar-none pb-1"
+        >
+          {visibleCategories.map((cat) => {
             const isSelected = selectedCategory === cat.id;
             const itemCount = products.filter(
-              (p) => p.status === 'published' && p.categoryId === cat.id
+              (p) =>
+                isStorefrontVisibleProduct(p) &&
+                isProductAvailableInOutlets(p, serviceableOutletIds, hasLocationFilter) &&
+                p.categoryId === cat.id
             ).length;
             const subCount = (cat.subCategories || []).length;
 
@@ -109,7 +119,7 @@ export const CategoryPills: React.FC = () => {
                 key={cat.id}
                 type="button"
                 onClick={() => handleCategoryClick(cat.id)}
-                className={`group rounded-2xl border p-2 sm:p-2.5 text-center transition-all cursor-pointer flex flex-col items-center justify-between ${
+                className={`group w-[118px] sm:w-[142px] md:w-[152px] shrink-0 snap-start rounded-2xl border p-2 sm:p-2.5 text-center transition-all cursor-pointer flex flex-col items-center justify-between ${
                   isSelected
                     ? 'bg-blue-50/80 border-blue-600 ring-2 ring-blue-500/20 shadow-xs'
                     : 'bg-slate-50/70 hover:bg-white border-slate-200/90 hover:border-blue-300 hover:shadow-sm'

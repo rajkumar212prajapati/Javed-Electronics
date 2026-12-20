@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { MarketingPortalPermissions, UserAccount } from '../../types';
 import {
   Users,
@@ -115,6 +116,7 @@ export const MarketingStaffManager: React.FC = () => {
     toggleMarketingStaffAccess,
     updateMarketingStaffPermissions,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const canManageTeam = currentRole === 'super_admin' || currentRole === 'marketing_manager';
 
@@ -140,7 +142,6 @@ export const MarketingStaffManager: React.FC = () => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingPasswordId, setEditingPasswordId] = useState<string | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState('');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setFeedback({ type, message });
@@ -198,38 +199,55 @@ export const MarketingStaffManager: React.FC = () => {
       return;
     }
 
-    const res = createStoreStaffAccount({
-      name: staffName.trim(),
-      email: staffEmail.trim(),
-      phone: staffPhone.trim() || '+91 98390 00000',
-      password: staffPassword.trim(),
-      role: 'marketing_staff',
-      staffDesignation,
-      marketingPermissions: staffPermissions,
-      isActive: staffAccessEnabled,
+    void confirmAction({
+      action: `create StudioOS staff account "${staffName.trim()}"`,
+      module: 'employee_hr',
+      targetId: staffEmail.trim(),
+      onConfirm: () => {
+        const res = createStoreStaffAccount({
+          name: staffName.trim(),
+          email: staffEmail.trim(),
+          phone: staffPhone.trim() || '+91 98390 00000',
+          password: staffPassword.trim(),
+          role: 'marketing_staff',
+          staffDesignation,
+          marketingPermissions: staffPermissions,
+          isActive: staffAccessEnabled,
+        });
+
+        if (!res.success) {
+          setCreateError(res.message);
+          return res;
+        }
+
+        showToast('success', res.message);
+        setShowCreateModal(false);
+        setStaffName('');
+        setStaffEmail('');
+        setStaffPhone('+91 ');
+        setStaffPassword('staff123');
+        setStaffDesignation('growth_operator');
+        setStaffAccessEnabled(true);
+        setStaffPermissions({ ...DEFAULT_FULL_PERMISSIONS });
+        return res;
+      },
     });
-
-    if (!res.success) {
-      setCreateError(res.message);
-      return;
-    }
-
-    showToast('success', res.message);
-    setShowCreateModal(false);
-    setStaffName('');
-    setStaffEmail('');
-    setStaffPhone('+91 ');
-    setStaffPassword('staff123');
-    setStaffDesignation('growth_operator');
-    setStaffAccessEnabled(true);
-    setStaffPermissions({ ...DEFAULT_FULL_PERMISSIONS });
   };
 
   const handleToggleStaffAccountAccess = (acc: UserAccount) => {
     const currentlyEnabled =
       acc.isActive && acc.accountStatus !== 'suspended' && acc.accountStatus !== 'terminated';
-    const res = toggleMarketingStaffAccess(acc.id, !currentlyEnabled);
-    showToast(res.success ? 'success' : 'error', res.message);
+    void confirmAction({
+      action: `${currentlyEnabled ? 'disable' : 'enable'} StudioOS login access for ${acc.name}`,
+      module: 'employee_hr',
+      targetId: acc.id,
+      variant: currentlyEnabled ? 'danger' : 'default',
+      onConfirm: () => {
+        const res = toggleMarketingStaffAccess(acc.id, !currentlyEnabled);
+        showToast(res.success ? 'success' : 'error', res.message);
+        return res;
+      },
+    });
   };
 
   const handleToggleModulePermission = (
@@ -239,28 +257,48 @@ export const MarketingStaffManager: React.FC = () => {
     const currentPerms: MarketingPortalPermissions = acc.marketingPermissions || {
       ...DEFAULT_FULL_PERMISSIONS,
     };
-    const updated: MarketingPortalPermissions = {
-      ...currentPerms,
-      [moduleKey]: !currentPerms[moduleKey],
-    };
-    const res = updateMarketingStaffPermissions(acc.id, updated);
-    showToast(res.success ? 'success' : 'error', res.message);
+    const nextVal = !currentPerms[moduleKey];
+    const moduleLabel = MARKETING_MODULES.find((m) => m.key === moduleKey)?.shortLabel || moduleKey;
+    void confirmAction({
+      action: `${nextVal ? 'grant' : 'revoke'} "${moduleLabel}" module permission for ${acc.name}`,
+      module: 'employee_hr',
+      targetId: acc.id,
+      variant: nextVal ? 'default' : 'danger',
+      onConfirm: () => {
+        const updated: MarketingPortalPermissions = {
+          ...currentPerms,
+          [moduleKey]: nextVal,
+        };
+        const res = updateMarketingStaffPermissions(acc.id, updated);
+        showToast(res.success ? 'success' : 'error', res.message);
+        return res;
+      },
+    });
   };
 
   const handleSetAllModules = (acc: UserAccount, value: boolean) => {
-    const updated: MarketingPortalPermissions = {
-      mahaSaleSlotsAndDeals: value,
-      saleAndFestiveCampaigns: value,
-      promotionSaleAndJeAssured: value,
-      homepageBuilder: value,
-      seoAndMarketing: value,
-      brandingAndTheme: value,
-      cashbackAndCoupons: value,
-      bulkDiscounts: value,
-      chatbotAndExecutiveChat: value,
-    };
-    const res = updateMarketingStaffPermissions(acc.id, updated);
-    showToast(res.success ? 'success' : 'error', res.message);
+    void confirmAction({
+      action: `${value ? 'grant all StudioOS module permissions' : 'revoke all StudioOS module permissions'} for ${acc.name}`,
+      module: 'employee_hr',
+      targetId: acc.id,
+      variant: value ? 'default' : 'danger',
+      onConfirm: () => {
+        const updated: MarketingPortalPermissions = {
+          mahaSaleSlotsAndDeals: value,
+          saleAndFestiveCampaigns: value,
+          promotionSaleAndJeAssured: value,
+          homepageBuilder: value,
+          seoAndMarketing: value,
+          brandingAndTheme: value,
+          cashbackAndCoupons: value,
+          bulkDiscounts: value,
+          chatbotAndExecutiveChat: value,
+        };
+        const res = updateMarketingStaffPermissions(acc.id, updated);
+        showToast(res.success ? 'success' : 'error', res.message);
+        return res;
+      },
+    });
   };
 
   const handleCopyCredentials = (acc: UserAccount) => {
@@ -284,16 +322,33 @@ URL: ${window.location.origin}`;
 
   const handleSavePassword = (id: string) => {
     if (!newPasswordInput.trim()) return;
-    const res = updateStoreStaffAccount(id, { password: newPasswordInput.trim() });
-    setEditingPasswordId(null);
-    setNewPasswordInput('');
-    showToast(res.success ? 'success' : 'error', res.message);
+    const targetAcc = accounts.find((a) => a.id === id);
+    void confirmAction({
+      action: `update password for ${targetAcc?.name || 'StudioOS staff'}`,
+      module: 'employee_hr',
+      targetId: id,
+      onConfirm: () => {
+        const res = updateStoreStaffAccount(id, { password: newPasswordInput.trim() });
+        setEditingPasswordId(null);
+        setNewPasswordInput('');
+        showToast(res.success ? 'success' : 'error', res.message);
+        return res;
+      },
+    });
   };
 
   const handleDeleteStaff = (acc: UserAccount) => {
-    const res = deleteStoreStaffAccount(acc.id);
-    setConfirmDeleteId(null);
-    showToast(res.success ? 'success' : 'error', `${acc.name}: ${res.message}`);
+    void confirmAction({
+      action: `remove StudioOS staff account "${acc.name}"`,
+      module: 'employee_hr',
+      targetId: acc.id,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = deleteStoreStaffAccount(acc.id);
+        showToast(res.success ? 'success' : 'error', `${acc.name}: ${res.message}`);
+        return res;
+      },
+    });
   };
 
   return (
@@ -709,34 +764,16 @@ URL: ${window.location.origin}`;
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
                   <span className="truncate">Created by {staff.createdBy || 'Portal Head'}</span>
 
-                  {canManageTeam &&
-                    (confirmDeleteId === staff.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteStaff(staff)}
-                          className="px-2 py-1 bg-rose-600 text-white rounded-lg font-bold cursor-pointer"
-                        >
-                          Confirm Delete
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="px-2 py-1 bg-slate-100 text-slate-700 rounded-lg font-bold cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(staff.id)}
-                        className="text-rose-600 hover:text-rose-700 font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove Staff</span>
-                      </button>
-                    ))}
+                  {canManageTeam && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteStaff(staff)}
+                      className="text-rose-600 hover:text-rose-700 font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove Staff</span>
+                    </button>
+                  )}
                 </div>
               </div>
             );

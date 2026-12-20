@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { Coupon, ProductCategory, ReferralRecord } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { InfluencerAffiliateHub } from '../affiliate/InfluencerAffiliateHub';
@@ -51,6 +52,7 @@ export const ReferralAndCouponManager: React.FC = () => {
     outlets,
     accounts,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const [activeSubTab, setActiveSubTab] = useState<'influencer_affiliate' | 'coupons' | 'referral_config' | 'referral_ledger' | 'wallets'>('influencer_affiliate');
 
@@ -85,7 +87,6 @@ export const ReferralAndCouponManager: React.FC = () => {
   const [categoryRestrictionForm, setCategoryRestrictionForm] = useState<ProductCategory | 'all'>('all');
   const [applicableOutletsForm, setApplicableOutletsForm] = useState<string>('all');
   const [isActiveForm, setIsActiveForm] = useState(true);
-  const [pendingDeleteCouponId, setPendingDeleteCouponId] = useState<string | null>(null);
   const [cancellingReferralId, setCancellingReferralId] = useState<string | null>(null);
   const [cancelReferralReason, setCancelReferralReason] = useState<string>('');
 
@@ -148,23 +149,34 @@ export const ReferralAndCouponManager: React.FC = () => {
       applicableOutlets: applicableOutletsForm === 'all' ? ('all' as const) : [applicableOutletsForm],
     };
 
-    if (modalMode === 'create') {
-      // Check duplicate code
-      if (coupons.some((c) => c.code.toUpperCase() === cleanCode)) {
-        showFeedback('error', `A coupon with code "${cleanCode}" already exists.`);
-        return;
-      }
-      addCoupon({
-        ...payload,
-        createdAt: new Date().toISOString(),
-      });
-      showFeedback('success', `Coupon code "${cleanCode}" created successfully!`);
-    } else if (editingCoupon) {
-      updateCoupon(editingCoupon.id, payload);
-      showFeedback('success', `Coupon code "${cleanCode}" updated successfully!`);
+    if (modalMode === 'create' && coupons.some((c) => c.code.toUpperCase() === cleanCode)) {
+      showFeedback('error', `A coupon with code "${cleanCode}" already exists.`);
+      return;
     }
 
-    setShowCouponModal(false);
+    void confirmAction({
+      action:
+        modalMode === 'create'
+          ? `create coupon code "${cleanCode}"`
+          : `update coupon code "${cleanCode}"`,
+      module: 'influencer_affiliate',
+      targetId: editingCoupon?.id || cleanCode,
+      onConfirm: () => {
+        if (modalMode === 'create') {
+          addCoupon({
+            ...payload,
+            createdAt: new Date().toISOString(),
+          });
+          showFeedback('success', `Coupon code "${cleanCode}" created successfully!`);
+        } else if (editingCoupon) {
+          updateCoupon(editingCoupon.id, payload);
+          showFeedback('success', `Coupon code "${cleanCode}" updated successfully!`);
+        }
+
+        setShowCouponModal(false);
+        return { success: true, message: `Coupon "${cleanCode}" saved.` };
+      },
+    });
   };
 
   const handleCopyCode = (code: string) => {
@@ -206,11 +218,19 @@ export const ReferralAndCouponManager: React.FC = () => {
 
   const handleSaveProgramConfig = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = updateReferralProgramConfig(configForm, currentUser.name || 'Super Admin');
-    if (res.success) {
-      setConfigDirty(false);
-      showFeedback('success', 'Refer & Earn program structure saved successfully!');
-    }
+    void confirmAction({
+      action: 'update Refer & Earn program reward configuration',
+      module: 'influencer_affiliate',
+      targetId: 'referral_program_config',
+      onConfirm: () => {
+        const res = updateReferralProgramConfig(configForm, currentUser.name || 'Super Admin');
+        if (res.success) {
+          setConfigDirty(false);
+          showFeedback('success', 'Refer & Earn program structure saved successfully!');
+        }
+        return res;
+      },
+    });
   };
 
   // ==========================================
@@ -263,15 +283,24 @@ export const ReferralAndCouponManager: React.FC = () => {
       return;
     }
     const signedAmount = walletActionType === 'credit' ? amount : -amount;
-    const res = adjustCustomerWalletBalance(
-      selectedWalletUser.phone || selectedWalletUser.id,
-      signedAmount,
-      walletAdjustmentReason
-    );
-    if (res.success) {
-      showFeedback('success', res.message);
-      setShowWalletModal(false);
-    }
+    void confirmAction({
+      action: `${walletActionType === 'credit' ? 'credit' : 'debit'} ${formatINR(amount)} ${walletActionType === 'credit' ? 'to' : 'from'} ${selectedWalletUser.name}'s wallet`,
+      module: 'influencer_affiliate',
+      targetId: selectedWalletUser.phone || selectedWalletUser.id,
+      variant: walletActionType === 'debit' ? 'danger' : 'default',
+      onConfirm: () => {
+        const res = adjustCustomerWalletBalance(
+          selectedWalletUser.phone || selectedWalletUser.id,
+          signedAmount,
+          walletAdjustmentReason
+        );
+        if (res.success) {
+          showFeedback('success', res.message);
+          setShowWalletModal(false);
+        }
+        return res;
+      },
+    });
   };
 
   // Metrics summary
@@ -296,22 +325,19 @@ export const ReferralAndCouponManager: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-black text-slate-900 tracking-tight">
-                  Coupons &amp; Refer &amp; Earn Control Hub
+                <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                  Coupons &amp; Referrals
                 </h2>
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
                     referralProgramConfig.isEnabled
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                      : 'bg-amber-100 text-amber-800 border border-amber-300'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-amber-50 text-amber-700 border border-amber-200'
                   }`}
                 >
-                  {referralProgramConfig.isEnabled ? 'Program Active' : 'Program Paused'}
+                  {referralProgramConfig.isEnabled ? 'Active' : 'Paused'}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Configure promotional discount codes, manage viral Refer &amp; Earn rewards, inspect referral ledgers, and manage customer credit wallets.
-              </p>
             </div>
           </div>
 
@@ -630,8 +656,17 @@ export const ReferralAndCouponManager: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
-                                toggleCouponStatus(coup.id);
-                                showFeedback('success', `Coupon ${coup.code} toggled ${!coup.isActive ? 'Active' : 'Inactive'}.`);
+                                void confirmAction({
+                                  action: `${coup.isActive ? 'deactivate' : 'activate'} coupon "${coup.code}"`,
+                                  module: 'influencer_affiliate',
+                                  targetId: coup.id,
+                                  variant: coup.isActive ? 'danger' : 'default',
+                                  onConfirm: () => {
+                                    toggleCouponStatus(coup.id);
+                                    showFeedback('success', `Coupon ${coup.code} toggled ${!coup.isActive ? 'Active' : 'Inactive'}.`);
+                                    return { success: true, message: `Coupon ${coup.code} status updated.` };
+                                  },
+                                });
                               }}
                               className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase transition-colors cursor-pointer border ${
                                 coup.isActive && !isExpired
@@ -653,37 +688,26 @@ export const ReferralAndCouponManager: React.FC = () => {
                               >
                                 <Edit2 className="w-3.5 h-3.5" />
                               </button>
-                              {pendingDeleteCouponId === coup.id ? (
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void confirmAction({
+                                    action: `delete coupon "${coup.code}"`,
+                                    module: 'influencer_affiliate',
+                                    targetId: coup.id,
+                                    variant: 'danger',
+                                    onConfirm: () => {
                                       deleteCoupon(coup.id);
-                                      setPendingDeleteCouponId(null);
                                       showFeedback('success', `Coupon ${coup.code} deleted.`);
-                                    }}
-                                    className="px-2 py-1 text-[10px] font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-md cursor-pointer"
-                                  >
-                                    Delete
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPendingDeleteCouponId(null)}
-                                    className="px-2 py-1 text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md cursor-pointer"
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setPendingDeleteCouponId(coup.id)}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
-                                  title="Delete coupon"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                                      return { success: true, message: `Coupon ${coup.code} deleted.` };
+                                    },
+                                  });
+                                }}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                                title="Delete coupon"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1060,8 +1084,16 @@ export const ReferralAndCouponManager: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
-                                const res = awardReferralBonus(rec.id, 'Manually approved from Admin Ledger');
-                                if (res.success) showFeedback('success', res.message);
+                                void confirmAction({
+                                  action: `award referral bonus (${formatINR(rec.rewardAmount)}) to ${rec.referrerName}`,
+                                  module: 'influencer_affiliate',
+                                  targetId: rec.id,
+                                  onConfirm: () => {
+                                    const res = awardReferralBonus(rec.id, 'Manually approved from Admin Ledger');
+                                    if (res.success) showFeedback('success', res.message);
+                                    return res;
+                                  },
+                                });
                               }}
                               className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold cursor-pointer"
                             >
@@ -1090,13 +1122,22 @@ export const ReferralAndCouponManager: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      const res = cancelReferralRecord(
-                                        rec.id,
-                                        cancelReferralReason.trim() || 'Cancelled by Admin'
-                                      );
-                                      setCancellingReferralId(null);
-                                      setCancelReferralReason('');
-                                      if (res.success) showFeedback('success', res.message);
+                                      void confirmAction({
+                                        action: `cancel referral reward record for ${rec.referrerName}`,
+                                        module: 'influencer_affiliate',
+                                        targetId: rec.id,
+                                        variant: 'danger',
+                                        onConfirm: () => {
+                                          const res = cancelReferralRecord(
+                                            rec.id,
+                                            cancelReferralReason.trim() || 'Cancelled by Admin'
+                                          );
+                                          setCancellingReferralId(null);
+                                          setCancelReferralReason('');
+                                          if (res.success) showFeedback('success', res.message);
+                                          return res;
+                                        },
+                                      });
                                     }}
                                     className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
                                   >

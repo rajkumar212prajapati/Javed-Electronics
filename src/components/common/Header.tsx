@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { formatINR } from '../../utils/currency';
+import { doesOrderBelongToCustomer, isActiveOrderStatus } from '../../utils/orderSecurity';
+import { formatShortLocationLabel } from '../../utils/locationServiceability';
 import {
   Search,
   ShoppingCart,
@@ -11,64 +13,99 @@ import {
   Menu,
   X,
   QrCode,
-  LogIn,
   LogOut,
   KeyRound,
-  Scan,
-  Zap,
   Boxes,
   Store,
   ShoppingBag,
   Wrench,
+  Tag,
+  Truck,
+  ChevronRight,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PredictiveSearchDropdown, saveRecentSearch } from './PredictiveSearchDropdown';
 import { NotificationCenter } from './NotificationCenter';
+import { DesktopCategoryMenu } from '../storefront/DesktopCategoryMenu';
+import { CustomerAccountMenuDrawer } from '../customer/CustomerAccountMenuDrawer';
 
 export const Header: React.FC = () => {
   const {
     cart,
     wishlist,
+    orders,
+    storeNotifications,
     cartSubtotal,
     searchQuery,
     setSearchQuery,
-    selectedCategory,
     setSelectedCategory,
     setSelectedBrand,
-    activeBudgetFilter,
     setActiveBudgetFilter,
+    activeModal,
     setActiveModal,
+    setSelectedOrderForModal,
     openQrModal,
     outlets,
     activeOutlet,
     activeOutletId,
     setActiveOutletId,
+    customerLocation,
+    locationServiceability,
     brandingSettings,
     currentUser,
     currentRole,
     isAuthenticated,
     isOperationalView,
     setIsOperationalView,
-    setIsPartnerPortalOpen,
     setAuthInitialMode,
     logoutUser,
     activeStoreMode,
     setActiveStoreMode,
   } = useStore();
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const searchContainerRef = React.useRef<HTMLDivElement>(null);
+  const [dismissedOrderBannerId, setDismissedOrderBannerId] = useState<string | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  React.useEffect(() => {
+  useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
         setIsSearchFocused(false);
       }
     };
+    const handleOpenAccountMenu = () => {
+      setAccountMenuOpen(true);
+    };
+    const handleFocusSearch = () => {
+      setActiveStoreMode('sale');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.setTimeout(() => {
+        searchInputRef.current?.focus();
+        setIsSearchFocused(true);
+      }, 120);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    window.addEventListener('open-customer-account-menu', handleOpenAccountMenu);
+    window.addEventListener('focus-storefront-search', handleFocusSearch);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('open-customer-account-menu', handleOpenAccountMenu);
+      window.removeEventListener('focus-storefront-search', handleFocusSearch);
+    };
+  }, [setActiveStoreMode]);
+
+  const activeDeliveryOrders = useMemo(() => {
+    if (!isAuthenticated || !currentUser?.id) return [];
+    return orders.filter(
+      (o) => doesOrderBelongToCustomer(o, currentUser) && isActiveOrderStatus(o.orderStatus)
+    );
+  }, [isAuthenticated, currentUser, orders]);
+
+  const primaryActiveOrder = activeDeliveryOrders[0] || null;
+  const unreadNotificationsCount =
+    storeNotifications.filter((n) => !n.isRead).length + activeDeliveryOrders.length;
 
   const handleSearchSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -113,18 +150,31 @@ export const Header: React.FC = () => {
     }
   };
 
+  const openProtectedAccountTab = (tab: 'wishlist' | 'orders') => {
+    if (!isAuthenticated) {
+      setAuthInitialMode('customer_login');
+      setActiveModal('auth');
+      return;
+    }
+    setActiveModal('customer_account');
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('open-customer-account-tab', { detail: { tab } }));
+    }, 60);
+  };
+
   const cartItemCount = cart.reduce((total, item) => total + item.quantity, 0);
 
   const handleStoreQr = () => {
     openQrModal({
-      title: `Scan to Open ${brandingSettings.brandName} Store`,
-      qrValue: typeof window !== 'undefined' ? window.location.origin : 'https://javed-electronics.in',
+      title: `Scan to Open ${brandingSettings.brandName || 'JEmart'} Store`,
+      qrValue: typeof window !== 'undefined' ? window.location.origin : 'https://www.jemart.co.in',
       subtitle: 'Share this QR code with customers or scan on your smartphone camera',
     });
   };
 
+  const brandName = brandingSettings.brandName || 'JEmart';
   const brandInitials =
-    brandingSettings.brandName
+    brandName
       .split(' ')
       .filter(Boolean)
       .map((w) => w[0])
@@ -134,17 +184,12 @@ export const Header: React.FC = () => {
 
   const isDashboardView = isOperationalView && isAuthenticated && currentRole !== 'customer';
 
-  const defaultPincode =
-    currentUser?.savedAddresses?.find((a) => a.isDefault)?.pincode ||
-    currentUser?.savedAddresses?.[0]?.pincode ||
-    activeOutlet?.pincode ||
-    '401209';
-
-  const defaultArea =
-    currentUser?.savedAddresses?.find((a) => a.isDefault)?.area ||
-    currentUser?.savedAddresses?.[0]?.area ||
-    activeOutlet?.name.split(' ')[0] ||
-    'Nalasopara East';
+  const defaultAddr =
+    currentUser?.savedAddresses?.find((a) => a.isDefault) || currentUser?.savedAddresses?.[0];
+  const shortLocationLabel = customerLocation
+    ? formatShortLocationLabel(customerLocation)
+    : defaultAddr?.area || 'Set Location';
+  const isLocationUnavailable = Boolean(customerLocation) && !locationServiceability.isServiceable;
 
   // ============================================================================
   // 1. DASHBOARD HEADER (Strictly for Admin, Store Manager & Rider Portals)
@@ -162,7 +207,7 @@ export const Header: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1 overflow-hidden">
               <span className="text-xs sm:text-base font-bold tracking-tight text-slate-900 block truncate">
-                {brandingSettings.brandName.toUpperCase()}
+                {brandName.toUpperCase()}
               </span>
               {currentUser.role === 'super_admin' && currentRole === 'super_admin' ? (
                 <div className="flex items-center gap-1 min-w-0 overflow-hidden">
@@ -184,11 +229,14 @@ export const Header: React.FC = () => {
                 </div>
               ) : currentRole === 'marketing_manager' || currentRole === 'marketing_staff' ? (
                 <span className="text-[10px] text-rose-600 font-bold tracking-wide uppercase block truncate">
-                  {currentRole === 'marketing_manager' ? 'STUDIOOS MAIN PORTAL' : 'STUDIOOS EXECUTIVE & STAFF PORTAL'}
+                  {currentRole === 'marketing_manager'
+                    ? 'STUDIOOS MAIN PORTAL'
+                    : 'STUDIOOS EXECUTIVE & STAFF PORTAL'}
                 </span>
               ) : (
                 <span className="text-[10px] text-slate-500 font-semibold tracking-wide uppercase block truncate">
-                  {currentRole.replace('_', ' ').toUpperCase()} PORTAL • {activeOutlet?.name || 'All Outlets'}
+                  {currentRole.replace('_', ' ').toUpperCase()} PORTAL •{' '}
+                  {activeOutlet?.name || 'All Outlets'}
                 </span>
               )}
             </div>
@@ -205,7 +253,6 @@ export const Header: React.FC = () => {
               <span className="hidden sm:inline">Storefront</span>
             </button>
 
-            {/* FulfillmentOS Station Trigger (Exclusive to COCO Stores & Super Admin) */}
             {(currentRole === 'super_admin' || activeOutlet?.ownershipModel === 'COCO') && (
               <button
                 type="button"
@@ -251,47 +298,337 @@ export const Header: React.FC = () => {
   }
 
   // ============================================================================
-  // 2. CUSTOMER STOREFRONT HEADER (Lightweight Premium Background + Category-Wise Tabs)
+  // 2. CUSTOMER STOREFRONT MAIN NAVIGATION (JEmart Quick-Commerce Header)
   // ============================================================================
   return (
-    <header className="relative z-30 bg-linear-to-b from-slate-50/95 via-white to-indigo-50/35 border-b border-slate-200/80 text-slate-900 shadow-2xs no-print w-full max-w-full overflow-visible box-border">
-      <div className="relative max-w-7xl mx-auto px-3 sm:px-4 pt-2.5 sm:pt-3.5 pb-2.5 space-y-2.5 w-full box-border">
-        {/* ROW 1: Compact Brand Identity + Location Bar + Right Utilities */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveStoreMode('sale');
-                setActiveBudgetFilter(null);
-                setSelectedCategory('all');
-                setSelectedBrand('all');
-              }}
-              className="flex items-center gap-2 text-left cursor-pointer group min-w-0"
-            >
-              <span
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0"
-                style={{ backgroundColor: brandingSettings.theme.primaryColor || '#1d4ed8' }}
+    <>
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 text-slate-900 no-print w-full max-w-full overflow-visible box-border">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 space-y-2.5 w-full box-border">
+          {/* DESKTOP & MOBILE PRIMARY ROW */}
+          <div className="flex items-center justify-between gap-2.5">
+            {/* Left: JEmart Logo + Delivery Location Selector */}
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveStoreMode('sale');
+                  setActiveBudgetFilter(null);
+                  setSelectedCategory('all');
+                  setSelectedBrand('all');
+                  setSearchQuery('');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                aria-label={`${brandName} Home`}
+                className="flex items-center gap-2 text-left cursor-pointer group min-w-0 shrink-0"
               >
-                {brandInitials}
-              </span>
-              <div className="min-w-0">
-                <span className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900 block truncate">
-                  {brandingSettings.brandName}
-                </span>
-                <span className="text-[10px] text-slate-500 font-medium block truncate">
-                  {activeStoreMode === 'service'
-                    ? 'Authorized Doorstep Service Store'
-                    : 'Authorized Multi-Branch Electronics Store'}
-                </span>
-              </div>
-            </button>
+                {brandingSettings.logoUrl ? (
+                  <img
+                    src={brandingSettings.logoUrl}
+                    alt={brandName}
+                    referrerPolicy="no-referrer"
+                    className="w-9 h-9 rounded-lg object-contain bg-slate-50 border border-slate-200 p-0.5 shrink-0"
+                  />
+                ) : (
+                  <span
+                    className="w-9 h-9 rounded-lg text-white flex items-center justify-center font-black text-xs shrink-0"
+                    style={{ backgroundColor: brandingSettings.theme.primaryColor || '#0f172a' }}
+                  >
+                    {brandInitials}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <span className="font-extrabold text-sm sm:text-base tracking-tight text-slate-950 block leading-tight truncate">
+                    {brandName}
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-medium block leading-tight truncate">
+                    {activeStoreMode === 'service'
+                      ? 'Doorstep Service'
+                      : activeStoreMode === 'pickup'
+                      ? 'Store Pickup'
+                      : 'JEmart Quick Electronics'}
+                  </span>
+                </div>
+              </button>
 
-            {/* Store Switcher beside Store Logo: Sale Store <-> Service Store */}
+              {/* Desktop Delivery Location Icon */}
+              <button
+                type="button"
+                onClick={() => setActiveModal('pincode_check')}
+                aria-label={customerLocation ? `Location: ${shortLocationLabel}` : 'Select delivery location'}
+                title={customerLocation ? `${shortLocationLabel}${isLocationUnavailable ? ' (Unavailable)' : ''}` : 'Select delivery location'}
+                className={`relative hidden lg:flex items-center justify-center w-9 h-9 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                  isLocationUnavailable
+                    ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-600'
+                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                }`}
+              >
+                <MapPin className={`w-4 h-4 ${isLocationUnavailable ? 'text-rose-600' : 'text-rose-500'}`} />
+                {isLocationUnavailable && (
+                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-600" />
+                )}
+              </button>
+            </div>
+
+            {/* Center: Desktop Predictive Search Bar (Sale Store) */}
+            {activeStoreMode === 'sale' && (
+              <div ref={searchContainerRef} className="hidden md:block relative flex-1 min-w-[200px] max-w-xl">
+                <form onSubmit={handleSearchSubmit} className="relative w-full">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onFocus={() => setIsSearchFocused(true)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setIsSearchFocused(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setIsSearchFocused(false);
+                    }}
+                    placeholder="Search smartphones, earbuds, TVs, chargers..."
+                    aria-label="Search JEmart products"
+                    className="w-full h-10 pl-9 pr-9 bg-slate-50 focus:bg-white text-slate-900 placeholder:text-slate-400 text-xs sm:text-sm rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-colors"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setIsSearchFocused(true);
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-1"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </form>
+
+                <PredictiveSearchDropdown
+                  query={searchQuery}
+                  isOpen={isSearchFocused}
+                  onClose={() => setIsSearchFocused(false)}
+                  onSelectSuggestion={handleSelectSuggestion}
+                  onSelectCategory={handleSelectCategory}
+                  onSelectBrand={handleSelectBrand}
+                />
+              </div>
+            )}
+
+            {/* Right: Desktop Customer Utilities (Wishlist, My Orders, Notifications, Cart, Profile) */}
+            <div className="hidden md:flex items-center gap-1.5 shrink-0">
+              {/* Wishlist with live count */}
+              <button
+                type="button"
+                onClick={() => openProtectedAccountTab('wishlist')}
+                aria-label={`Wishlist (${wishlist.length} items)`}
+                className="relative h-10 px-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 hover:text-slate-950 flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <span className="relative">
+                  <Heart className="w-4 h-4" />
+                  {wishlist.length > 0 && (
+                    <span className="absolute -top-1.5 -right-2 bg-rose-600 text-white text-[9px] font-extrabold min-w-[15px] h-[15px] px-1 rounded-full flex items-center justify-center tabular-nums">
+                      {wishlist.length}
+                    </span>
+                  )}
+                </span>
+                <span className="hidden xl:inline">Wishlist</span>
+              </button>
+
+              {/* My Orders with active delivery indicator */}
+              <button
+                type="button"
+                onClick={() => openProtectedAccountTab('orders')}
+                aria-label="My Orders"
+                className="relative h-10 px-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 hover:text-slate-950 flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <span className="relative">
+                  <Package className="w-4 h-4" />
+                  {activeDeliveryOrders.length > 0 && (
+                    <span
+                      title="Active order in delivery"
+                      className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white"
+                    />
+                  )}
+                </span>
+                <span className="hidden xl:inline">My Orders</span>
+              </button>
+
+              {/* Notifications */}
+              <NotificationCenter />
+
+              {/* Cart with live item count + subtotal */}
+              <button
+                type="button"
+                onClick={() => setActiveModal('cart')}
+                aria-label={`Cart (${cartItemCount} items)`}
+                className="h-10 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <span className="relative">
+                  <ShoppingCart className="w-4 h-4" />
+                  {cartItemCount > 0 && (
+                    <span className="absolute -top-2 -right-2 bg-rose-500 text-white text-[9px] font-extrabold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center tabular-nums">
+                      {cartItemCount}
+                    </span>
+                  )}
+                </span>
+                <span className="tabular-nums">
+                  {cartSubtotal > 0 ? formatINR(cartSubtotal) : 'Cart'}
+                </span>
+              </button>
+
+              {/* Customer Profile / Account Menu Trigger */}
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen(true)}
+                aria-label="Open Customer Account Menu"
+                aria-expanded={accountMenuOpen}
+                className={`relative h-10 px-3 rounded-lg border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
+                  accountMenuOpen
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white hover:bg-slate-50 text-slate-900 border-slate-200'
+                }`}
+              >
+                <span className="relative flex items-center justify-center w-6 h-6 rounded-md bg-slate-100 text-slate-800 text-[11px] font-extrabold">
+                  {isAuthenticated ? (
+                    (currentUser.name || 'C').charAt(0).toUpperCase()
+                  ) : (
+                    <User className="w-3.5 h-3.5" />
+                  )}
+                  {unreadNotificationsCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-600 ring-2 ring-white" />
+                  )}
+                </span>
+                <span className="max-w-[90px] truncate">
+                  {isAuthenticated ? currentUser.name.split(' ')[0] : 'Account'}
+                </span>
+              </button>
+            </div>
+
+            {/* Mobile Compact Right Controls: Location + Notifications + Account Drawer Menu */}
+            <div className="flex items-center gap-1.5 shrink-0 md:hidden">
+              <button
+                type="button"
+                onClick={() => setActiveModal('pincode_check')}
+                aria-label={customerLocation ? `Location: ${shortLocationLabel}` : 'Select delivery location'}
+                title={customerLocation ? `${shortLocationLabel}${isLocationUnavailable ? ' (Unavailable)' : ''}` : 'Select delivery location'}
+                className={`relative w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer shrink-0 ${
+                  isLocationUnavailable
+                    ? 'bg-rose-50 border-rose-200 text-rose-600'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                <MapPin className={`w-4 h-4 ${isLocationUnavailable ? 'text-rose-600' : 'text-rose-500'}`} />
+                {isLocationUnavailable && (
+                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-600" />
+                )}
+              </button>
+
+              <NotificationCenter compact />
+
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen(true)}
+                aria-label="Open Customer Account Menu"
+                aria-expanded={accountMenuOpen}
+                className="relative w-9 h-9 rounded-lg bg-white border border-slate-200 text-slate-800 hover:bg-slate-50 flex items-center justify-center cursor-pointer"
+              >
+                <Menu className="w-4 h-4" />
+                {activeDeliveryOrders.length > 0 && (
+                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* DESKTOP ROW 2: Dynamic Categories Menu, Offers, Store Mode Switcher, Store QR */}
+          <nav
+            aria-label="Main storefront navigation"
+            className="hidden md:flex items-center justify-between gap-3 pt-1.5 border-t border-slate-100"
+          >
+            <div className="flex items-center gap-2">
+              {/* Dynamic Categories Mega-Menu */}
+              <DesktopCategoryMenu />
+
+              {/* Offers */}
+              <button
+                type="button"
+                onClick={() => setActiveModal('maha_sale')}
+                className={`h-9 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                  activeModal === 'maha_sale'
+                    ? 'bg-rose-600 text-white border-rose-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                }`}
+              >
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+                <span>Offers</span>
+              </button>
+
+              {/* Sale Store / Service Store Switcher */}
+              <div
+                role="tablist"
+                aria-label="Switch between Sale Store and Service Store"
+                className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeStoreMode === 'sale'}
+                  onClick={() => {
+                    setActiveStoreMode('sale');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`h-8 px-2.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    activeStoreMode === 'sale'
+                      ? 'bg-white text-slate-950 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sale Store</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeStoreMode === 'service'}
+                  onClick={() => {
+                    setActiveStoreMode('service');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`h-8 px-2.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    activeStoreMode === 'service'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-blue-700'
+                  }`}
+                >
+                  <Wrench className="w-3.5 h-3.5 shrink-0" />
+                  <span>Service Store</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <PWAInstallButton variant="header" />
+              <button
+                type="button"
+                onClick={handleStoreQr}
+                title="Scan or Share Store QR"
+                aria-label="Scan or Share Store QR"
+                className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 flex items-center gap-1.5 cursor-pointer transition-colors text-xs font-semibold"
+              >
+                <QrCode className="w-3.5 h-3.5 text-slate-700" />
+                <span>Store QR</span>
+              </button>
+            </div>
+          </nav>
+
+          {/* MOBILE ROW 2: Sale Store / Service Store Switcher (Store Pickup is QR-URL only) */}
+          <div className="md:hidden">
             <div
               role="tablist"
-              aria-label="Switch between Sale Store and Service Store"
-              className="hidden sm:inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/90 shadow-2xs shrink-0"
+              aria-label="Switch Store Mode"
+              className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200"
             >
               <button
                 type="button"
@@ -301,14 +638,12 @@ export const Header: React.FC = () => {
                   setActiveStoreMode('sale');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
-                  activeStoreMode === 'sale'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                className={`py-1.5 px-2 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                  activeStoreMode === 'sale' ? 'bg-slate-900 text-white' : 'text-slate-600'
                 }`}
               >
                 <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                <span>Sale Store</span>
+                <span className="truncate">Sale Store</span>
               </button>
               <button
                 type="button"
@@ -318,291 +653,60 @@ export const Header: React.FC = () => {
                   setActiveStoreMode('service');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
-                  activeStoreMode === 'service'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-blue-700'
+                className={`py-1.5 px-2 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                  activeStoreMode === 'service' ? 'bg-blue-600 text-white' : 'text-slate-600'
                 }`}
               >
                 <Wrench className="w-3.5 h-3.5 shrink-0" />
-                <span>Service Store</span>
+                <span className="truncate">Service Store</span>
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setActiveModal('pincode_check')}
-              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200/90 text-xs text-slate-700 hover:border-blue-300 shadow-2xs transition-colors cursor-pointer"
-            >
-              <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span className="font-bold text-slate-900">{defaultPincode}</span>
-              <span className="text-slate-300">·</span>
-              <span className="text-slate-600 truncate max-w-[140px]">
-                {defaultArea === 'Add address' ? 'Check Delivery' : defaultArea}
-              </span>
-            </button>
-          </div>
-
-          {/* Desktop Right Utilities */}
-          <div className="hidden md:flex items-center gap-2 shrink-0">
-            <PWAInstallButton variant="header" />
-
-            <NotificationCenter />
-
-            <button
-              type="button"
-              onClick={() => setActiveModal('customer_account')}
-              title="Wishlist"
-              aria-label={`Wishlist (${wishlist.length} items)`}
-              className="relative p-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 shadow-2xs transition-colors cursor-pointer"
-            >
-              <Heart className="w-4 h-4" />
-              {wishlist.length > 0 && (
-                <span className="absolute -top-1 -right-1 bg-blue-600 text-white text-[9px] font-extrabold w-4 h-4 rounded-full flex items-center justify-center">
-                  {wishlist.length}
-                </span>
-              )}
-            </button>
-
-            {isAuthenticated ? (
-              <div className="flex items-center gap-1 bg-white text-slate-900 px-2.5 py-1.5 rounded-xl border border-slate-200/90 text-xs font-bold shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => setActiveModal('customer_account')}
-                  className="flex items-center gap-1.5 cursor-pointer"
-                >
-                  <User className="w-3.5 h-3.5 text-blue-600" />
-                  <span>{currentUser.name.split(' ')[0]}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveModal('auth')}
-                  title="Switch Account"
-                  aria-label="Switch Account"
-                  className="p-1 text-slate-400 hover:text-blue-600 cursor-pointer"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => logoutUser()}
-                  title="Logout"
-                  aria-label="Logout"
-                  className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => {
-                  setAuthInitialMode('customer_login');
-                  setActiveModal('auth');
-                }}
-                className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-              >
-                <LogIn className="w-3.5 h-3.5 text-blue-600" />
-                <span>Sign In</span>
-              </button>
-            )}
-
-            <button
-              onClick={() => setActiveModal('cart')}
-              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-            >
-              <div className="relative">
-                <ShoppingCart className="w-4 h-4" />
-                {cartItemCount > 0 && (
-                  <span className="absolute -top-2 -right-2 bg-blue-500 text-white text-[9px] font-bold w-3.5 h-3.5 rounded-full flex items-center justify-center">
-                    {cartItemCount}
-                  </span>
-                )}
-              </div>
-              <span>{cartSubtotal > 0 ? formatINR(cartSubtotal) : 'Cart'}</span>
-            </button>
-          </div>
-
-          {/* Mobile Compact Location & Menu Controls */}
-          <div className="flex items-center gap-1.5 shrink-0 md:hidden">
-            <NotificationCenter compact />
-            <button
-              type="button"
-              onClick={() => setActiveModal('pincode_check')}
-              className="px-2 py-1 rounded-lg bg-white border border-slate-200/90 text-[11px] font-semibold text-slate-700 flex items-center gap-1 cursor-pointer"
-            >
-              <MapPin className="w-3 h-3 text-blue-600" />
-              <span>{defaultPincode}</span>
-            </button>
-            {isAuthenticated ? (
-              <button
-                type="button"
-                onClick={() => setActiveModal('customer_account')}
-                className="px-2 py-1 rounded-lg bg-white border border-slate-200/90 text-[11px] font-bold text-slate-800 cursor-pointer"
-              >
-                {currentUser.name.split(' ')[0]}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthInitialMode('customer_login');
-                  setActiveModal('auth');
-                }}
-                className="px-2 py-1 rounded-lg bg-blue-600 text-[11px] font-bold text-white cursor-pointer"
-              >
-                Sign In
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              aria-label="Toggle navigation menu"
-              aria-expanded={mobileMenuOpen}
-              className="p-1.5 rounded-lg bg-white border border-slate-200/90 text-slate-700 hover:text-slate-900 cursor-pointer"
-            >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-            </button>
           </div>
         </div>
 
-        {/* Mobile Compact Sale Store <-> Service Store Switcher */}
-        <div
-          role="tablist"
-          aria-label="Switch Store Mode"
-          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200 sm:hidden"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeStoreMode === 'sale'}
-            onClick={() => {
-              setActiveStoreMode('sale');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className={`py-1.5 px-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              activeStoreMode === 'sale'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600'
-            }`}
-          >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span>Sale Store</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeStoreMode === 'service'}
-            onClick={() => {
-              setActiveStoreMode('service');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className={`py-1.5 px-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              activeStoreMode === 'service'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600'
-            }`}
-          >
-            <Wrench className="w-3.5 h-3.5" />
-            <span>Service Store</span>
-          </button>
-        </div>
-
-        {/* ROW 2: Crisp Search Bar with Predictive Dropdown + Store QR Button (Sale Store Only) */}
-        {activeStoreMode === 'sale' && (
-        <div className="flex items-center gap-2">
-          <div ref={searchContainerRef} className="relative flex-1 min-w-0">
-            <form onSubmit={handleSearchSubmit} className="relative w-full">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onFocus={() => setIsSearchFocused(true)}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setIsSearchFocused(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setIsSearchFocused(false);
-                  }
-                }}
-                placeholder="Search mobiles, chargers, earbuds, smartwatches, TVs..."
-                className="w-full h-10 sm:h-11 pl-10 pr-9 bg-white text-slate-900 placeholder:text-slate-400 text-xs sm:text-sm rounded-xl border border-slate-200/90 shadow-2xs focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 box-border"
-              />
-              {searchQuery && (
+        {/* Live Active Order Tracking Strip (Shown when an order is in active delivery) */}
+        {isAuthenticated &&
+          primaryActiveOrder &&
+          dismissedOrderBannerId !== primaryActiveOrder.id && (
+            <div className="bg-emerald-950 text-white border-t border-emerald-800">
+              <div className="max-w-7xl mx-auto px-3 sm:px-4 py-1.5 flex items-center justify-between gap-2 text-xs">
                 <button
                   type="button"
-                  aria-label="Clear search"
                   onClick={() => {
-                    setSearchQuery('');
-                    setIsSearchFocused(true);
+                    setSelectedOrderForModal(primaryActiveOrder);
+                    setActiveModal('order_tracking');
                   }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-1"
+                  className="flex items-center gap-2 min-w-0 text-left cursor-pointer hover:text-emerald-200 transition-colors"
                 >
-                  <X className="w-4 h-4" />
+                  <Truck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">
+                    <strong className="font-bold">Order {primaryActiveOrder.id}</strong> ·{' '}
+                    <span className="capitalize text-emerald-200">
+                      {primaryActiveOrder.orderStatus.replace(/_/g, ' ')}
+                    </span>
+                  </span>
+                  <span className="hidden sm:inline-flex items-center gap-0.5 font-bold text-emerald-300 shrink-0">
+                    Track live <ChevronRight className="w-3.5 h-3.5" />
+                  </span>
                 </button>
-              )}
-            </form>
+                <button
+                  type="button"
+                  onClick={() => setDismissedOrderBannerId(primaryActiveOrder.id)}
+                  aria-label="Dismiss active order bar"
+                  className="p-1 text-emerald-300 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+      </header>
 
-            {/* Interactive Predictive Search & Similar Words Dropdown */}
-            <PredictiveSearchDropdown
-              query={searchQuery}
-              isOpen={isSearchFocused}
-              onClose={() => setIsSearchFocused(false)}
-              onSelectSuggestion={handleSelectSuggestion}
-              onSelectCategory={handleSelectCategory}
-              onSelectBrand={handleSelectBrand}
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={handleStoreQr}
-            title="Scan or Share Store QR"
-            aria-label="Scan or Share Store QR"
-            className="h-10 sm:h-11 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-2xs transition-colors text-xs font-semibold"
-          >
-            <QrCode className="w-4 h-4 text-blue-600" />
-            <span className="hidden sm:inline">Store QR</span>
-          </button>
-        </div>
-        )}
-      </div>
-
-      {/* Mobile Utility Drawer (When Menu Icon Tapped) */}
-      {mobileMenuOpen && (
-        <div className="md:hidden bg-white text-slate-900 border-t border-slate-200 px-3 py-3 space-y-2 shadow-xl">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={() => {
-                if (isAuthenticated) {
-                  setActiveModal('order_tracking');
-                } else {
-                  setAuthInitialMode('customer_login');
-                  setActiveModal('auth');
-                }
-                setMobileMenuOpen(false);
-              }}
-              className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800 flex items-center gap-2 cursor-pointer"
-            >
-              <Package className="w-4 h-4 text-blue-600" />
-              <span>Track Order</span>
-            </button>
-            <button
-              onClick={() => {
-                setIsPartnerPortalOpen(true);
-                setMobileMenuOpen(false);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="p-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs font-bold text-blue-700 flex items-center gap-2 cursor-pointer"
-            >
-              <KeyRound className="w-4 h-4 text-blue-600" />
-              <span>DB π SAP Partner</span>
-            </button>
-          </div>
-          <PWAInstallButton variant="card" />
-        </div>
-      )}
-    </header>
+      {/* Complete 15-Item Customer Account Menu Drawer */}
+      <CustomerAccountMenuDrawer
+        isOpen={accountMenuOpen}
+        onClose={() => setAccountMenuOpen(false)}
+      />
+    </>
   );
 };

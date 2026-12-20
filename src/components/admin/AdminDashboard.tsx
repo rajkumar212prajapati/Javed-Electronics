@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect, Suspense } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
+import { OperationalFormConsentGuard } from '../common/OperationalFormConsentGuard';
 import { formatINR } from '../../utils/currency';
 import { cleanCustomerName } from '../../utils/cleaners';
 import { normalizeEanNumbers, getProductEans } from '../../utils/ean';
@@ -68,6 +70,7 @@ import {
   Wrench,
   Database,
   MessageSquare,
+  Bell,
 } from 'lucide-react';
 import { AccessDeniedView } from '../common/AccessDeniedView';
 import { ADMIN_TAB_TO_MODULE } from '../../utils/rbacEngine';
@@ -95,10 +98,12 @@ const CatalogueXlsxModal = lazyWithRetry(() => import('./CatalogueXlsxModal').th
 const AdminDashboardMatrix = lazyWithRetry(() => import('./AdminDashboardMatrix').then((m) => ({ default: m.AdminDashboardMatrix })));
 const CostManageEngine = lazyWithRetry(() => import('./CostManageEngine').then((m) => ({ default: m.CostManageEngine })));
 const MarketingStaffManager = lazyWithRetry(() => import('./MarketingStaffManager').then((m) => ({ default: m.MarketingStaffManager })));
+const HrEmployeeOnboardingTransferHub = lazyWithRetry(() => import('./HrEmployeeOnboardingTransferHub').then((m) => ({ default: m.HrEmployeeOnboardingTransferHub })));
 const StudioLiveChatManager = lazyWithRetry(() => import('./StudioLiveChatManager').then((m) => ({ default: m.StudioLiveChatManager })));
 const SeoMarketingHub = lazyWithRetry(() => import('./SeoMarketingHub').then((m) => ({ default: m.SeoMarketingHub })));
 const ReferralAndCouponManager = lazyWithRetry(() => import('./ReferralAndCouponManager').then((m) => ({ default: m.ReferralAndCouponManager })));
 const PromotionalPagesManager = lazyWithRetry(() => import('./PromotionalPagesManager').then((m) => ({ default: m.PromotionalPagesManager })));
+const HeroBannersAndPlaylistsManager = lazyWithRetry(() => import('./HeroBannersAndPlaylistsManager').then((m) => ({ default: m.HeroBannersAndPlaylistsManager })));
 const ChatbotAiTrainingManager = lazyWithRetry(() => import('./ChatbotAiTrainingManager').then((m) => ({ default: m.ChatbotAiTrainingManager })));
 const AdminAuthenticatorQrModal = lazyWithRetry(() => import('./AdminAuthenticatorQrModal').then((m) => ({ default: m.AdminAuthenticatorQrModal })));
 const AIProductAssistantModal = lazyWithRetry(() => import('./AIProductAssistantModal').then((m) => ({ default: m.AIProductAssistantModal })));
@@ -146,6 +151,8 @@ const ExpressShipmentAwbModal = lazyWithRetry(() => import('./ExpressShipmentAwb
 const WmsStation = lazyWithRetry(() => import('../wms/WmsStation').then((m) => ({ default: m.WmsStation })));
 const LegalComplianceManager = lazyWithRetry(() => import('./LegalComplianceManager').then((m) => ({ default: m.LegalComplianceManager })));
 const WhatsAppCrmWorkspace = lazyWithRetry(() => import('./whatsapp/WhatsAppCrmWorkspace').then((m) => ({ default: m.WhatsAppCrmWorkspace })));
+const AudioNotificationSettingsManager = lazyWithRetry(() => import('./AudioNotificationSettingsManager').then((m) => ({ default: m.AudioNotificationSettingsManager })));
+const MultiStoreFulfilmentManager = lazyWithRetry(() => import('./MultiStoreFulfilmentManager').then((m) => ({ default: m.MultiStoreFulfilmentManager })));
 
 const downloadProductsXlsx = async (...args: Parameters<typeof import('../../utils/catalogueXlsx').downloadProductsXlsx>) => {
   const mod = await import('../../utils/catalogueXlsx');
@@ -243,10 +250,10 @@ export const AdminDashboard: React.FC = () => {
     setIsOperationalView,
     logoutUser,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   const [storeMovInput, setStoreMovInput] = useState<string>('');
   const [storeMovFeedback, setStoreMovFeedback] = useState<string | null>(null);
-  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [xlsxModalTab, setXlsxModalTab] = useState<'products' | 'categories' | null>(null);
   const [productWarrantyFilter, setProductWarrantyFilter] = useState<'all' | 'warranty' | 'non_warranty'>('all');
   const [settingsSubSection, setSettingsSubSection] = useState<'operational' | 'legal_compliance'>('operational');
@@ -460,6 +467,7 @@ export const AdminDashboard: React.FC = () => {
     | 'bulk_discounts'
     | 'coupons_referrals'
     | 'promotional_pages'
+    | 'hero_banners_playlists'
     | 'chatbot_ai'
     | 'studio_live_chat'
     | 'delivery'
@@ -484,6 +492,9 @@ export const AdminDashboard: React.FC = () => {
     | 'business_expansion'
     | 'influencer_affiliate'
     | 'domain_routing'
+    | 'audio_notifications'
+    | 'multistore_fulfilment'
+    | 'hr_onboarding_transfers'
   >('overview');
 
   // Unified Admin & Store Search Bar + Tab Menu Group Filter
@@ -505,6 +516,7 @@ export const AdminDashboard: React.FC = () => {
         'sku_bundles_suggestions',
         'categories_mgmt',
         'promotional_pages',
+        'hero_banners_playlists',
         'volumetric_calc',
       ];
       if (!catalogueAllowedTabs.includes(activeTab)) {
@@ -1019,13 +1031,19 @@ export const AdminDashboard: React.FC = () => {
 
   const handleSaveStockAdjustment = () => {
     if (!adjustingProduct || !canAdjustInventory) return;
-    adjustStock(
-      adjustingProduct.id,
-      Number(adjustmentValue),
-      adjustmentReason || 'Manual adjustment',
-      'Store Manager'
-    );
-    setAdjustingProduct(null);
+    const prod = adjustingProduct;
+    const nextQty = Number(adjustmentValue);
+    const reasonText = adjustmentReason || 'Manual adjustment';
+    void confirmAction({
+      action: `update inventory for "${prod.name}" to ${nextQty} units`,
+      module: 'inventory',
+      targetId: prod.id,
+      onConfirm: () => {
+        adjustStock(prod.id, nextQty, reasonText, 'Store Manager');
+        setAdjustingProduct(null);
+        return { success: true, message: `Inventory updated for ${prod.name}.` };
+      },
+    });
   };
 
   const handleCreateProductSubmit = (e: React.FormEvent) => {
@@ -1039,110 +1057,129 @@ export const AdminDashboard: React.FC = () => {
     }
     setNewProdEanError(null);
 
-    addProduct({
-      sku: newProdSku || `JE-${Date.now().toString().slice(-6)}`,
-      barcode: validEans[0],
-      eanNumbers: validEans,
-      name: newProdName,
-      brand: newProdBrand || 'Generic Brand',
-      categoryId: newProdCategory,
-      images: [
-        newProdImage || 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=800&q=80',
-      ],
-      description: newProdDesc || 'Genuine electronics with brand warranty.',
-      specifications: { 'Category': newProdCategory, 'Origin': 'Authorized Distribution' },
-      mrp: Number(newProdMrp) || Number(newProdPrice) * 1.2,
-      regularPrice: Number(newProdPrice),
-      purchaseCost: Number(newProdCost) || Math.round(Number(newProdPrice) * 0.8),
-      gstRate: Number(newProdGstRate) || 18,
-      hsnCode: newProdHsnCode.trim() || undefined,
-      isTaxInclusive: true,
-      stock: {
-        onHand: canAdjustInventory ? Number(newProdStock) : 0,
-        reserved: 0,
-        minStockLevel: 3,
-      },
-      warrantyMonths: 12,
-      returnEligibleDays: 7,
-      weightKg: 0.5,
-      dimensions: '150 x 100 x 50 mm',
-      status: isCatalogueOrAdmin ? 'published' : 'draft',
-      approvalStatus: isCatalogueOrAdmin ? 'approved' : 'pending',
-      rating: 4.8,
-      reviewsCount: 1,
-    });
+    void confirmAction({
+      action: `create product "${newProdName}"`,
+      module: 'admin_dashboard',
+      targetId: newProdSku || undefined,
+      onConfirm: () => {
+        addProduct({
+          sku: newProdSku || `JE-${Date.now().toString().slice(-6)}`,
+          barcode: validEans[0],
+          eanNumbers: validEans,
+          name: newProdName,
+          brand: newProdBrand || 'Generic Brand',
+          categoryId: newProdCategory,
+          images: [
+            newProdImage || 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=800&q=80',
+          ],
+          description: newProdDesc || 'Genuine electronics with brand warranty.',
+          specifications: { 'Category': newProdCategory, 'Origin': 'Authorized Distribution' },
+          mrp: Number(newProdMrp) || Number(newProdPrice) * 1.2,
+          regularPrice: Number(newProdPrice),
+          purchaseCost: Number(newProdCost) || Math.round(Number(newProdPrice) * 0.8),
+          gstRate: Number(newProdGstRate) || 18,
+          hsnCode: newProdHsnCode.trim() || undefined,
+          isTaxInclusive: true,
+          stock: {
+            onHand: canAdjustInventory ? Number(newProdStock) : 0,
+            reserved: 0,
+            minStockLevel: 3,
+          },
+          warrantyMonths: 12,
+          returnEligibleDays: 7,
+          weightKg: 0.5,
+          dimensions: '150 x 100 x 50 mm',
+          status: isCatalogueOrAdmin ? 'published' : 'draft',
+          approvalStatus: isCatalogueOrAdmin ? 'approved' : 'pending',
+          rating: 4.8,
+          reviewsCount: 1,
+        });
 
-    setShowAddProductModal(false);
-    // Reset
-    setNewProdName('');
-    setNewProdBrand('');
-    setNewProdSku('');
-    setNewProdPrice(0);
-    setNewProdMrp(0);
-    setNewProdEans(['']);
-    setNewProdEanError(null);
+        setShowAddProductModal(false);
+        setNewProdName('');
+        setNewProdBrand('');
+        setNewProdSku('');
+        setNewProdPrice(0);
+        setNewProdMrp(0);
+        setNewProdEans(['']);
+        setNewProdEanError(null);
+        return { success: true, message: `Product "${newProdName}" created.` };
+      },
+    });
   };
 
   const handleCreateCampaignSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!campName || !campHeadline) return;
 
-    addCampaign({
-      name: campName,
-      slug: campName.toLowerCase().replace(/\s+/g, '-'),
-      badge: 'FESTIVE SPECIAL',
-      theme: 'custom',
-      bannerHeadline: campHeadline,
-      bannerSubtext: campSubtext || 'Limited time festive offers at Javed Electronics',
-      startDate: new Date().toISOString(),
-      endDate: new Date(Date.now() + campDays * 86400000).toISOString(),
-      couponCode: campCoupon || undefined,
-      discountPercentage: 10,
-      minCartValue: 1999,
-      isActive: true,
-    });
+    void confirmAction({
+      action: `publish festive campaign "${campName}"`,
+      module: 'campaign_management',
+      onConfirm: () => {
+        addCampaign({
+          name: campName,
+          slug: campName.toLowerCase().replace(/\s+/g, '-'),
+          badge: 'FESTIVE SPECIAL',
+          theme: 'custom',
+          bannerHeadline: campHeadline,
+          bannerSubtext: campSubtext || 'Limited time festive offers at Javed Electronics',
+          startDate: new Date().toISOString(),
+          endDate: new Date(Date.now() + campDays * 86400000).toISOString(),
+          couponCode: campCoupon || undefined,
+          discountPercentage: 10,
+          minCartValue: 1999,
+          isActive: true,
+        });
 
-    setShowAddCampaign(false);
-    setCampName('');
-    setCampHeadline('');
-    setCampSubtext('');
+        setShowAddCampaign(false);
+        setCampName('');
+        setCampHeadline('');
+        setCampSubtext('');
+        return { success: true, message: `Campaign "${campName}" created.` };
+      },
+    });
   };
 
   const handleSaveSettings = () => {
-    updateSettings({
-      whatsappNumber: whatsappEdit,
-      phone: phoneEdit,
-      upiId: upiEdit,
-      freeDeliveryThreshold: Number(freeShipEdit),
-      assuredBadgeName: assuredBadgeNameEdit,
-      assuredBadgeEnabled: assuredBadgeEnabledEdit,
-      assuredTagline: assuredTaglineEdit,
-      assuredBadgeColor: assuredBadgeColorEdit,
-      // WMS & Order Fulfillment Automation Engine
-      autoPopupPaymentConfirmation: autoPopupPaymentConfirmationEdit,
-      autoPopupOrderConfirmation: autoPopupOrderConfirmationEdit,
-      autoAssignCocoToPacker: autoAssignCocoToPackerEdit,
-      packerAssignmentTimeoutMinutes: Number(packerAssignmentTimeoutMinutesEdit),
-      pickingCountdownSecondsPerSku: Number(pickingCountdownSecondsEdit),
-      onlyAssignOnDutyPackers: onlyAssignOnDutyPackersEdit,
-      autoAssignLocalToRider: autoAssignLocalToRiderEdit,
-      riderAssignmentTimeoutMinutes: Number(riderAssignmentTimeoutMinutesEdit),
-      onlyAssignOnDutyRiders: onlyAssignOnDutyRidersEdit,
-      expressShipmentPopupEnabled: expressShipmentPopupEnabledEdit,
-      defaultExpressCarrier: defaultExpressCarrierEdit,
-      strictStatusProgression: strictStatusProgressionEdit,
-      surgeThrottlingEnabled: surgeThrottlingEnabledEdit,
-      surgePendingPackThreshold: Number(surgePendingPackThresholdEdit),
-      surgeCooldownMinutes: Number(surgeCooldownMinutesEdit),
-      surgeCustomMessage: surgeCustomMessageEdit,
-      // Customer Segmentation & COD Fraud Defense
-      blockCodForSegmentD: blockCodForSegmentDEdit,
-      codMaxOrderValue: Number(codMaxOrderValueEdit) || 30000,
-      partialCodDepositPercentage: Number(partialCodDepositPercentageEdit) || 20,
+    void confirmAction({
+      action: 'update operational store settings',
+      module: 'settings_config',
+      onConfirm: () => {
+        updateSettings({
+          whatsappNumber: whatsappEdit,
+          phone: phoneEdit,
+          upiId: upiEdit,
+          freeDeliveryThreshold: Number(freeShipEdit),
+          assuredBadgeName: assuredBadgeNameEdit,
+          assuredBadgeEnabled: assuredBadgeEnabledEdit,
+          assuredTagline: assuredTaglineEdit,
+          assuredBadgeColor: assuredBadgeColorEdit,
+          autoPopupPaymentConfirmation: autoPopupPaymentConfirmationEdit,
+          autoPopupOrderConfirmation: autoPopupOrderConfirmationEdit,
+          autoAssignCocoToPacker: autoAssignCocoToPackerEdit,
+          packerAssignmentTimeoutMinutes: Number(packerAssignmentTimeoutMinutesEdit),
+          pickingCountdownSecondsPerSku: Number(pickingCountdownSecondsEdit),
+          onlyAssignOnDutyPackers: onlyAssignOnDutyPackersEdit,
+          autoAssignLocalToRider: autoAssignLocalToRiderEdit,
+          riderAssignmentTimeoutMinutes: Number(riderAssignmentTimeoutMinutesEdit),
+          onlyAssignOnDutyRiders: onlyAssignOnDutyRidersEdit,
+          expressShipmentPopupEnabled: expressShipmentPopupEnabledEdit,
+          defaultExpressCarrier: defaultExpressCarrierEdit,
+          strictStatusProgression: strictStatusProgressionEdit,
+          surgeThrottlingEnabled: surgeThrottlingEnabledEdit,
+          surgePendingPackThreshold: Number(surgePendingPackThresholdEdit),
+          surgeCooldownMinutes: Number(surgeCooldownMinutesEdit),
+          surgeCustomMessage: surgeCustomMessageEdit,
+          blockCodForSegmentD: blockCodForSegmentDEdit,
+          codMaxOrderValue: Number(codMaxOrderValueEdit) || 30000,
+          partialCodDepositPercentage: Number(partialCodDepositPercentageEdit) || 20,
+        });
+        updateUpiSettings(upiEdit);
+        setSettingsSavedMsg(true);
+        setTimeout(() => setSettingsSavedMsg(false), 2000);
+        return { success: true, message: 'Operational store settings saved.' };
+      },
     });
-    updateUpiSettings(upiEdit);
-    setSettingsSavedMsg(true);
-    setTimeout(() => setSettingsSavedMsg(false), 2000);
   };
 
   const [selectedWmsOrderId, setSelectedWmsOrderId] = useState<string | null>(null);
@@ -1159,6 +1196,7 @@ export const AdminDashboard: React.FC = () => {
           ? [{ id: 'service_categories_master', label: `Service Categories (${serviceCategories.length})`, group: 'catalog', icon: <Wrench className="w-3.5 h-3.5 shrink-0 text-blue-600" /> }]
           : []),
         { id: 'categories_mgmt', label: 'Category Formats', group: 'catalog', icon: <FolderTree className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
+        { id: 'hero_banners_playlists', label: 'Hero Banners & Product Playlists', group: 'catalog', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'promotional_pages', label: 'Video Banners & Promotions', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'volumetric_calc', label: 'Volumetric Calculator', group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
       ]
@@ -1229,6 +1267,8 @@ export const AdminDashboard: React.FC = () => {
         { id: 'orders', label: `Orders (${scopedOrders.length})`, group: 'operations', icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'service_store_hub', label: 'Service Store & Service-Man', group: 'operations', icon: <Wrench className="w-3.5 h-3.5 shrink-0 text-blue-600" /> },
         { id: 'wms_coco', label: 'FullfilmentOS', group: 'operations', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
+        { id: 'multistore_fulfilment', label: 'Multi-Store & Relay Fulfilment', group: 'operations', icon: <ArrowLeftRight className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
+        { id: 'audio_notifications', label: 'Real-Time Order Audio Alerts', group: 'operations', icon: <Bell className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'counter_management', label: `Counter Management (${scopedPickupCounters.length})`, group: 'operations', icon: <Store className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'returns_refunds', label: 'Returns & Refunds Master', group: 'operations', icon: <RotateCcw className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'sop_sla', label: 'SOP & SLA Matrix', group: 'operations', icon: <Activity className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
@@ -1253,6 +1293,7 @@ export const AdminDashboard: React.FC = () => {
         { id: 'gst_taxation', label: 'GST & Taxations', group: 'finance', icon: <Receipt className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'bulk_discounts', label: 'Bulk Discounts', group: 'finance', icon: <Percent className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'coupons_referrals', label: `Coupons & Referrals (${coupons.length})`, group: 'finance', icon: <Gift className="w-3.5 h-3.5 shrink-0 text-pink-500" /> },
+        { id: 'hero_banners_playlists', label: 'Hero Banners & Product Playlists', group: 'catalog', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'promotional_pages', label: 'Promotion Sale', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'payment_gateways', label: 'Payment Gateways', group: 'finance', icon: <CreditCard className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'franchise', label: `Franchise Contracts (${franchiseAgreements.length})`, group: 'finance', icon: <FileText className="w-3.5 h-3.5 shrink-0" /> },
@@ -1266,6 +1307,7 @@ export const AdminDashboard: React.FC = () => {
         { id: 'seo_marketing', label: 'SEO, Crawler & Marketing', group: 'settings', icon: <Globe className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'homepage_builder', label: 'Homepage Builder', group: 'settings', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'store_logins', label: `User & Staff Governance (${scopedAccounts.length})`, group: 'settings', icon: <KeyRound className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'hr_onboarding_transfers', label: 'HR Onboarding, KYC & Transfers', group: 'settings', icon: <Users className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'authenticator_qr', label: 'Google Authenticator QR', group: 'settings', icon: <QrCode className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'branding', label: 'Branding & Theme', group: 'settings', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'pwa_twa_app', label: 'Play Store App (PWA / TWA)', group: 'settings', icon: <Smartphone className="w-3.5 h-3.5 shrink-0 text-blue-600" /> },
@@ -1283,6 +1325,8 @@ export const AdminDashboard: React.FC = () => {
         ...(isCocoStore
           ? [{ id: 'wms_coco', label: 'FullfilmentOS', group: 'operations', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> }]
           : []),
+        { id: 'multistore_fulfilment', label: 'Multi-Store & Relay Fulfilment', group: 'operations', icon: <ArrowLeftRight className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
+        { id: 'audio_notifications', label: 'Real-Time Order Audio Alerts', group: 'operations', icon: <Bell className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'counter_management', label: `Counter Management (${scopedPickupCounters.length})`, group: 'operations', icon: <Store className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'returns_refunds', label: 'Store Returns & Exchanges', group: 'operations', icon: <RotateCcw className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'products', label: `Store Catalogue (${scopedProducts.length})`, group: 'catalog', icon: <Tag className="w-3.5 h-3.5 shrink-0" /> },
@@ -1383,6 +1427,7 @@ export const AdminDashboard: React.FC = () => {
   }, [activeTab]);
 
   return (
+    <OperationalFormConsentGuard module="admin_dashboard">
     <AdminSidebarNav
       brandName={brandingSettings?.brandName || 'Javed Electronics'}
       portalSubtitle={adminPortalSubtitle}
@@ -3393,41 +3438,30 @@ export const AdminDashboard: React.FC = () => {
                       🏬 Multi-Seller Offers
                     </button>
                     {isCatalogueOrAdmin && (
-                      deletingProductId === p.id ? (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void confirmAction({
+                            action: `delete product "${p.name}"`,
+                            module: 'admin_dashboard',
+                            targetId: p.id,
+                            variant: 'danger',
+                            onConfirm: () => {
                               const res = deleteProduct(p.id);
-                              setDeletingProductId(null);
                               setRtoActionFeedback({
                                 type: res.success ? 'success' : 'error',
                                 message: res.message,
                               });
                               setTimeout(() => setRtoActionFeedback(null), 3500);
-                            }}
-                            className="px-2 py-0.5 rounded bg-rose-600 text-white font-bold cursor-pointer"
-                          >
-                            Confirm Delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletingProductId(null)}
-                            className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setDeletingProductId(p.id)}
-                          className="font-bold text-rose-600 hover:text-rose-700 flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete</span>
-                        </button>
-                      )
+                              return res;
+                            },
+                          });
+                        }}
+                        className="font-bold text-rose-600 hover:text-rose-700 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -3655,9 +3689,17 @@ export const AdminDashboard: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const res = approveProduct(p.id);
-                                  setRtoActionFeedback({ type: 'success', message: res.message });
-                                  setTimeout(() => setRtoActionFeedback(null), 3500);
+                                  void confirmAction({
+                                    action: `approve product "${p.name}"`,
+                                    module: 'seller_management',
+                                    targetId: p.id,
+                                    onConfirm: () => {
+                                      const res = approveProduct(p.id);
+                                      setRtoActionFeedback({ type: 'success', message: res.message });
+                                      setTimeout(() => setRtoActionFeedback(null), 3500);
+                                      return res;
+                                    },
+                                  });
                                 }}
                                 className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1 shadow-2xs"
                                 title="Approve store created/edited product"
@@ -3668,9 +3710,18 @@ export const AdminDashboard: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const res = rejectProduct(p.id, 'Rejected by Catalogue Manager during catalogue audit.');
-                                  setRtoActionFeedback({ type: 'error', message: res.message });
-                                  setTimeout(() => setRtoActionFeedback(null), 3500);
+                                  void confirmAction({
+                                    action: `reject product "${p.name}"`,
+                                    module: 'seller_management',
+                                    targetId: p.id,
+                                    variant: 'danger',
+                                    onConfirm: () => {
+                                      const res = rejectProduct(p.id, 'Rejected by Catalogue Manager during catalogue audit.');
+                                      setRtoActionFeedback({ type: 'error', message: res.message });
+                                      setTimeout(() => setRtoActionFeedback(null), 3500);
+                                      return res;
+                                    },
+                                  });
                                 }}
                                 className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1 shadow-2xs"
                                 title="Reject store created/edited product"
@@ -3726,41 +3777,30 @@ export const AdminDashboard: React.FC = () => {
                           </button>
 
                           {isCatalogueOrAdmin && (
-                            deletingProductId === p.id ? (
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void confirmAction({
+                                  action: `delete product "${p.name}"`,
+                                  module: 'admin_dashboard',
+                                  targetId: p.id,
+                                  variant: 'danger',
+                                  onConfirm: () => {
                                     const res = deleteProduct(p.id);
-                                    setDeletingProductId(null);
                                     setRtoActionFeedback({
                                       type: res.success ? 'success' : 'error',
                                       message: res.message,
                                     });
                                     setTimeout(() => setRtoActionFeedback(null), 3500);
-                                  }}
-                                  className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
-                                >
-                                  Confirm
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDeletingProductId(null)}
-                                  className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setDeletingProductId(p.id)}
-                                className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg cursor-pointer transition-colors inline-flex items-center"
-                                title="Delete Product (Admin & Catalogue Manager)"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )
+                                    return res;
+                                  },
+                                });
+                              }}
+                              className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg cursor-pointer transition-colors inline-flex items-center"
+                              title="Delete Product (Admin & Catalogue Manager)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           )}
                         </div>
                       </td>
@@ -3783,6 +3823,11 @@ export const AdminDashboard: React.FC = () => {
         (isSuperAdmin || (isMarketingPortal && marketingPerms.cashbackAndCoupons)) && (
           <ReferralAndCouponManager />
         )}
+
+      {/* TAB: HERO BANNERS & CURATED PRODUCT PLAYLISTS */}
+      {activeTab === 'hero_banners_playlists' && (isSuperAdmin || isCatalogueManager) && (
+        <HeroBannersAndPlaylistsManager />
+      )}
 
       {/* TAB: PROMOTIONS & DEDICATED LANDING PAGES + JE ASSURED SOP */}
       {activeTab === 'promotional_pages' &&
@@ -3918,6 +3963,21 @@ export const AdminDashboard: React.FC = () => {
             onGoBack={() => setActiveTab('overview')}
           />
         )
+      )}
+
+      {/* TAB: REAL-TIME ORDER AUDIO NOTIFICATIONS & HISTORY */}
+      {activeTab === 'audio_notifications' && (
+        <AudioNotificationSettingsManager />
+      )}
+
+      {/* TAB: MULTI-STORE ORDER SPLITTING, RELAY FULFILMENT & ANALYTICS */}
+      {activeTab === 'multistore_fulfilment' && (
+        <MultiStoreFulfilmentManager />
+      )}
+
+      {/* TAB: HR ONBOARDING, KYC, BANK VERIFICATION & TWO-STEP EMPLOYEE TRANSFERS */}
+      {activeTab === 'hr_onboarding_transfers' && (
+        <HrEmployeeOnboardingTransferHub />
       )}
 
       {/* TAB: CENTRALIZED ROLE & ACCESS MANAGEMENT (RBAC & SECURITY CONTROL) */}
@@ -4469,7 +4529,16 @@ export const AdminDashboard: React.FC = () => {
                   {isSurgeThrottleActive ? (
                     <button
                       type="button"
-                      onClick={() => resumeSurgeOrders()}
+                      onClick={() => {
+                        void confirmAction({
+                          action: 'resume storefront orders immediately',
+                          module: 'settings_config',
+                          onConfirm: () => {
+                            resumeSurgeOrders();
+                            return { success: true, message: 'Storefront orders resumed.' };
+                          },
+                        });
+                      }}
                       className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-xs"
                     >
                       Resume Orders Now
@@ -4477,7 +4546,17 @@ export const AdminDashboard: React.FC = () => {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => triggerManualSurgePause(surgeCooldownMinutesEdit)}
+                      onClick={() => {
+                        void confirmAction({
+                          action: `pause storefront orders for ${surgeCooldownMinutesEdit} minutes`,
+                          module: 'settings_config',
+                          variant: 'danger',
+                          onConfirm: () => {
+                            triggerManualSurgePause(surgeCooldownMinutesEdit);
+                            return { success: true, message: 'Storefront surge pause activated.' };
+                          },
+                        });
+                      }}
                       className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-xs"
                     >
                       Pause Orders Manually
@@ -5373,9 +5452,17 @@ export const AdminDashboard: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
-                                const res = approveProduct(p.id);
-                                setRtoActionFeedback({ type: 'success', message: res.message });
-                                setTimeout(() => setRtoActionFeedback(null), 3500);
+                                void confirmAction({
+                                  action: `approve product "${p.name}"`,
+                                  module: 'seller_management',
+                                  targetId: p.id,
+                                  onConfirm: () => {
+                                    const res = approveProduct(p.id);
+                                    setRtoActionFeedback({ type: 'success', message: res.message });
+                                    setTimeout(() => setRtoActionFeedback(null), 3500);
+                                    return res;
+                                  },
+                                });
                               }}
                               className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
                             >
@@ -5384,9 +5471,18 @@ export const AdminDashboard: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
-                                const res = rejectProduct(p.id, 'Rejected by Catalogue Manager.');
-                                setRtoActionFeedback({ type: 'error', message: res.message });
-                                setTimeout(() => setRtoActionFeedback(null), 3500);
+                                void confirmAction({
+                                  action: `reject product "${p.name}"`,
+                                  module: 'seller_management',
+                                  targetId: p.id,
+                                  variant: 'danger',
+                                  onConfirm: () => {
+                                    const res = rejectProduct(p.id, 'Rejected by Catalogue Manager.');
+                                    setRtoActionFeedback({ type: 'error', message: res.message });
+                                    setTimeout(() => setRtoActionFeedback(null), 3500);
+                                    return res;
+                                  },
+                                });
                               }}
                               className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
                             >
@@ -6317,28 +6413,38 @@ export const AdminDashboard: React.FC = () => {
                         setPaymentReviewError(null);
                         const reason =
                           paymentReviewNote.trim() || 'Payment not received / amount mismatch in bank statement';
-                        try {
-                          if (reviewingPaymentOrder.paymentDetails?.upiIntentId) {
-                            await verifyServerUpiIntent(
-                              reviewingPaymentOrder.paymentDetails.upiIntentId,
-                              {
-                                decision: 'reject',
-                                rejectionReason: reason,
+                        void confirmAction({
+                          action: `reject UPI payment for order ${reviewingPaymentOrder.id}`,
+                          module: 'order_management',
+                          targetId: reviewingPaymentOrder.id,
+                          variant: 'danger',
+                          onConfirm: async () => {
+                            setIsVerifyingPaymentApi(true);
+                            try {
+                              if (reviewingPaymentOrder.paymentDetails?.upiIntentId) {
+                                await verifyServerUpiIntent(
+                                  reviewingPaymentOrder.paymentDetails.upiIntentId,
+                                  {
+                                    decision: 'reject',
+                                    rejectionReason: reason,
+                                  }
+                                );
                               }
-                            );
-                          }
-                          rejectUpiPayment(reviewingPaymentOrder.id, reason);
-                          setRtoActionFeedback({
-                            type: 'error',
-                            message: `Order ${reviewingPaymentOrder.id} payment rejected.`,
-                          });
-                          setReviewingPaymentOrder(null);
-                          setBankVerifiedAmountInput('');
-                          setPaymentReviewNote('');
-                          setTimeout(() => setRtoActionFeedback(null), 4000);
-                        } finally {
-                          setIsVerifyingPaymentApi(false);
-                        }
+                              rejectUpiPayment(reviewingPaymentOrder.id, reason);
+                              setRtoActionFeedback({
+                                type: 'error',
+                                message: `Order ${reviewingPaymentOrder.id} payment rejected.`,
+                              });
+                              setReviewingPaymentOrder(null);
+                              setBankVerifiedAmountInput('');
+                              setPaymentReviewNote('');
+                              setTimeout(() => setRtoActionFeedback(null), 4000);
+                              return { success: true, message: `Order ${reviewingPaymentOrder.id} payment rejected.` };
+                            } finally {
+                              setIsVerifyingPaymentApi(false);
+                            }
+                          },
+                        });
                       }}
                       className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl font-bold cursor-pointer transition-colors disabled:opacity-50"
                     >
@@ -6348,7 +6454,7 @@ export const AdminDashboard: React.FC = () => {
                   <button
                     type="button"
                     disabled={isVerifyingPaymentApi}
-                    onClick={async () => {
+                    onClick={() => {
                       const parsedBankAmt = Number(bankVerifiedAmountInput);
                       if (!Number.isFinite(parsedBankAmt) || parsedBankAmt <= 0) {
                         setPaymentReviewError(
@@ -6363,43 +6469,49 @@ export const AdminDashboard: React.FC = () => {
                         return;
                       }
 
-                      setIsVerifyingPaymentApi(true);
-                      setPaymentReviewError(null);
-                      try {
-                        if (reviewingPaymentOrder.paymentDetails?.upiIntentId) {
-                          const apiRes = await verifyServerUpiIntent(
-                            reviewingPaymentOrder.paymentDetails.upiIntentId,
-                            {
-                              decision: 'approve',
-                              bankVerifiedAmount: parsedBankAmt,
-                              adminNote: paymentReviewNote.trim() || undefined,
+                      void confirmAction({
+                        action: `approve UPI payment (${formatINR(parsedBankAmt)}) and confirm order ${reviewingPaymentOrder.id}`,
+                        module: 'order_management',
+                        targetId: reviewingPaymentOrder.id,
+                        onConfirm: async () => {
+                          setIsVerifyingPaymentApi(true);
+                          setPaymentReviewError(null);
+                          try {
+                            if (reviewingPaymentOrder.paymentDetails?.upiIntentId) {
+                              const apiRes = await verifyServerUpiIntent(
+                                reviewingPaymentOrder.paymentDetails.upiIntentId,
+                                {
+                                  decision: 'approve',
+                                  bankVerifiedAmount: parsedBankAmt,
+                                  adminNote: paymentReviewNote.trim() || undefined,
+                                }
+                              );
+                              if (!apiRes.ok && apiRes.error && !/sign in|session|unauthorized|forbidden/i.test(apiRes.error)) {
+                                setPaymentReviewError(apiRes.error);
+                                return { success: false, message: apiRes.error };
+                              }
                             }
-                          );
-                          // Block only on explicit validation/mismatch errors (not 401 when running without server session)
-                          if (!apiRes.ok && apiRes.error && !/sign in|session|unauthorized|forbidden/i.test(apiRes.error)) {
-                            setPaymentReviewError(apiRes.error);
-                            setIsVerifyingPaymentApi(false);
-                            return;
-                          }
-                        }
 
-                        approveUpiPayment(
-                          reviewingPaymentOrder.id,
-                          paymentReviewNote.trim() || undefined,
-                          undefined,
-                          parsedBankAmt
-                        );
-                        setRtoActionFeedback({
-                          type: 'success',
-                          message: `Exact credit (${formatINR(parsedBankAmt)}) verified! Order ${reviewingPaymentOrder.id} moved to In Progress.`,
-                        });
-                        setReviewingPaymentOrder(null);
-                        setBankVerifiedAmountInput('');
-                        setPaymentReviewNote('');
-                        setTimeout(() => setRtoActionFeedback(null), 4000);
-                      } finally {
-                        setIsVerifyingPaymentApi(false);
-                      }
+                            approveUpiPayment(
+                              reviewingPaymentOrder.id,
+                              paymentReviewNote.trim() || undefined,
+                              undefined,
+                              parsedBankAmt
+                            );
+                            setRtoActionFeedback({
+                              type: 'success',
+                              message: `Exact credit (${formatINR(parsedBankAmt)}) verified! Order ${reviewingPaymentOrder.id} moved to In Progress.`,
+                            });
+                            setReviewingPaymentOrder(null);
+                            setBankVerifiedAmountInput('');
+                            setPaymentReviewNote('');
+                            setTimeout(() => setRtoActionFeedback(null), 4000);
+                            return { success: true, message: `Order ${reviewingPaymentOrder.id} payment verified.` };
+                          } finally {
+                            setIsVerifyingPaymentApi(false);
+                          }
+                        },
+                      });
                     }}
                     className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold cursor-pointer shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
@@ -6560,6 +6672,7 @@ export const AdminDashboard: React.FC = () => {
       </Suspense>
       </ErrorBoundary>
     </AdminSidebarNav>
+    </OperationalFormConsentGuard>
   );
 };
 

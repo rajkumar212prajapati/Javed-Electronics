@@ -170,12 +170,24 @@ export function parseSanitizedLegalHtmlToAst(rawHtml: string): LegalHtmlAstNode[
   const tokenRe = /<(\/?)([a-z0-9]+)([^>]*)>|([^<]+)/gi;
   let match: RegExpExecArray | null;
 
+  const NO_WHITESPACE_CHILDREN_TAGS = new Set([
+    'table',
+    'thead',
+    'tbody',
+    'tfoot',
+    'tr',
+    'colgroup',
+    'ul',
+    'ol',
+  ]);
+
   while ((match = tokenRe.exec(clean)) !== null) {
     const [, closingSlash, rawTag, rawAttrs, textChunk] = match;
 
     if (textChunk !== undefined) {
       const decoded = unescapeBasicEntities(textChunk);
-      if (decoded) {
+      const parentTag = stack[stack.length - 1].tag || '';
+      if (decoded && !(NO_WHITESPACE_CHILDREN_TAGS.has(parentTag) && !decoded.trim())) {
         stack[stack.length - 1].children!.push({ type: 'text', text: decoded });
       }
       continue;

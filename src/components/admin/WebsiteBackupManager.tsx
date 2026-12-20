@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   WebsiteBackupPayload,
   collectFullWebsiteBackup,
@@ -24,6 +25,7 @@ import {
 
 export const WebsiteBackupManager: React.FC = () => {
   const { brandingSettings, currentUser } = useStore();
+  const { confirmAction } = useActionConfirmation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [snapshotTick, setSnapshotTick] = useState(0);
@@ -82,33 +84,56 @@ export const WebsiteBackupManager: React.FC = () => {
 
   const handleConfirmRestore = () => {
     if (!pendingRestore) return;
-    const res = restoreWebsiteBackup(pendingRestore);
-    if (res.success) {
-      setStatusBanner({ type: 'success', text: res.message });
-      setPendingRestore(null);
-      setTimeout(() => {
-        window.location.reload();
-      }, 900);
-    } else {
-      setRestoreError(res.message);
-    }
+    const backupToRestore = pendingRestore;
+    void confirmAction({
+      action: `restore website backup (${backupToRestore.summary.totalKeys} storage modules) and overwrite current operational data`,
+      module: 'system_settings',
+      targetId: 'website_backup_restore',
+      variant: 'danger',
+      onConfirm: () => {
+        const res = restoreWebsiteBackup(backupToRestore);
+        if (res.success) {
+          setStatusBanner({ type: 'success', text: res.message });
+          setPendingRestore(null);
+          setTimeout(() => {
+            window.location.reload();
+          }, 900);
+        } else {
+          setRestoreError(res.message);
+        }
+        return res;
+      },
+    });
   };
 
   const handleExecuteDeleteAll = () => {
     if (!deleteMode || deleteConfirmText.trim().toUpperCase() !== 'DELETE ALL DATA') {
       return;
     }
-    const res = deleteAllWebsiteData(deleteMode);
-    if (res.success) {
-      setStatusBanner({ type: 'success', text: res.message });
-      setDeleteMode(null);
-      setDeleteConfirmText('');
-      setTimeout(() => {
-        window.location.reload();
-      }, 900);
-    } else {
-      setStatusBanner({ type: 'error', text: res.message });
-    }
+    const modeToRun = deleteMode;
+    void confirmAction({
+      action:
+        modeToRun === 'wipe_empty'
+          ? 'wipe all website operational data permanently'
+          : 'factory reset all website data to initial defaults',
+      module: 'system_settings',
+      targetId: modeToRun,
+      variant: 'danger',
+      onConfirm: () => {
+        const res = deleteAllWebsiteData(modeToRun);
+        if (res.success) {
+          setStatusBanner({ type: 'success', text: res.message });
+          setDeleteMode(null);
+          setDeleteConfirmText('');
+          setTimeout(() => {
+            window.location.reload();
+          }, 900);
+        } else {
+          setStatusBanner({ type: 'error', text: res.message });
+        }
+        return res;
+      },
+    });
   };
 
   const counts = liveSnapshot.summary.counts;
@@ -118,15 +143,10 @@ export const WebsiteBackupManager: React.FC = () => {
       {/* Top Header */}
       <div className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1 min-w-0">
-            <div className="text-xs text-slate-500">Super Admin Full Site Data Control</div>
+          <div className="min-w-0">
             <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
-              Full Website Backup, Restore &amp; Data Reset
+              Backup &amp; Restore
             </h2>
-            <p className="text-xs text-slate-500 max-w-2xl">
-              Take an instant full-website snapshot at any time (products, categories, orders, accounts, Service Store
-              listings &amp; requests, branding, coupons, payouts, and settings), restore from any backup file, or wipe all data cleanly.
-            </p>
           </div>
           <button
             type="button"

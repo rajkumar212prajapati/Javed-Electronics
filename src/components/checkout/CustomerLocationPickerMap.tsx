@@ -400,7 +400,7 @@ export const CustomerLocationPickerMap: React.FC<CustomerLocationPickerMapProps>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-semibold text-slate-900 text-xs flex items-center gap-1.5">
           <MapPin className="w-4 h-4 text-blue-600" />
-          <span>Delivery Location (MapmyIndia)</span>
+          <span>Delivery Location (Pin on Map)</span>
         </span>
 
         <div className="flex items-center gap-1.5">

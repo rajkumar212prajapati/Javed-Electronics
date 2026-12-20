@@ -230,8 +230,10 @@ export interface ReferralLinkRecord {
   campaignId?: string;
   referralCode: string;
   trackingUrl: string;
+  sourceProductUrl?: string;
   targetType: 'storefront' | 'product' | 'category' | 'landing_page' | 'branch';
   targetProductId?: string;
+  targetProductName?: string;
   targetCategory?: string;
   targetBranchId?: string;
   customLandingPage?: string;

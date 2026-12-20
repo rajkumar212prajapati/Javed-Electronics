@@ -171,11 +171,7 @@ export const MyDevicesPanel: React.FC<MyDevicesPanelProps> = ({
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-semibold text-slate-900">Security · My Registered Devices</h3>
-            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-              Review every phone, tablet, or computer signed in to your Javed Electronics account.
-              Sign out unfamiliar sessions immediately.
-            </p>
+            <h3 className="text-base font-semibold text-slate-900">My Registered Devices</h3>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">

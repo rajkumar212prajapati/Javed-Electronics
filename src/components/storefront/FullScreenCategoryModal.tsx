@@ -12,6 +12,9 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { matchProductSearch } from '../../utils/searchUtils';
+import { getVisibleSortedCategories } from '../../services/categoryCatalogService';
+import { isStorefrontVisibleProduct } from '../../utils/productVisibility';
+import { isProductAvailableInOutlets } from '../../utils/locationServiceability';
 
 export const FullScreenCategoryModal: React.FC = () => {
   const {
@@ -25,17 +28,26 @@ export const FullScreenCategoryModal: React.FC = () => {
     setSelectedSubCategory,
     cart,
     setActiveModal,
+    customerLocation,
+    locationServiceability,
   } = useStore();
+  const hasLocationFilter = Boolean(customerLocation);
+  const serviceableOutletIds = locationServiceability.serviceableOutletIds;
 
   const [localSearch, setLocalSearch] = useState('');
   const [localSort, setLocalSort] = useState<
     'featured' | 'price_low' | 'price_high' | 'discount' | 'rating'
   >('featured');
 
+  const visibleCategories = useMemo(
+    () => getVisibleSortedCategories(categories),
+    [categories]
+  );
+
   const activeCatId = fullScreenCategory || selectedCategory;
   const activeCatObj = useMemo(
-    () => categories.find((c) => c.id === activeCatId),
-    [categories, activeCatId]
+    () => visibleCategories.find((c) => c.id === activeCatId),
+    [visibleCategories, activeCatId]
   );
 
   const subCategories = activeCatObj?.subCategories || [];
@@ -43,7 +55,8 @@ export const FullScreenCategoryModal: React.FC = () => {
   const matchingProducts = useMemo(() => {
     return products
       .filter((p) => {
-        if (p.status !== 'published') return false;
+        if (!isStorefrontVisibleProduct(p)) return false;
+        if (!isProductAvailableInOutlets(p, serviceableOutletIds, hasLocationFilter)) return false;
         if (activeCatId && activeCatId !== 'all' && p.categoryId !== activeCatId) {
           return false;
         }
@@ -80,7 +93,7 @@ export const FullScreenCategoryModal: React.FC = () => {
 
         return 0;
       });
-  }, [products, activeCatId, selectedSubCategory, localSearch, localSort]);
+  }, [products, activeCatId, selectedSubCategory, localSearch, localSort, serviceableOutletIds, hasLocationFilter]);
 
   if (!fullScreenCategory) return null;
 
@@ -144,7 +157,7 @@ export const FullScreenCategoryModal: React.FC = () => {
                   <div>
                     <div className="flex items-center gap-2">
                       <h1 className="text-sm sm:text-lg font-black text-slate-900">
-                        All Store Categories ({categories.length})
+                        All Store Categories ({visibleCategories.length})
                       </h1>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
                         {matchingProducts.length} Items
@@ -231,10 +244,10 @@ export const FullScreenCategoryModal: React.FC = () => {
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
-              <span>All Categories ({categories.length})</span>
+              <span>All Categories ({visibleCategories.length})</span>
             </button>
 
-            {categories.map((cat) => {
+            {visibleCategories.map((cat) => {
               const isSelected = activeCatId === cat.id;
               return (
                 <button
@@ -334,16 +347,16 @@ export const FullScreenCategoryModal: React.FC = () => {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm sm:text-base font-black text-slate-900">
-                  Shop by Category ({categories.length})
+                  Shop by Category ({visibleCategories.length})
                 </h2>
                 <span className="text-xs text-slate-500 font-medium">
                   Tap a category to view all its items &amp; subcategories
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
-                {categories.map((cat) => {
+                {visibleCategories.map((cat) => {
                   const count = products.filter(
-                    (p) => p.status === 'published' && p.categoryId === cat.id
+                    (p) => isStorefrontVisibleProduct(p) && p.categoryId === cat.id
                   ).length;
                   return (
                     <button

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { PackerOnboardingManager } from '../wms/PackerOnboardingManager';
+import { OperationalEmployeeRegistrationModal } from '../hr/OperationalEmployeeRegistrationModal';
 import { OutletOwnershipModelType, StoreType } from '../../types/multiOutlet';
 import { INDIAN_STATES_AND_UTS } from '../../utils/indiaStates';
 import { recordUserGranularConsent } from '../../services/complianceService';
@@ -71,6 +72,7 @@ export const DbSapPartnerPortal: React.FC = () => {
   } = useStore();
 
   const [showPackerOnboarding, setShowPackerOnboarding] = useState(false);
+  const [showEmployeeRegistration, setShowEmployeeRegistration] = useState(false);
   const [activeRegModal, setActiveRegModal] = useState<ActiveRegistrationModal>(null);
   const [regError, setRegError] = useState<string | null>(null);
   const [partnerConsentAccepted, setPartnerConsentAccepted] = useState(false);
@@ -824,6 +826,29 @@ export const DbSapPartnerPortal: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* OPERATIONAL EMPLOYEE REGISTRATION (ZERO SELF-ROLE SELECTION + KYC & BANK) */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Operational Employee Registration &amp; KYC</h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Register personal details, requested working location, KYC documents, and bank payout proof. Official role &amp; access are assigned by HR/Admin during approval.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowEmployeeRegistration(true)}
+            className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Register as Employee</span>
+          </button>
+        </section>
 
         {/* SECTION 1: STORE & ADMIN MANAGEMENT PORTALS */}
         <section className="space-y-3">
@@ -2334,6 +2359,11 @@ export const DbSapPartnerPortal: React.FC = () => {
           </div>
         </div>
       )}
+      <OperationalEmployeeRegistrationModal
+        isOpen={showEmployeeRegistration}
+        onClose={() => setShowEmployeeRegistration(false)}
+        stores={outlets.map((o) => ({ id: o.id, name: o.name, city: o.city }))}
+      />
     </div>
   );
 };

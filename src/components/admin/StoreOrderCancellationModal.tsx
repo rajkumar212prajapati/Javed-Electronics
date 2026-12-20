@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Order, CancelItemRequest, ItemCancellationReason, ItemCancellationDisposition } from '../../types';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { formatINR } from '../../utils/currency';
 import {
   X,
@@ -39,6 +40,7 @@ export const StoreOrderCancellationModal: React.FC<StoreOrderCancellationModalPr
   onSuccess,
 }) => {
   const { cancelOrderOrItems, currentUser, settings } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   // Initialize cancellation states for each item in the order
   const [itemStates, setItemStates] = useState<Record<string, ItemCancelState>>(() => {
@@ -187,9 +189,6 @@ export const StoreOrderCancellationModal: React.FC<StoreOrderCancellationModalPr
       return;
     }
 
-    setIsSubmitting(true);
-    setErrorMsg(null);
-
     const cancellationRequests: CancelItemRequest[] = Object.values(itemStates)
       .filter((s) => s.cancelQuantity > 0)
       .map((s) => ({
@@ -200,25 +199,41 @@ export const StoreOrderCancellationModal: React.FC<StoreOrderCancellationModalPr
         note: s.note,
       }));
 
-    try {
-      const result = cancelOrderOrItems(order.id, cancellationRequests, {
-        cancelledBy: staffName.trim() || 'Store Manager',
-        generalNotes: generalNotes.trim() || undefined,
-        primaryReason,
-      });
+    void confirmAction({
+      action:
+        totalActiveItemsRemaining === 0
+          ? `cancel order ${order.id} completely`
+          : `cancel ${totalUnitsToCancel} item(s) from order ${order.id}`,
+      module: 'order_management',
+      targetId: order.id,
+      variant: 'danger',
+      onConfirm: () => {
+        setIsSubmitting(true);
+        setErrorMsg(null);
+        try {
+          const result = cancelOrderOrItems(order.id, cancellationRequests, {
+            cancelledBy: staffName.trim() || 'Store Manager',
+            generalNotes: generalNotes.trim() || undefined,
+            primaryReason,
+          });
 
-      if (!result.success) {
-        setErrorMsg(result.message);
-        setIsSubmitting(false);
-        return;
-      }
+          if (!result.success) {
+            setErrorMsg(result.message);
+            setIsSubmitting(false);
+            return result;
+          }
 
-      if (onSuccess) onSuccess();
-      onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'An unexpected error occurred while executing order cancellation.');
-      setIsSubmitting(false);
-    }
+          if (onSuccess) onSuccess();
+          onClose();
+          return result;
+        } catch (err: any) {
+          const msg = err.message || 'An unexpected error occurred while executing order cancellation.';
+          setErrorMsg(msg);
+          setIsSubmitting(false);
+          throw err;
+        }
+      },
+    });
   };
 
   return (

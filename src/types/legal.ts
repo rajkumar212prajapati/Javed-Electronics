@@ -27,7 +27,7 @@ export const LEGAL_DOCUMENT_TYPES: LegalDocumentTypeMeta[] = [
   },
   {
     id: 'privacy',
-    label: 'Privacy Policy',
+    label: 'Privacy and Policy',
     shortLabel: 'Privacy',
     defaultMandatory: true,
     policyModalKey: 'privacy',

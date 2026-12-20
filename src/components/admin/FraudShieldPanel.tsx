@@ -379,19 +379,14 @@ export const FraudShieldPanel: React.FC = () => {
       {/* Header */}
       <div className="bg-white rounded-xl p-4 sm:p-5 text-slate-900 border border-slate-200/90 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-            <span>360° Customer + Seller Fraud Shield</span>
-            <span aria-hidden="true">·</span>
-            <span className={clockSynced ? 'text-[#0F7652] font-medium' : 'text-amber-700 font-medium'}>
-              {clockSynced ? 'Server Clock Synced' : 'Local Clock Fallback'}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+              Fraud &amp; Risk Monitor
+            </h2>
+            <span className={`text-xs font-medium ${clockSynced ? 'text-[#0F7652]' : 'text-amber-700'}`}>
+              {clockSynced ? 'Clock Synced' : 'Local Clock'}
             </span>
           </div>
-          <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
-            Fraud Shield, Seller Governance &amp; Risk Monitor
-          </h2>
-          <p className="text-xs text-slate-500 max-w-2xl">
-            Enforces real-time rules against Seller/Vendor/Store rule breaking (payout theft, commission tampering, self-approval, price hijacking, cross-store access) and Customer fraud (UTR reuse, COD RTO spam, wallet/return/warranty abuse).
-          </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">

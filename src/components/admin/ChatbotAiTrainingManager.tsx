@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import {
   ChatbotKnowledgeCategory,
   ChatbotKnowledgeItem,
@@ -49,6 +50,7 @@ export const ChatbotAiTrainingManager: React.FC = () => {
     orders,
     settings,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
 
   // Active top tab in training manager
   const [activeSubTab, setActiveSubTab] = useState<'knowledge' | 'persona' | 'simulator'>('knowledge');
@@ -88,8 +90,6 @@ export const ChatbotAiTrainingManager: React.FC = () => {
   const [newPillQuery, setNewPillQuery] = useState('');
   const [personaSaveMsg, setPersonaSaveMsg] = useState(false);
   const [formValidationError, setFormValidationError] = useState<string | null>(null);
-  const [confirmResetKb, setConfirmResetKb] = useState(false);
-  const [pendingDeleteQaId, setPendingDeleteQaId] = useState<string | null>(null);
 
   // Simulator state
   const [simMessages, setSimMessages] = useState<
@@ -267,46 +267,64 @@ export const ChatbotAiTrainingManager: React.FC = () => {
       };
     }
 
-    if (editingItemId) {
-      updateKnowledgeItem(editingItemId, {
-        question: formQuestion.trim(),
-        keywords: keywordsArray,
-        category: formCategory,
-        answer: formAnswer.trim(),
-        priority: Number(formPriority) || 8,
-        isActive: formIsActive,
-        suggestedAction,
-      });
-    } else {
-      addKnowledgeItem({
-        question: formQuestion.trim(),
-        keywords: keywordsArray,
-        category: formCategory,
-        answer: formAnswer.trim(),
-        priority: Number(formPriority) || 8,
-        isActive: formIsActive,
-        suggestedAction,
-        timesAnswered: 0,
-      });
-    }
+    void confirmAction({
+      action: editingItemId
+        ? `update chatbot training Q&A "${formQuestion.trim().slice(0, 50)}"`
+        : `add chatbot training Q&A "${formQuestion.trim().slice(0, 50)}"`,
+      module: 'crm_support',
+      targetId: editingItemId || 'new_qa_item',
+      onConfirm: () => {
+        if (editingItemId) {
+          updateKnowledgeItem(editingItemId, {
+            question: formQuestion.trim(),
+            keywords: keywordsArray,
+            category: formCategory,
+            answer: formAnswer.trim(),
+            priority: Number(formPriority) || 8,
+            isActive: formIsActive,
+            suggestedAction,
+          });
+        } else {
+          addKnowledgeItem({
+            question: formQuestion.trim(),
+            keywords: keywordsArray,
+            category: formCategory,
+            answer: formAnswer.trim(),
+            priority: Number(formPriority) || 8,
+            isActive: formIsActive,
+            suggestedAction,
+            timesAnswered: 0,
+          });
+        }
 
-    setIsModalOpen(false);
+        setIsModalOpen(false);
+        return { success: true, message: 'Chatbot knowledge item saved.' };
+      },
+    });
   };
 
   // Handle Save Persona Settings
   const handleSavePersonaSaved = () => {
-    updateChatbotAiSettings({
-      botName: botNameEdit.trim() || 'Javed Support AI',
-      welcomeGreeting: welcomeGreetingEdit.trim(),
-      systemPersonaPrompt: personaPromptEdit.trim(),
-      temperature: Number(temperatureEdit),
-      enableGeminiAi: enableGeminiEdit,
-      fallbackHelpline: helplineEdit.trim(),
-      fallbackWhatsapp: whatsappEdit.trim(),
-      quickPromptPills: pillsEdit,
+    void confirmAction({
+      action: 'update AI support chatbot persona and fallback settings',
+      module: 'crm_support',
+      targetId: 'chatbot_persona_settings',
+      onConfirm: () => {
+        updateChatbotAiSettings({
+          botName: botNameEdit.trim() || 'Javed Support AI',
+          welcomeGreeting: welcomeGreetingEdit.trim(),
+          systemPersonaPrompt: personaPromptEdit.trim(),
+          temperature: Number(temperatureEdit),
+          enableGeminiAi: enableGeminiEdit,
+          fallbackHelpline: helplineEdit.trim(),
+          fallbackWhatsapp: whatsappEdit.trim(),
+          quickPromptPills: pillsEdit,
+        });
+        setPersonaSaveMsg(true);
+        setTimeout(() => setPersonaSaveMsg(false), 3000);
+        return { success: true, message: 'Chatbot persona settings saved.' };
+      },
     });
-    setPersonaSaveMsg(true);
-    setTimeout(() => setPersonaSaveMsg(false), 3000);
   };
 
   // Add new prompt pill
@@ -332,8 +350,16 @@ export const ChatbotAiTrainingManager: React.FC = () => {
 
   // Reset to default training data
   const handleResetToDefaults = () => {
-    resetKnowledgeBaseToDefaults();
-    setConfirmResetKb(false);
+    void confirmAction({
+      action: 'reset chatbot training knowledge base to default retail Q&A pairs',
+      module: 'crm_support',
+      targetId: 'chatbot_kb_defaults',
+      variant: 'danger',
+      onConfirm: () => {
+        resetKnowledgeBaseToDefaults();
+        return { success: true, message: 'Chatbot knowledge base restored to defaults.' };
+      },
+    });
   };
 
   // Simulator Query Evaluation Engine
@@ -519,18 +545,9 @@ export const ChatbotAiTrainingManager: React.FC = () => {
       {/* Top Header */}
       <div className="bg-white text-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200/90 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-            <span>AI Training &amp; Knowledge Base</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-[#0F7652] font-medium">Instant &lt;50ms Response</span>
-          </div>
-          <h2 className="text-lg sm:text-xl font-semibold mt-1 tracking-tight text-slate-900">
-            AI Customer Chatbot &amp; Training Engine
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+            Support Chatbot &amp; Knowledge Base
           </h2>
-          <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-            Train your store&apos;s automated customer assistant with verified Q&amp;As, order tracking rules,
-            JE Assured warranty terms, outlet locations, and custom system personas.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -542,35 +559,15 @@ export const ChatbotAiTrainingManager: React.FC = () => {
             <Plus className="w-4 h-4" />
             <span>Add Training Q&amp;A</span>
           </button>
-          {confirmResetKb ? (
-            <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs">
-              <span className="text-slate-700 font-medium">Restore defaults?</span>
-              <button
-                type="button"
-                onClick={handleResetToDefaults}
-                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-[11px] font-medium cursor-pointer"
-              >
-                Confirm
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmResetKb(false)}
-                className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-md text-[11px] font-medium cursor-pointer"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmResetKb(true)}
-              className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Restore default comprehensive retail electronics training pairs"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-              <span>Reset Defaults</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleResetToDefaults}
+            className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Restore default comprehensive retail electronics training pairs"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+            <span>Reset Defaults</span>
+          </button>
         </div>
       </div>
 
@@ -851,7 +848,18 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                         {/* Active Toggle Switch */}
                         <button
                           type="button"
-                          onClick={() => toggleKnowledgeItemStatus(item.id)}
+                          onClick={() => {
+                            void confirmAction({
+                              action: `${item.isActive ? 'disable' : 'enable'} chatbot training Q&A "${item.question.slice(0, 45)}"`,
+                              module: 'crm_support',
+                              targetId: item.id,
+                              variant: item.isActive ? 'danger' : 'default',
+                              onConfirm: () => {
+                                toggleKnowledgeItemStatus(item.id);
+                                return { success: true, message: 'Chatbot Q&A status updated.' };
+                              },
+                            });
+                          }}
                           className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                             item.isActive
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
@@ -871,36 +879,25 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                             <Edit3 className="w-4 h-4" />
                           </button>
 
-                          {pendingDeleteQaId === item.id ? (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void confirmAction({
+                                action: `delete chatbot training Q&A "${item.question.slice(0, 45)}"`,
+                                module: 'crm_support',
+                                targetId: item.id,
+                                variant: 'danger',
+                                onConfirm: () => {
                                   deleteKnowledgeItem(item.id);
-                                  setPendingDeleteQaId(null);
-                                }}
-                                className="px-2 py-1 text-[10px] font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-md cursor-pointer"
-                              >
-                                Delete
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPendingDeleteQaId(null)}
-                                className="px-2 py-1 text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setPendingDeleteQaId(item.id)}
-                              className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors cursor-pointer"
-                              title="Delete Item"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
+                                  return { success: true, message: 'Chatbot training Q&A deleted.' };
+                                },
+                              });
+                            }}
+                            className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                            title="Delete Item"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
                     </div>

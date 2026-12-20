@@ -121,6 +121,8 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
         icon: Activity,
         miniMenus: [
           { id: 'wms_coco', label: 'FullfilmentOS (WMS)', keywords: ['wms', 'pick', 'pack', 'bin', 'dark store', 'coco'] },
+          { id: 'multistore_fulfilment', label: 'Multi-store & relay', keywords: ['multistore', 'split', 'relay', 'consolidation', 'fulfilment'] },
+          { id: 'audio_notifications', label: 'Order audio alerts', keywords: ['audio', 'sound', 'notification', 'alert', 'chime'] },
           { id: 'sop_sla', label: 'SOP & SLA matrix', keywords: ['sop', 'sla', 'delivery', 'breach', 'matrix'] },
         ],
       },
@@ -165,6 +167,7 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
         label: 'Deals & sales',
         icon: Flame,
         miniMenus: [
+          { id: 'hero_banners_playlists', label: 'Hero banners & playlists', keywords: ['hero', 'banner', 'slider', 'playlist', 'product list', 'upload'] },
           { id: 'maha_sale_campaigns', label: 'Maha sale slots', keywords: ['maha', 'sale', 'deals', 'flash'] },
           { id: 'promotional_pages', label: 'Promotion sale', keywords: ['promo', 'banners', 'je assured', 'video'] },
         ],
@@ -280,6 +283,7 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
         icon: ShieldCheck,
         miniMenus: [
           { id: 'store_logins', label: 'User & staff logins', keywords: ['users', 'staff', 'logins', 'accounts'] },
+          { id: 'hr_onboarding_transfers', label: 'HR onboarding, KYC & transfers', keywords: ['hr', 'employee', 'kyc', 'bank', 'payout', 'transfer', 'onboarding', 'approval', 'role'] },
           { id: 'rbac_security', label: 'Role & access RBAC', keywords: ['rbac', 'roles', 'permissions', 'security'] },
           { id: 'authenticator_qr', label: 'Authenticator QR (2FA)', keywords: ['2fa', 'totp', 'authenticator', 'qr'] },
           { id: 'fraud_shield', label: 'Fraud shield & risk', keywords: ['fraud', 'risk', 'incidents', 'block'] },

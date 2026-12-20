@@ -1,0 +1,96 @@
+{
+  "entities": {
+    "UserProfileDoc": {
+      "title": "UserProfileDoc",
+      "description": "Firebase-authenticated user profile tracking verified mobile ownership and basic customer/applicant metadata (never stores secrets or elevated roles without admin assignment).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User full name or display name."
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "E.164 verified phone number (e.g. +919839012345)."
+        },
+        "phoneVerified": {
+          "type": "boolean",
+          "description": "True when verified via Firebase Phone Auth."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional user email address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["customer", "applicant", "admin"],
+          "description": "Client-created profiles may only be 'customer' or 'applicant'; 'admin' is server/admin-only."
+        },
+        "authProvider": {
+          "type": "string",
+          "description": "Authentication provider identifier (e.g. phone)."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601 creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO-8601 last updated timestamp."
+        }
+      },
+      "required": ["uid", "phoneNumber", "phoneVerified", "role", "updatedAt"]
+    },
+    "PhoneVerificationDoc": {
+      "title": "PhoneVerificationDoc",
+      "description": "Verification receipt written by a Firebase Phone Auth signed-in user to record mobile OTP completion for login or registration.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "E.164 verified phone number matching request.auth.token.phone_number."
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "customer_login",
+            "customer_registration",
+            "employee_registration",
+            "operational_login"
+          ],
+          "description": "Verification flow purpose."
+        },
+        "verifiedAt": {
+          "type": "string",
+          "description": "ISO-8601 verification timestamp."
+        }
+      },
+      "required": ["uid", "phoneNumber", "purpose", "verifiedAt"]
+    }
+  },
+  "auth": {
+    "providers": ["phone"]
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": {
+        "$ref": "#/entities/UserProfileDoc"
+      },
+      "description": "Private user profile and verified mobile binding keyed by Firebase Auth UID."
+    },
+    "/phoneVerifications/{uid}": {
+      "schema": {
+        "$ref": "#/entities/PhoneVerificationDoc"
+      },
+      "description": "Per-UID mobile number verification receipt authenticated via Firebase Phone Auth."
+    }
+  }
+}
