@@ -264,9 +264,25 @@ const AppContent: React.FC = () => {
   }, []);
 
   const isHostnameMatched = domainContext.resolutionStatus === 'matched' && Boolean(domainContext.mapping);
+  const activeDomainModules = React.useMemo(
+    () =>
+      isHostnameMatched
+        ? domainContext.modules && domainContext.modules.length > 0
+          ? domainContext.modules
+          : domainContext.module
+          ? [domainContext.module]
+          : []
+        : [],
+    [isHostnameMatched, domainContext.modules, domainContext.module]
+  );
   const activeDomainModule = isHostnameMatched ? domainContext.module : null;
+  const hasStorefrontModule = activeDomainModules.includes('storefront');
+  const hasOperationalModules = activeDomainModules.some((m) => m !== 'storefront');
   const isOperationalSubdomain = Boolean(
-    isHostnameMatched && activeDomainModule && activeDomainModule !== 'storefront'
+    isHostnameMatched && hasOperationalModules && !hasStorefrontModule
+  );
+  const isHybridSubdomain = Boolean(
+    isHostnameMatched && hasStorefrontModule && hasOperationalModules
   );
 
   const domainAccessDecision = React.useMemo(
@@ -316,10 +332,13 @@ const AppContent: React.FC = () => {
     logRbacAudit,
   ]);
 
-  // On www.javedelectronics.in (storefront domain), always render Customer Storefront;
-  // on operational subdomains, always render the domain-locked operational module once authorized.
+  // On pure storefront domains, render Customer Storefront;
+  // on pure operational subdomains, always render the domain-locked operational module once authorized;
+  // on hybrid storefront+operational domains, allow public storefront and operational dashboards after login.
   const isDashboardView = isHostnameMatched
-    ? isOperationalSubdomain && domainAccessDecision.allowed
+    ? isOperationalSubdomain
+      ? domainAccessDecision.allowed
+      : isHybridSubdomain && isOperationalView && isAuthenticated && currentRole !== 'customer'
     : isOperationalView && isAuthenticated && currentRole !== 'customer';
 
   const showHeroBanner =
@@ -528,8 +547,48 @@ const AppContent: React.FC = () => {
     );
   }
 
+  const resolveEffectivePortalModule = () => {
+    const opsModules = activeDomainModules.filter((m) => m !== 'storefront');
+    if (opsModules.length <= 1) return opsModules[0] || activeDomainModule;
+    if (currentRole === 'delivery_staff' && opsModules.includes('rider')) return 'rider';
+    if (
+      (currentRole === 'finance_admin' ||
+        currentRole === 'finance_manager' ||
+        currentRole === 'finance_staff') &&
+      opsModules.includes('finance')
+    ) {
+      return 'finance';
+    }
+    if (
+      (currentRole === 'mother_hub_admin' || currentRole === 'mother_hub_user') &&
+      opsModules.includes('warehouse')
+    ) {
+      return 'warehouse';
+    }
+    if (
+      (currentRole === 'dispatch_manager' || currentRole === 'dispatch_staff') &&
+      opsModules.includes('ops')
+    ) {
+      return 'ops';
+    }
+    if (
+      (currentRole === 'pos_user' ||
+        currentRole === 'vendor' ||
+        currentRole === 'supplier' ||
+        currentRole === 'service_man' ||
+        currentRole === 'service_provider') &&
+      opsModules.includes('store')
+    ) {
+      return 'store';
+    }
+    if (opsModules.includes('admin')) return 'admin';
+    return opsModules[0];
+  };
+
+  const effectivePortalModule = resolveEffectivePortalModule();
+
   const renderDomainOperationalModule = () => {
-    switch (activeDomainModule) {
+    switch (effectivePortalModule) {
       case 'warehouse':
         return (
           <WmsStation
@@ -588,11 +647,11 @@ const AppContent: React.FC = () => {
   const usesAdminOwnShell =
     isDashboardView &&
     !blockedRouteState &&
-    (isOperationalSubdomain
-      ? activeDomainModule === 'admin' ||
-        (activeDomainModule === 'store' &&
+    (isOperationalSubdomain || isHybridSubdomain
+      ? effectivePortalModule === 'admin' ||
+        (effectivePortalModule === 'store' &&
           !['pos_user', 'vendor', 'supplier', 'service_man', 'service_provider'].includes(currentRole)) ||
-        (activeDomainModule === 'ops' &&
+        (effectivePortalModule === 'ops' &&
           !['dispatch_manager', 'dispatch_staff'].includes(currentRole))
       : currentRole !== 'delivery_staff' &&
         currentRole !== 'vendor' &&
@@ -657,7 +716,7 @@ const AppContent: React.FC = () => {
           {!isDashboardView && <PWAInstallBanner />}
 
           {/* Main Global Header (Omitted when AdminDashboard or Warehouse full-screen renders its own shell) */}
-          {!usesAdminOwnShell && activeDomainModule !== 'warehouse' && <Header />}
+          {!usesAdminOwnShell && !(isDashboardView && effectivePortalModule === 'warehouse') && <Header />}
 
           {/* High Volume Surge Protection Storefront Alert Banner */}
           {!isOperationalSubdomain && <StorefrontSurgeBanner />}
@@ -690,7 +749,7 @@ const AppContent: React.FC = () => {
                 sectionName="Operational Portal"
               >
                 <Suspense fallback={<PortalLoadingFallback />}>
-                  {isOperationalSubdomain ? (
+                  {isOperationalSubdomain || isHybridSubdomain ? (
                     renderDomainOperationalModule()
                   ) : currentRole === 'delivery_staff' ? (
                     <DeliveryStaffPortal />

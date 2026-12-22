@@ -77,6 +77,7 @@ export async function fetchAdminDomainConfig(): Promise<DomainAdminConfigRespons
 export async function saveCustomDomainMapping(payload: {
   hostname: string;
   module: DomainModuleId;
+  modules?: DomainModuleId[];
   label?: string;
   description?: string;
   aliases?: string[];
@@ -103,12 +104,17 @@ export async function saveCustomDomainMapping(payload: {
 export async function updateDomainMapping(
   id: string,
   patch: {
+    hostname?: string;
     module?: DomainModuleId;
+    modules?: DomainModuleId[];
     label?: string;
     description?: string;
     isActive?: boolean;
     verificationStatus?: DomainMappingRecord['verificationStatus'];
     aliases?: string[];
+    dnsRecordType?: 'A' | 'CNAME' | 'TXT';
+    dnsTarget?: string;
+    sslEnabled?: boolean;
   }
 ): Promise<DomainMappingRecord> {
   const res = await fetch(`/api/domains/${encodeURIComponent(id)}`, {

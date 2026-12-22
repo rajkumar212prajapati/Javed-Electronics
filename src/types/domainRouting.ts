@@ -25,6 +25,7 @@ export interface DomainMappingRecord {
   hostname: string;
   aliases?: string[];
   module: DomainModuleId;
+  modules?: DomainModuleId[];
   label: string;
   description: string;
   environment: DomainEnvironment | 'all';
@@ -63,6 +64,7 @@ export interface ResolvedDomainContext {
   resolutionStatus: 'matched' | 'dev_unified' | 'unknown_domain';
   mapping: DomainMappingRecord | null;
   module: DomainModuleId | null;
+  modules?: DomainModuleId[];
   canonicalOrigin: string | null;
 }
 

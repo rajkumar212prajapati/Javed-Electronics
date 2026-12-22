@@ -27,7 +27,9 @@ import {
   maskPan,
 } from '../../types/internalRegistration';
 import { FirebaseMobileVerificationBox } from '../common/FirebaseMobileVerificationBox';
+import { FirebaseEmailVerificationBox } from '../common/FirebaseEmailVerificationBox';
 import type { VerifiedFirebasePhoneResult } from '../../services/firebasePhoneAuth';
+import type { VerifiedFirebaseEmailResult } from '../../services/firebaseEmailAuth';
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi',
@@ -69,6 +71,9 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
 
   // Step 1 fields
   const [email, setEmail] = useState('');
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [emailVerifiedLabel, setEmailVerifiedLabel] = useState<string | null>(null);
+  const [, setEmailProofToken] = useState<string | null>(null);
   const [mobileNumber, setMobileNumber] = useState('');
   const [mobileVerified, setMobileVerified] = useState(false);
   const [mobileVerifiedE164, setMobileVerifiedE164] = useState<string | null>(null);
@@ -105,6 +110,9 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
     setStep(1);
     setErrorMsg(null);
     setEmail('');
+    setEmailVerified(false);
+    setEmailVerifiedLabel(null);
+    setEmailProofToken(null);
     setMobileNumber('');
     setMobileVerified(false);
     setMobileVerifiedE164(null);
@@ -144,6 +152,14 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
     setMobileVerifiedE164(result.phoneNumberE164);
     setMobileNumber(result.mobile10);
     setConfirmMobileNumber((prev) => prev || result.mobile10);
+    setErrorMsg(null);
+  };
+
+  const handleEmailVerified = (result: VerifiedFirebaseEmailResult) => {
+    setEmailVerified(true);
+    setEmailVerifiedLabel(result.email);
+    setEmail(result.email);
+    setEmailProofToken(result.emailVerificationProofToken);
     setErrorMsg(null);
   };
 
@@ -187,6 +203,10 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setErrorMsg('Please enter a valid primary Email ID.');
+      return false;
+    }
+    if (!emailVerified) {
+      setErrorMsg('Please verify your primary Email ID using the verification link before continuing to Step 2.');
       return false;
     }
     if (digits.length !== 10) {
@@ -440,23 +460,51 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Primary Email ID *
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
-                  />
+              <div className="sm:col-span-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-slate-700" />
+                    <span>Primary Email ID &amp; Verification *</span>
+                  </label>
+                  {emailVerified && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Verified
+                    </span>
+                  )}
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  This email will be used as your operational login ID once approved by HR.
+
+                <FirebaseEmailVerificationBox
+                  purpose="employee_registration"
+                  email={email}
+                  onEmailChange={(val) => {
+                    setEmail(val);
+                    if (emailVerified) {
+                      setEmailVerified(false);
+                      setEmailVerifiedLabel(null);
+                      setEmailProofToken(null);
+                    }
+                  }}
+                  password={password}
+                  onPasswordChange={(val) => {
+                    setPassword(val);
+                    if (!confirmPassword) setConfirmPassword('');
+                  }}
+                  showInlinePasswordIfEmpty={true}
+                  isVerified={emailVerified}
+                  verifiedEmailLabel={emailVerifiedLabel}
+                  onVerified={handleEmailVerified}
+                  onInvalidateVerification={() => {
+                    setEmailVerified(false);
+                    setEmailVerifiedLabel(null);
+                    setEmailProofToken(null);
+                  }}
+                  onError={(msg) => setErrorMsg(msg)}
+                  label="Verify email via Firebase verification link"
+                  placeholder="name@example.com"
+                />
+                <p className="text-[11px] text-slate-500">
+                  This verified email will be used as your operational login ID once approved by HR.
                 </p>
               </div>
             </div>

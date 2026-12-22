@@ -21,6 +21,23 @@ export const DOMAIN_SIMULATOR_QUERY_PARAM = '__domain';
 export const DOMAIN_SIMULATOR_STORAGE_KEY = 'je_dev_simulated_domain';
 
 /**
+ * Return the deduplicated list of modules assigned to a domain mapping,
+ * keeping the primary `module` first for deterministic fallback routing.
+ */
+export function getMappingModules(mapping: DomainMappingRecord): DomainModuleId[] {
+  const ordered: DomainModuleId[] = [];
+  if (mapping.module) ordered.push(mapping.module);
+  if (Array.isArray(mapping.modules)) {
+    for (const mod of mapping.modules) {
+      if (mod && !ordered.includes(mod)) {
+        ordered.push(mod);
+      }
+    }
+  }
+  return ordered;
+}
+
+/**
  * Determine the recommended operational hostname for a given user role.
  */
 export function getRecommendedDomainForRole(
@@ -29,7 +46,9 @@ export function getRecommendedDomainForRole(
 ): DomainMappingRecord | null {
   const activeMappings = mappings.filter((m) => m.isActive);
   const byModule = (mod: DomainModuleId) =>
-    activeMappings.find((m) => m.module === mod) || null;
+    activeMappings.find((m) => m.module === mod) ||
+    activeMappings.find((m) => getMappingModules(m).includes(mod)) ||
+    null;
 
   switch (role) {
     case 'customer':
@@ -160,6 +179,7 @@ export function resolveDomainFromHostname(
 
   const matched = findDomainMappingByHostname(effectiveHostname, config.mappings);
   if (matched) {
+    const assignedModules = getMappingModules(matched);
     return {
       rawHostname,
       normalizedHostname,
@@ -169,6 +189,7 @@ export function resolveDomainFromHostname(
       resolutionStatus: 'matched',
       mapping: matched,
       module: matched.module,
+      modules: assignedModules,
       canonicalOrigin: `https://${matched.hostname}`,
     };
   }
@@ -184,6 +205,7 @@ export function resolveDomainFromHostname(
       resolutionStatus: 'dev_unified',
       mapping: null,
       module: null,
+      modules: [],
       canonicalOrigin: null,
     };
   }
@@ -198,6 +220,7 @@ export function resolveDomainFromHostname(
     resolutionStatus: 'unknown_domain',
     mapping: null,
     module: null,
+    modules: [],
     canonicalOrigin: null,
   };
 }
@@ -246,9 +269,10 @@ export function evaluateDomainModuleAccess(params: {
   }
 
   const mapping = domainContext.mapping;
+  const assignedModules = getMappingModules(mapping);
 
-  // Public customer storefront never blocks anonymous browsing
-  if (mapping.module === 'storefront' && !mapping.requiresAuth) {
+  // Any domain with storefront enabled (or explicitly marked public) allows anonymous storefront browsing
+  if (assignedModules.includes('storefront') && !mapping.requiresAuth) {
     return {
       allowed: true,
       reason: 'Public customer storefront access allowed.',

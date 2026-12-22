@@ -104,6 +104,70 @@ const MODULE_DEFAULTS: Record<
   },
 };
 
+function normalizeModuleSelection(
+  primary?: DomainModuleId,
+  list?: DomainModuleId[]
+): DomainModuleId[] {
+  const ordered: DomainModuleId[] = [];
+  if (Array.isArray(list)) {
+    for (const raw of list) {
+      if (VALID_MODULES.includes(raw) && !ordered.includes(raw)) {
+        ordered.push(raw);
+      }
+    }
+  }
+  if (primary && VALID_MODULES.includes(primary)) {
+    if (!ordered.includes(primary)) {
+      ordered.unshift(primary);
+    } else if (ordered[0] !== primary) {
+      ordered.splice(ordered.indexOf(primary), 1);
+      ordered.unshift(primary);
+    }
+  }
+  return ordered;
+}
+
+function mergeModuleDefaults(modules: DomainModuleId[]): {
+  requiresAuth: boolean;
+  loginMode: DomainMappingRecord['loginMode'];
+  requiredRbacModules: RbacModuleId[];
+  allowedRoles: string[];
+  defaultAdminTab?: string;
+} {
+  const hasStorefront = modules.includes('storefront');
+  const operationalModules = modules.filter((m) => m !== 'storefront');
+  // Hybrid domains that include storefront stay publicly browseable for customers.
+  const requiresAuth = !hasStorefront && operationalModules.some((m) => MODULE_DEFAULTS[m].requiresAuth);
+
+  let loginMode: DomainMappingRecord['loginMode'] = 'customer_auth';
+  if (operationalModules.includes('warehouse')) {
+    loginMode = 'warehouse_packer_or_operational';
+  } else if (operationalModules.length > 0) {
+    loginMode = 'operational_auth';
+  }
+
+  const rbacSet = new Set<RbacModuleId>();
+  const roleSet = new Set<string>();
+  let defaultAdminTab: string | undefined;
+
+  for (const mod of modules) {
+    const def = MODULE_DEFAULTS[mod];
+    for (const r of def.requiredRbacModules) rbacSet.add(r);
+    for (const role of def.allowedRoles) roleSet.add(role);
+    if (!defaultAdminTab && def.defaultAdminTab) {
+      defaultAdminTab = def.defaultAdminTab;
+    }
+  }
+
+  return {
+    requiresAuth,
+    loginMode,
+    requiredRbacModules: Array.from(rbacSet),
+    allowedRoles: Array.from(roleSet),
+    defaultAdminTab,
+  };
+}
+
 function isIsolatedTestMode(): boolean {
   return process.env.DOMAIN_TEST_ISOLATED === '1' || process.env.RBAC_TEST_MODE === '1';
 }
@@ -272,12 +336,17 @@ export function getRuntimeConfig(requestHostname?: string): DomainRuntimeConfig 
     primaryRootDomain: rootDomain,
     cookieDomain,
     strictUnknownDomain404: domainState.strictUnknownDomain404,
-    mappings: domainState.mappings.map((m) => ({
-      ...m,
-      aliases: m.aliases ? [...m.aliases] : [],
-      requiredRbacModules: [...m.requiredRbacModules],
-      allowedRoles: [...m.allowedRoles],
-    })),
+    mappings: domainState.mappings.map((m) => {
+      const normalizedMods = normalizeModuleSelection(m.module, m.modules);
+      return {
+        ...m,
+        module: normalizedMods[0] || m.module,
+        modules: normalizedMods.length > 0 ? normalizedMods : [m.module],
+        aliases: m.aliases ? [...m.aliases] : [],
+        requiredRbacModules: [...m.requiredRbacModules],
+        allowedRoles: [...m.allowedRoles],
+      };
+    }),
   };
 }
 
@@ -356,10 +425,16 @@ export function isAllowedCorsOrigin(origin: string | undefined | null): boolean 
 
 export function isApiPathAllowedForModule(
   apiPath: string,
-  module: DomainModuleId | null
+  moduleOrModules: DomainModuleId | DomainModuleId[] | null
 ): { allowed: boolean; allowedModules: DomainModuleId[] } {
-  // Unified dev mode (null module) permits all APIs
-  if (!module) {
+  const activeModules = Array.isArray(moduleOrModules)
+    ? moduleOrModules.filter((m) => VALID_MODULES.includes(m))
+    : moduleOrModules && VALID_MODULES.includes(moduleOrModules)
+    ? [moduleOrModules]
+    : [];
+
+  // Unified dev mode (no module restriction) permits all APIs
+  if (activeModules.length === 0) {
     return { allowed: true, allowedModules: VALID_MODULES };
   }
 
@@ -367,22 +442,23 @@ export function isApiPathAllowedForModule(
   for (const rule of API_PREFIX_ALLOWED_DOMAIN_MODULES) {
     if (cleanPath.startsWith(rule.prefix)) {
       return {
-        allowed: rule.modules.includes(module),
+        allowed: activeModules.some((m) => rule.modules.includes(m)),
         allowedModules: rule.modules,
       };
     }
   }
 
-  // Default: operational endpoints require an operational subdomain unless explicitly listed
+  // Default: operational endpoints require at least one operational module
   return {
-    allowed: module !== 'storefront',
+    allowed: activeModules.some((m) => m !== 'storefront'),
     allowedModules: ['admin', 'warehouse', 'store', 'rider', 'ops', 'finance'],
   };
 }
 
 export function upsertCustomDomain(input: {
   hostname: string;
-  module: DomainModuleId;
+  module?: DomainModuleId;
+  modules?: DomainModuleId[];
   label?: string;
   description?: string;
   aliases?: string[];
@@ -398,13 +474,15 @@ export function upsertCustomDomain(input: {
       error: 'Enter a valid fully-qualified domain name (e.g., partner.example.com).',
     };
   }
-  if (!VALID_MODULES.includes(input.module)) {
+  const selectedModules = normalizeModuleSelection(input.module, input.modules);
+  if (selectedModules.length === 0) {
     return {
       ok: false,
       status: 400,
-      error: `Invalid module "${String(input.module)}". Allowed: ${VALID_MODULES.join(', ')}.`,
+      error: `Select at least one valid module. Allowed: ${VALID_MODULES.join(', ')}.`,
     };
   }
+  const primaryModule = selectedModules[0];
 
   const cleanAliases = Array.isArray(input.aliases)
     ? Array.from(
@@ -435,14 +513,15 @@ export function upsertCustomDomain(input: {
   const existingIdx = domainState.mappings.findIndex(
     (m) => normalizeHostname(m.hostname) === cleanHost
   );
-  const defaults = MODULE_DEFAULTS[input.module];
+  const defaults = mergeModuleDefaults(selectedModules);
   const isApex = cleanHost.split('.').length === 2;
 
   if (existingIdx !== -1) {
     const prev = domainState.mappings[existingIdx];
     const updated: DomainMappingRecord = {
       ...prev,
-      module: input.module,
+      module: primaryModule,
+      modules: selectedModules,
       label: String(input.label || prev.label).trim().slice(0, 80) || prev.label,
       description: String(input.description ?? prev.description).trim().slice(0, 280),
       aliases: cleanAliases,
@@ -466,10 +545,11 @@ export function upsertCustomDomain(input: {
     id: `dom-custom-${crypto.randomBytes(4).toString('hex')}`,
     hostname: cleanHost,
     aliases: cleanAliases,
-    module: input.module,
-    label: String(input.label || `${input.module.toUpperCase()} Custom Domain`).trim().slice(0, 80),
+    module: primaryModule,
+    modules: selectedModules,
+    label: String(input.label || `${primaryModule.toUpperCase()} Custom Domain`).trim().slice(0, 80),
     description:
-      String(input.description || `Custom domain mapped to ${input.module} module.`)
+      String(input.description || `Custom domain mapped to ${selectedModules.join(', ')} module(s).`)
         .trim()
         .slice(0, 280),
     environment: 'all',
@@ -500,12 +580,17 @@ export function upsertCustomDomain(input: {
 export function updateDomainMappingById(
   id: string,
   patch: {
+    hostname?: string;
     module?: DomainModuleId;
+    modules?: DomainModuleId[];
     label?: string;
     description?: string;
     isActive?: boolean;
     verificationStatus?: DomainMappingRecord['verificationStatus'];
     aliases?: string[];
+    dnsRecordType?: 'A' | 'CNAME' | 'TXT';
+    dnsTarget?: string;
+    sslEnabled?: boolean;
   }
 ): { ok: true; record: DomainMappingRecord } | { ok: false; error: string; status: number } {
   const idx = domainState.mappings.findIndex((m) => m.id === id);
@@ -513,12 +598,78 @@ export function updateDomainMappingById(
     return { ok: false, status: 404, error: 'Domain mapping not found.' };
   }
   const current = domainState.mappings[idx];
-  const nextModule = patch.module && VALID_MODULES.includes(patch.module) ? patch.module : current.module;
-  const defaults = MODULE_DEFAULTS[nextModule];
+  const nextHostname =
+    typeof patch.hostname === 'string' && patch.hostname.trim()
+      ? normalizeHostname(patch.hostname)
+      : current.hostname;
+
+  if (!isValidHostname(nextHostname) || !nextHostname.includes('.')) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Enter a valid fully-qualified domain name (e.g., admin.example.com).',
+    };
+  }
+
+  const nextAliases = Array.isArray(patch.aliases)
+    ? Array.from(
+        new Set(
+          patch.aliases
+            .map(normalizeHostname)
+            .filter((a) => a && a !== nextHostname && isValidHostname(a) && a.includes('.'))
+        )
+      )
+    : (current.aliases || []).filter((a) => normalizeHostname(a) !== nextHostname);
+
+  // Prevent hostname/alias collision with any other registered domain mapping
+  for (let i = 0; i < domainState.mappings.length; i += 1) {
+    if (i === idx) continue;
+    const other = domainState.mappings[i];
+    const conflictHosts = [other.hostname, ...(other.aliases || [])].map(normalizeHostname);
+    for (const candidate of [nextHostname, ...nextAliases]) {
+      if (conflictHosts.includes(candidate)) {
+        return {
+          ok: false,
+          status: 409,
+          error: `Hostname "${candidate}" is already mapped to "${other.label}" (${other.hostname}).`,
+        };
+      }
+    }
+  }
+
+  let nextModules: DomainModuleId[];
+  if (Array.isArray(patch.modules)) {
+    nextModules = normalizeModuleSelection(patch.module, patch.modules);
+    if (nextModules.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Select at least one valid module. Allowed: ${VALID_MODULES.join(', ')}.`,
+      };
+    }
+  } else if (patch.module && VALID_MODULES.includes(patch.module)) {
+    nextModules = normalizeModuleSelection(patch.module, current.modules);
+  } else {
+    nextModules = normalizeModuleSelection(current.module, current.modules);
+  }
+  const nextModule = nextModules[0] || current.module;
+  const defaults = mergeModuleDefaults(nextModules);
+  const isApex = nextHostname.split('.').length === 2;
+  const validDnsTypes = new Set(['A', 'CNAME', 'TXT']);
+  const nextDnsRecordType =
+    patch.dnsRecordType && validDnsTypes.has(patch.dnsRecordType)
+      ? patch.dnsRecordType
+      : current.dnsRecordType;
+  const nextDnsTarget =
+    typeof patch.dnsTarget === 'string' && patch.dnsTarget.trim()
+      ? patch.dnsTarget.trim().slice(0, 200)
+      : current.dnsTarget || (isApex ? VERCEL_APEX_IP : VERCEL_CNAME_TARGET);
 
   const updated: DomainMappingRecord = {
     ...current,
+    hostname: nextHostname,
     module: nextModule,
+    modules: nextModules,
     label: patch.label ? String(patch.label).trim().slice(0, 80) : current.label,
     description:
       typeof patch.description === 'string'
@@ -526,9 +677,10 @@ export function updateDomainMappingById(
         : current.description,
     isActive: typeof patch.isActive === 'boolean' ? patch.isActive : current.isActive,
     verificationStatus: patch.verificationStatus || current.verificationStatus,
-    aliases: Array.isArray(patch.aliases)
-      ? patch.aliases.map(normalizeHostname).filter((a) => a && isValidHostname(a))
-      : current.aliases,
+    aliases: nextAliases,
+    dnsRecordType: nextDnsRecordType,
+    dnsTarget: nextDnsTarget,
+    sslEnabled: typeof patch.sslEnabled === 'boolean' ? patch.sslEnabled : current.sslEnabled,
     requiresAuth: defaults.requiresAuth,
     loginMode: defaults.loginMode,
     requiredRbacModules: [...defaults.requiredRbacModules],
@@ -537,8 +689,12 @@ export function updateDomainMappingById(
     updatedAt: new Date().toISOString(),
   };
 
+  const hostnameChanged = normalizeHostname(current.hostname) !== normalizeHostname(nextHostname);
   domainState.mappings[idx] = updated;
   persistState();
+  if (hostnameChanged) {
+    void deleteDomainRecordFromSupabase(current.hostname);
+  }
   void syncDomainRecordToSupabase(updated);
   return { ok: true, record: updated };
 }
@@ -583,13 +739,15 @@ export function getVercelDnsBlueprint() {
         const sub = m.hostname.endsWith(`.${root}`)
           ? m.hostname.slice(0, -(root.length + 1))
           : m.hostname;
+        const modsLabel =
+          Array.isArray(m.modules) && m.modules.length > 0 ? m.modules.join(', ') : m.module;
         return {
           type: m.dnsRecordType,
           host: sub || '@',
           fqdn: m.hostname,
           value: m.dnsTarget,
           ttl: 'Auto / 300',
-          purpose: `${m.label} (${m.module})`,
+          purpose: `${m.label} (${modsLabel})`,
         };
       }),
     ],

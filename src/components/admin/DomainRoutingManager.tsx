@@ -11,6 +11,8 @@ import {
   AlertTriangle,
   Power,
   Eye,
+  Pencil,
+  X,
 } from 'lucide-react';
 import { useDomainRouting } from '../../context/DomainRoutingContext';
 import { useActionConfirmation } from '../../context/ActionConfirmationContext';
@@ -62,11 +64,58 @@ export const DomainRoutingManager: React.FC = () => {
 
   // Add Custom Domain Form State
   const [newHostname, setNewHostname] = useState('');
-  const [newModule, setNewModule] = useState<DomainModuleId>('store');
+  const [newModules, setNewModules] = useState<DomainModuleId[]>(['store']);
   const [newLabel, setNewLabel] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [newAliases, setNewAliases] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Edit Domain Mapping Modal State
+  const [editingDomain, setEditingDomain] = useState<DomainMappingRecord | null>(null);
+  const [editHostname, setEditHostname] = useState('');
+  const [editModules, setEditModules] = useState<DomainModuleId[]>(['storefront']);
+  const [editLabel, setEditLabel] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editAliases, setEditAliases] = useState('');
+  const [editDnsRecordType, setEditDnsRecordType] = useState<'A' | 'CNAME' | 'TXT'>('CNAME');
+  const [editDnsTarget, setEditDnsTarget] = useState('');
+  const [editVerificationStatus, setEditVerificationStatus] =
+    useState<DomainMappingRecord['verificationStatus']>('verified');
+  const [editIsActive, setEditIsActive] = useState(true);
+  const [editSslEnabled, setEditSslEnabled] = useState(true);
+  const [editSaving, setEditSaving] = useState(false);
+
+  const toggleModuleInList = (
+    list: DomainModuleId[],
+    modId: DomainModuleId
+  ): DomainModuleId[] => {
+    if (list.includes(modId)) {
+      if (list.length <= 1) return list; // Always keep at least one module selected
+      return list.filter((m) => m !== modId);
+    }
+    return [...list, modId];
+  };
+
+  const setPrimaryModuleInList = (
+    list: DomainModuleId[],
+    primary: DomainModuleId
+  ): DomainModuleId[] => {
+    return [primary, ...list.filter((m) => m !== primary)];
+  };
+
+  const getModuleLabel = (modId: DomainModuleId) =>
+    MODULE_OPTIONS.find((opt) => opt.id === modId)?.label || modId;
+
+  const getRecordModules = (record: DomainMappingRecord): DomainModuleId[] => {
+    const ordered: DomainModuleId[] = [];
+    if (record.module) ordered.push(record.module);
+    if (Array.isArray(record.modules)) {
+      for (const mod of record.modules) {
+        if (mod && !ordered.includes(mod)) ordered.push(mod);
+      }
+    }
+    return ordered;
+  };
 
   const loadAdminConfig = useCallback(async () => {
     setLoading(true);
@@ -101,8 +150,13 @@ export const DomainRoutingManager: React.FC = () => {
 
   const handleAddCustomDomain = (e: React.FormEvent) => {
     e.preventDefault();
+    if (newModules.length === 0) {
+      setErrorMsg('Select at least one target module.');
+      return;
+    }
+    const primaryModule = newModules[0];
     void confirmAction({
-      action: `map custom domain "${newHostname.trim()}" to module "${newModule}"`,
+      action: `map custom domain "${newHostname.trim()}" to module(s): ${newModules.join(', ')}`,
       module: 'system_settings',
       targetId: newHostname.trim() || 'custom_domain',
       onConfirm: async () => {
@@ -116,13 +170,15 @@ export const DomainRoutingManager: React.FC = () => {
             .filter(Boolean);
           const res = await saveCustomDomainMapping({
             hostname: newHostname.trim(),
-            module: newModule,
+            module: primaryModule,
+            modules: newModules,
             label: newLabel.trim() || undefined,
             description: newDescription.trim() || undefined,
             aliases: aliasesList,
           });
           setSuccessMsg(`Mapped "${res.record.hostname}" to ${res.record.label}.`);
           setNewHostname('');
+          setNewModules(['store']);
           setNewLabel('');
           setNewDescription('');
           setNewAliases('');
@@ -189,6 +245,87 @@ export const DomainRoutingManager: React.FC = () => {
     });
   };
 
+  const openEditModal = (record: DomainMappingRecord) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    if (needsServerUnlock) {
+      setErrorMsg('Unlock the Server Admin Session above before editing domain mappings.');
+      return;
+    }
+    setEditingDomain(record);
+    setEditHostname(record.hostname);
+    setEditModules(getRecordModules(record));
+    setEditLabel(record.label);
+    setEditDescription(record.description);
+    setEditAliases((record.aliases || []).join(', '));
+    setEditDnsRecordType(record.dnsRecordType || 'CNAME');
+    setEditDnsTarget(record.dnsTarget || VERCEL_CNAME_TARGET);
+    setEditVerificationStatus(record.verificationStatus || 'verified');
+    setEditIsActive(record.isActive);
+    setEditSslEnabled(record.sslEnabled !== false);
+  };
+
+  const handleSaveEditDomain = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDomain) return;
+    const target = editingDomain;
+    const cleanHostname = editHostname.trim();
+    if (!cleanHostname) {
+      setErrorMsg('Hostname is required.');
+      return;
+    }
+    if (editModules.length === 0) {
+      setErrorMsg('Select at least one target module.');
+      return;
+    }
+    const primaryModule = editModules[0];
+    const aliasesList = editAliases
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    void confirmAction({
+      action: `update domain mapping "${target.hostname}"${
+        cleanHostname.toLowerCase() !== target.hostname.toLowerCase()
+          ? ` → "${cleanHostname}"`
+          : ''
+      } (modules: ${editModules.join(', ')})`,
+      module: 'system_settings',
+      targetId: target.id,
+      variant: target.isSystemDefault ? 'danger' : 'default',
+      onConfirm: async () => {
+        setErrorMsg(null);
+        setSuccessMsg(null);
+        setEditSaving(true);
+        try {
+          const updated = await updateDomainMapping(target.id, {
+            hostname: cleanHostname,
+            module: primaryModule,
+            modules: editModules,
+            label: editLabel.trim() || undefined,
+            description: editDescription.trim(),
+            aliases: aliasesList,
+            dnsRecordType: editDnsRecordType,
+            dnsTarget: editDnsTarget.trim() || VERCEL_CNAME_TARGET,
+            verificationStatus: editVerificationStatus,
+            isActive: editIsActive,
+            sslEnabled: editSslEnabled,
+          });
+          setEditingDomain(null);
+          setSuccessMsg(`Updated domain mapping "${updated.hostname}" (${updated.label}).`);
+          await loadAdminConfig();
+          await refreshDomainConfig();
+          return { success: true, message: `Updated domain "${updated.hostname}".` };
+        } catch (err: any) {
+          setErrorMsg(err?.message || 'Unable to update domain mapping.');
+          throw err;
+        } finally {
+          setEditSaving(false);
+        }
+      },
+    });
+  };
+
   const fallbackRecords = [
     {
       type: 'A',
@@ -198,19 +335,102 @@ export const DomainRoutingManager: React.FC = () => {
       ttl: 'Auto / 300',
       purpose: `Apex redirect to www.${primaryRootDomain || PRIMARY_ROOT_DOMAIN}`,
     },
-    ...serverMappings.map((m) => ({
-      type: m.dnsRecordType,
-      host: m.hostname.endsWith(`.${primaryRootDomain}`)
-        ? m.hostname.slice(0, -(primaryRootDomain.length + 1))
-        : m.hostname,
-      fqdn: m.hostname,
-      value: m.dnsTarget || VERCEL_CNAME_TARGET,
-      ttl: 'Auto / 300',
-      purpose: `${m.label} (${m.module})`,
-    })),
+    ...serverMappings.map((m) => {
+      const mods = getRecordModules(m);
+      return {
+        type: m.dnsRecordType,
+        host: m.hostname.endsWith(`.${primaryRootDomain}`)
+          ? m.hostname.slice(0, -(primaryRootDomain.length + 1))
+          : m.hostname,
+        fqdn: m.hostname,
+        value: m.dnsTarget || VERCEL_CNAME_TARGET,
+        ttl: 'Auto / 300',
+        purpose: `${m.label} (${mods.join(', ')})`,
+      };
+    }),
   ];
 
   const dnsRecords = dnsBlueprint?.records || fallbackRecords;
+
+  const renderModuleMultiSelect = (
+    selected: DomainModuleId[],
+    onChange: (next: DomainModuleId[]) => void
+  ) => {
+    const primary = selected[0];
+    return (
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="block text-xs font-medium text-slate-700">
+            Target Modules *
+          </label>
+          <span className="text-[11px] font-medium text-[#0F7652]">
+            {selected.length} selected
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {MODULE_OPTIONS.map((opt) => {
+            const isChecked = selected.includes(opt.id);
+            const isPrimary = primary === opt.id;
+            const disableUncheck = isChecked && selected.length <= 1;
+            return (
+              <label
+                key={opt.id}
+                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs transition-colors ${
+                  isChecked
+                    ? 'border-[#0F7652]/50 bg-[#0F7652]/5 text-slate-900'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                } ${disableUncheck ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    disabled={disableUncheck}
+                    onChange={() => onChange(toggleModuleInList(selected, opt.id))}
+                    className="accent-[#0F7652] w-3.5 h-3.5 shrink-0"
+                  />
+                  <span className="truncate font-medium">{opt.label}</span>
+                </span>
+                {isPrimary && (
+                  <span className="text-[10px] font-semibold text-[#0F7652] shrink-0">
+                    Primary
+                  </span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+
+        {selected.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <label className="text-[11px] text-slate-600 font-medium">
+              Primary / Default Module:
+            </label>
+            <select
+              value={primary}
+              onChange={(e) =>
+                onChange(setPrimaryModuleInList(selected, e.target.value as DomainModuleId))
+              }
+              className="px-2.5 py-1 text-[11px] border border-slate-200 rounded-md bg-white focus:outline-none focus:border-[#0F7652]"
+            >
+              {selected.map((modId) => (
+                <option key={modId} value={modId}>
+                  {getModuleLabel(modId)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <p className="text-[11px] text-slate-500">
+          Select one or more modules to serve from this hostname. Including Customer Storefront
+          keeps public browsing open while authorized staff can access the selected operational
+          portals.
+        </p>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-5">
@@ -388,6 +608,11 @@ export const DomainRoutingManager: React.FC = () => {
                       <div className="text-[11px] text-slate-500 truncate max-w-xs">
                         {m.description}
                       </div>
+                      {getRecordModules(m).length > 1 && (
+                        <div className="text-[11px] text-[#0F7652] font-medium mt-0.5 truncate max-w-xs">
+                          Modules: {getRecordModules(m).map(getModuleLabel).join(', ')}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-slate-600">
                       <div>{m.requiresAuth ? 'Operational RBAC Required' : 'Public Storefront'}</div>
@@ -410,6 +635,19 @@ export const DomainRoutingManager: React.FC = () => {
                       </div>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(m)}
+                        className="px-2.5 py-1 rounded-md border border-[#0F7652]/30 bg-[#0F7652]/5 hover:bg-[#0F7652]/10 text-[#0F7652] font-medium inline-flex items-center gap-1 cursor-pointer"
+                        title={
+                          needsServerUnlock
+                            ? 'Unlock server admin session above to edit'
+                            : 'Edit domain mapping'
+                        }
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => simulateDomain(m.hostname)}
@@ -461,38 +699,21 @@ export const DomainRoutingManager: React.FC = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Custom Hostname
-              </label>
-              <input
-                type="text"
-                required
-                value={newHostname}
-                onChange={(e) => setNewHostname(e.target.value)}
-                placeholder="e.g. b2b.jemart.co.in"
-                className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F7652]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Target Module
-              </label>
-              <select
-                value={newModule}
-                onChange={(e) => setNewModule(e.target.value as DomainModuleId)}
-                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#0F7652]"
-              >
-                {MODULE_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Custom Hostname
+            </label>
+            <input
+              type="text"
+              required
+              value={newHostname}
+              onChange={(e) => setNewHostname(e.target.value)}
+              placeholder="e.g. b2b.jemart.co.in"
+              className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F7652]"
+            />
           </div>
+
+          {renderModuleMultiSelect(newModules, setNewModules)}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -613,6 +834,188 @@ export const DomainRoutingManager: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Domain Mapping Modal */}
+      {editingDomain && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Edit {editingDomain.isSystemDefault ? 'Core' : 'Custom'} Domain Mapping
+                </h3>
+                <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                  ID: {editingDomain.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingDomain(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close edit domain dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditDomain} className="p-5 space-y-4">
+              {errorMsg && (
+                <div className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-[11.5px] text-rose-800 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+              {editingDomain.isSystemDefault && (
+                <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-[11.5px] text-amber-900">
+                  You are editing a core domain. Make sure the new hostname is also added in your
+                  DNS provider and Vercel project settings to avoid routing downtime.
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Hostname *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editHostname}
+                  onChange={(e) => setEditHostname(e.target.value)}
+                  placeholder="e.g. admin.jemart.co.in"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F7652]"
+                />
+              </div>
+
+              {renderModuleMultiSelect(editModules, setEditModules)}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Display Label
+                  </label>
+                  <input
+                    type="text"
+                    value={editLabel}
+                    onChange={(e) => setEditLabel(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F7652]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Aliases (comma-separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={editAliases}
+                    onChange={(e) => setEditAliases(e.target.value)}
+                    placeholder="e.g. www.jemart.co.in"
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F7652]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
+                <input
+                  type="text"
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F7652]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    DNS Record Type
+                  </label>
+                  <select
+                    value={editDnsRecordType}
+                    onChange={(e) => setEditDnsRecordType(e.target.value as 'A' | 'CNAME' | 'TXT')}
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#0F7652]"
+                  >
+                    <option value="CNAME">CNAME</option>
+                    <option value="A">A</option>
+                    <option value="TXT">TXT</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    DNS Target Value
+                  </label>
+                  <input
+                    type="text"
+                    value={editDnsTarget}
+                    onChange={(e) => setEditDnsTarget(e.target.value)}
+                    placeholder={VERCEL_CNAME_TARGET}
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F7652]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center pt-1">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Verification Status
+                  </label>
+                  <select
+                    value={editVerificationStatus}
+                    onChange={(e) =>
+                      setEditVerificationStatus(
+                        e.target.value as DomainMappingRecord['verificationStatus']
+                      )
+                    }
+                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-[#0F7652]"
+                  >
+                    <option value="verified">Verified</option>
+                    <option value="pending_dns">Pending DNS</option>
+                    <option value="failed">Failed</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer pt-5">
+                  <input
+                    type="checkbox"
+                    checked={editIsActive}
+                    onChange={(e) => setEditIsActive(e.target.checked)}
+                    className="accent-[#0F7652] w-4 h-4"
+                  />
+                  <span>Domain Active</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer pt-5">
+                  <input
+                    type="checkbox"
+                    checked={editSslEnabled}
+                    onChange={(e) => setEditSslEnabled(e.target.checked)}
+                    className="accent-[#0F7652] w-4 h-4"
+                  />
+                  <span>SSL / TLS Enabled</span>
+                </label>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingDomain(null)}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="px-4 py-2 rounded-lg bg-[#0F7652] hover:bg-[#0c6143] disabled:opacity-50 text-white text-xs font-medium cursor-pointer"
+                >
+                  {editSaving ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

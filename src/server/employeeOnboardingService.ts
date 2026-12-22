@@ -680,6 +680,31 @@ class EmployeeOnboardingService {
     return { ok: true, mobile10 };
   }
 
+  public markFirebaseEmailVerified(params: {
+    email: string;
+    firebaseUid: string;
+  }): { ok: boolean; email: string } {
+    const state = this.loadState();
+    const cleanEmail = String(params.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { ok: false, email: cleanEmail };
+    }
+    const nowIso = new Date().toISOString();
+    const key = `email:${cleanEmail}`;
+    state.contactOtps[key] = {
+      channel: 'email',
+      target: cleanEmail,
+      otpHash: hashValue(`firebase:${params.firebaseUid}:${cleanEmail}`, 'firebase-email'),
+      salt: 'firebase-email',
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      verifiedAt: nowIso,
+      attempts: 0,
+      lastSentAt: nowIso,
+    };
+    this.persist();
+    return { ok: true, email: cleanEmail };
+  }
+
   // --------------------------------------------------------------------------
   // 2. ROLE-FREE OPERATIONAL EMPLOYEE REGISTRATION
   // --------------------------------------------------------------------------

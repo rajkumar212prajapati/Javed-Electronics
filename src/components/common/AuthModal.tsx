@@ -19,16 +19,14 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowRight,
-  Clock,
-  ChevronLeft,
-  Copy,
-  Check,
   ShoppingBag,
   MessageCircle,
   Smartphone,
 } from 'lucide-react';
 import { FirebaseMobileVerificationBox } from './FirebaseMobileVerificationBox';
+import { FirebaseEmailVerificationBox } from './FirebaseEmailVerificationBox';
 import type { VerifiedFirebasePhoneResult } from '../../services/firebasePhoneAuth';
+import type { VerifiedFirebaseEmailResult } from '../../services/firebaseEmailAuth';
 
 /**
  * Dedicated Customer Login & Customer Registration Page / Modal.
@@ -41,9 +39,7 @@ export const AuthModal: React.FC = () => {
     authInitialMode,
     loginUser,
     loginCustomerByVerifiedPhone,
-    initiateCustomerSignupOtp,
-    resendCustomerSignupOtp,
-    verifyCustomerSignupOtp,
+    registerCustomer,
     accounts,
     postLoginRedirectTarget,
     setPostLoginRedirectTarget,
@@ -66,10 +62,12 @@ export const AuthModal: React.FC = () => {
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  // Customer Registration form fields & OTP verification state
-  const [customerSignupStep, setCustomerSignupStep] = useState<'form' | 'verify_otp'>('form');
+  // Customer Registration form fields & verification state
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regEmailVerified, setRegEmailVerified] = useState(false);
+  const [regEmailVerifiedLabel, setRegEmailVerifiedLabel] = useState<string | null>(null);
+  const [, setRegEmailProofToken] = useState<string | null>(null);
   const [regPhone, setRegPhone] = useState('');
   const [regPhoneVerified, setRegPhoneVerified] = useState(false);
   const [regPhoneE164, setRegPhoneE164] = useState<string | null>(null);
@@ -89,23 +87,7 @@ export const AuthModal: React.FC = () => {
   const [acceptedMarketingConsent, setAcceptedMarketingConsent] = useState(false);
   const [mandatoryLegalDocs, setMandatoryLegalDocs] = useState<PublishedLegalDocumentView[]>([]);
   const [previewLegalDoc, setPreviewLegalDoc] = useState<PublishedLegalDocumentView | null>(null);
-
-  // Customer Signup 6-digit OTP states
-  const [customerOtpDigits, setCustomerOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
-  const [customerOtpTimer, setCustomerOtpTimer] = useState<number>(0);
-  const [simulatedCustomerEmailOtp, setSimulatedCustomerEmailOtp] = useState<string | null>(null);
-  const [copiedCustomerOtp, setCopiedCustomerOtp] = useState(false);
-  const customerOtpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
-
-  // Timer countdown for customer signup OTP resend
-  useEffect(() => {
-    if (customerOtpTimer <= 0) return;
-    const interval = setInterval(() => {
-      setCustomerOtpTimer((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [customerOtpTimer]);
 
   const setActiveModalRef = useRef(setActiveModal);
   setActiveModalRef.current = setActiveModal;
@@ -134,19 +116,18 @@ export const AuthModal: React.FC = () => {
   const handleClose = () => {
     setActiveModal(null);
     setStatusMessage(null);
-    setCustomerSignupStep('form');
-    setCustomerOtpDigits(['', '', '', '', '', '']);
-    setSimulatedCustomerEmailOtp(null);
     setMobileLoginVerified(false);
     setMobileLoginE164(null);
     setRegPhoneVerified(false);
     setRegPhoneE164(null);
     setRegPhoneProofToken(null);
+    setRegEmailVerified(false);
+    setRegEmailVerifiedLabel(null);
+    setRegEmailProofToken(null);
   };
 
   const switchAuthMode = (mode: 'customer_login' | 'customer_register') => {
     setAuthMode(mode);
-    setCustomerSignupStep('form');
     setStatusMessage(null);
     if (modalBodyRef.current) {
       modalBodyRef.current.scrollTop = 0;
@@ -254,7 +235,7 @@ export const AuthModal: React.FC = () => {
     }
   };
 
-  // Step 1: Submit Customer Registration & Generate 6-digit OTP
+  // Complete Customer Registration after real Firebase Email & Mobile verification
   const handleCustomerRegisterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setStatusMessage(null);
@@ -277,6 +258,14 @@ export const AuthModal: React.FC = () => {
       return;
     }
 
+    if (!regEmailVerified) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Please verify your email address via Firebase Email Verification before registering.',
+      });
+      return;
+    }
+
     if (!regPhoneVerified) {
       setStatusMessage({
         type: 'error',
@@ -285,7 +274,7 @@ export const AuthModal: React.FC = () => {
       return;
     }
 
-    const res = initiateCustomerSignupOtp({
+    const res = registerCustomer({
       name: regName,
       email: regEmail,
       phone: regPhone,
@@ -299,75 +288,6 @@ export const AuthModal: React.FC = () => {
       addressLine: regAddress,
     });
 
-    if (res.success && res.otpCode) {
-      setSimulatedCustomerEmailOtp(res.otpCode);
-      setCustomerOtpDigits(['', '', '', '', '', '']);
-      setCustomerOtpTimer(res.resendSeconds || 60);
-      setCustomerSignupStep('verify_otp');
-      setStatusMessage({
-        type: 'success',
-        text: `6-digit verification code sent to ${regEmail}.`,
-      });
-      setTimeout(() => {
-        customerOtpInputRefs.current[0]?.focus();
-      }, 200);
-    } else {
-      setStatusMessage({ type: 'error', text: res.message });
-    }
-  };
-
-  // Handle customer 6-digit OTP input change
-  const handleCustomerOtpDigitChange = (index: number, val: string) => {
-    const clean = val.replace(/[^0-9]/g, '');
-    if (!clean && val !== '') return;
-
-    const newDigits = [...customerOtpDigits];
-    newDigits[index] = clean.slice(-1);
-    setCustomerOtpDigits(newDigits);
-
-    if (clean && index < 5) {
-      customerOtpInputRefs.current[index + 1]?.focus();
-    }
-
-    if (clean && index === 5 && newDigits.every((d) => d !== '')) {
-      executeCustomerOtpVerification(newDigits.join(''));
-    }
-  };
-
-  const handleCustomerOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !customerOtpDigits[index] && index > 0) {
-      customerOtpInputRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const handleCustomerOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData('text').replace(/[^0-9]/g, '').slice(0, 6);
-    if (!pasted) return;
-
-    const newDigits = [...customerOtpDigits];
-    for (let i = 0; i < pasted.length; i++) {
-      newDigits[i] = pasted[i];
-    }
-    setCustomerOtpDigits(newDigits);
-
-    const focusIdx = Math.min(pasted.length, 5);
-    customerOtpInputRefs.current[focusIdx]?.focus();
-
-    if (pasted.length === 6) {
-      executeCustomerOtpVerification(pasted);
-    }
-  };
-
-  const executeCustomerOtpVerification = (codeToVerify?: string) => {
-    setStatusMessage(null);
-    const code = codeToVerify || customerOtpDigits.join('');
-    if (code.length < 6) {
-      setStatusMessage({ type: 'error', text: 'Please enter all 6 digits of the verification code.' });
-      return;
-    }
-
-    const res = verifyCustomerSignupOtp(regEmail, code);
     if (res.success) {
       // Record authoritative server-timestamped legal consent for newly registered customer
       if (res.user && acceptedMandatoryTerms) {
@@ -415,44 +335,14 @@ export const AuthModal: React.FC = () => {
       }
       setStatusMessage({
         type: 'success',
-        text: `Email verified successfully! Welcome, ${res.user?.name || regName}.`,
+        text: `Email and mobile verified! Welcome, ${res.user?.name || regName}.`,
       });
       setTimeout(() => {
         handleClose();
-      }, 1000);
+      }, 900);
     } else {
       setStatusMessage({ type: 'error', text: res.message });
     }
-  };
-
-  const handleResendCustomerOtp = () => {
-    if (customerOtpTimer > 0) return;
-    setStatusMessage(null);
-
-    const res = resendCustomerSignupOtp(regEmail);
-    if (res.success && res.otpCode) {
-      setSimulatedCustomerEmailOtp(res.otpCode);
-      setCustomerOtpDigits(['', '', '', '', '', '']);
-      setCustomerOtpTimer(res.resendSeconds || 60);
-      setStatusMessage({
-        type: 'success',
-        text: `New verification code sent to ${regEmail}.`,
-      });
-      setTimeout(() => {
-        customerOtpInputRefs.current[0]?.focus();
-      }, 200);
-    } else {
-      setStatusMessage({ type: 'error', text: res.message });
-    }
-  };
-
-  const fillSimulatedCustomerOtp = () => {
-    if (!simulatedCustomerEmailOtp) return;
-    const digits = simulatedCustomerEmailOtp.split('');
-    setCustomerOtpDigits(digits);
-    setCopiedCustomerOtp(true);
-    setTimeout(() => setCopiedCustomerOtp(false), 2000);
-    executeCustomerOtpVerification(simulatedCustomerEmailOtp);
   };
 
   return (
@@ -650,11 +540,10 @@ export const AuthModal: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 2: CUSTOMER SELF-REGISTRATION WITH EMAIL OTP */}
+          {/* TAB 2: CUSTOMER SELF-REGISTRATION WITH REAL FIREBASE EMAIL & MOBILE VERIFICATION */}
           {authMode === 'customer_register' && (
             <div>
-              {customerSignupStep === 'form' ? (
-                <form onSubmit={handleCustomerRegisterSubmit} className="space-y-3">
+              <form onSubmit={handleCustomerRegisterSubmit} className="space-y-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Full Name <span className="text-rose-500">*</span>
@@ -673,22 +562,38 @@ export const AuthModal: React.FC = () => {
                   </div>
 
                   <div className="space-y-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Email Address <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="email"
-                          value={regEmail}
-                          onChange={(e) => setRegEmail(e.target.value)}
-                          placeholder="name@example.com"
-                          className="w-full text-xs pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                          required
-                        />
-                      </div>
-                    </div>
+                    <FirebaseEmailVerificationBox
+                      purpose="customer_registration"
+                      label="Email Address Verification *"
+                      email={regEmail}
+                      onEmailChange={(val) => {
+                        setRegEmail(val);
+                        setRegEmailVerified(false);
+                        setRegEmailVerifiedLabel(null);
+                        setRegEmailProofToken(null);
+                      }}
+                      password={regPassword}
+                      onPasswordChange={setRegPassword}
+                      showInlinePasswordIfEmpty={true}
+                      isVerified={regEmailVerified}
+                      verifiedEmailLabel={regEmailVerifiedLabel}
+                      onVerified={(res: VerifiedFirebaseEmailResult) => {
+                        setRegEmailVerified(true);
+                        setRegEmailVerifiedLabel(res.email);
+                        setRegEmail(res.email);
+                        setRegEmailProofToken(res.emailVerificationProofToken);
+                        setStatusMessage({
+                          type: 'success',
+                          text: `Email ${res.email} verified via Firebase Auth.`,
+                        });
+                      }}
+                      onInvalidateVerification={() => {
+                        setRegEmailVerified(false);
+                        setRegEmailVerifiedLabel(null);
+                        setRegEmailProofToken(null);
+                      }}
+                      onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
+                    />
 
                     <FirebaseMobileVerificationBox
                       purpose="customer_registration"
@@ -934,10 +839,10 @@ export const AuthModal: React.FC = () => {
 
                   <button
                     type="submit"
-                    disabled={!acceptedMandatoryTerms}
+                    disabled={!acceptedMandatoryTerms || !regEmailVerified || !regPhoneVerified}
                     className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 mt-2"
                   >
-                    <span>Continue &amp; Verify Email</span>
+                    <span>Create Verified Account</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
@@ -952,103 +857,6 @@ export const AuthModal: React.FC = () => {
                     </button>
                   </div>
                 </form>
-              ) : (
-                /* STEP 2: 6-DIGIT EMAIL VERIFICATION OTP */
-                <div className="space-y-4">
-                  <div className="text-center space-y-1">
-                    <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto">
-                      <Mail className="w-6 h-6" />
-                    </div>
-                    <h4 className="text-sm sm:text-base font-black text-slate-900">
-                      Verify Your Email Address
-                    </h4>
-                    <p className="text-xs text-slate-500">
-                      Enter the 6-digit code sent to <strong className="text-slate-800">{regEmail}</strong>
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomerSignupStep('form');
-                        setStatusMessage(null);
-                      }}
-                      className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Change email address</span>
-                    </button>
-                  </div>
-
-                  {simulatedCustomerEmailOtp && (
-                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-2 text-xs">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase text-amber-800 block">
-                          Email Inbox Simulation:
-                        </span>
-                        <span className="font-mono font-black text-slate-900 text-sm">
-                          {simulatedCustomerEmailOtp}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={fillSimulatedCustomerOtp}
-                        className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-lg text-xs transition-colors cursor-pointer flex items-center gap-1"
-                      >
-                        {copiedCustomerOtp ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedCustomerOtp ? 'Verified!' : 'Auto-Fill & Verify'}</span>
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="flex justify-center gap-2 sm:gap-2.5 my-2">
-                    {customerOtpDigits.map((digit, idx) => (
-                      <input
-                        key={idx}
-                        ref={(el) => {
-                          customerOtpInputRefs.current[idx] = el;
-                        }}
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        maxLength={1}
-                        value={digit}
-                        onChange={(e) => handleCustomerOtpDigitChange(idx, e.target.value)}
-                        onKeyDown={(e) => handleCustomerOtpKeyDown(idx, e)}
-                        onPaste={handleCustomerOtpPaste}
-                        className="w-10 h-12 sm:w-11 sm:h-12 text-center text-lg sm:text-xl font-bold font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
-                      />
-                    ))}
-                  </div>
-
-                  <div className="space-y-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => executeCustomerOtpVerification()}
-                      className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      <Check className="w-4 h-4" />
-                      <span>Verify &amp; Complete Signup</span>
-                    </button>
-
-                    <div className="flex items-center justify-between text-xs pt-1 px-1">
-                      <span className="text-slate-500">Didn&apos;t receive the code?</span>
-                      {customerOtpTimer > 0 ? (
-                        <span className="text-slate-400 font-mono font-medium flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>Resend in {customerOtpTimer}s</span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={handleResendCustomerOtp}
-                          className="font-bold text-blue-600 hover:text-blue-700 cursor-pointer"
-                        >
-                          Resend Code
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>

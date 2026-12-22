@@ -79,6 +79,7 @@ import {
   verifyFirebasePhoneIdToken,
   extractIndian10Digits,
 } from './src/server/firebasePhoneVerifyService.ts';
+import { verifyFirebaseEmailIdToken } from './src/server/firebaseEmailVerifyService.ts';
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -222,7 +223,12 @@ app.use((req: RequestWithDomain, res, next) => {
   const simulatedHeader = req.get('x-simulated-host') || (typeof req.query?.__domain === 'string' ? req.query.__domain : null);
   const ctx = domainService.resolveRequestHost(normalizedHost, simulatedHeader);
   req.domainContext = ctx;
-  res.setHeader('X-Domain-Module', ctx.module || ctx.resolutionStatus);
+  const activeDomainModules =
+    ctx.modules && ctx.modules.length > 0 ? ctx.modules : ctx.module ? [ctx.module] : [];
+  res.setHeader(
+    'X-Domain-Module',
+    activeDomainModules.length > 0 ? activeDomainModules.join(',') : ctx.resolutionStatus
+  );
 
   // Unknown domain handling on API routes: return proper 404 JSON (except /api/domains/resolve & /api/health)
   if (
@@ -239,14 +245,15 @@ app.use((req: RequestWithDomain, res, next) => {
   }
 
   // Enforce domain-to-API-module isolation for matched domains on /api/* routes
-  if (ctx.resolutionStatus === 'matched' && ctx.module && req.path.startsWith('/api/')) {
-    const apiCheck = domainService.isApiPathAllowedForModule(req.path, ctx.module);
+  if (ctx.resolutionStatus === 'matched' && activeDomainModules.length > 0 && req.path.startsWith('/api/')) {
+    const apiCheck = domainService.isApiPathAllowedForModule(req.path, activeDomainModules);
     if (!apiCheck.allowed) {
       return res.status(403).json({
         ok: false,
         code: 'DOMAIN_MODULE_FORBIDDEN',
-        error: `Endpoint "${req.path}" is not accessible from the "${ctx.mapping?.label || ctx.module}" domain (${ctx.effectiveHostname}).`,
+        error: `Endpoint "${req.path}" is not accessible from the "${ctx.mapping?.label || activeDomainModules.join(', ')}" domain (${ctx.effectiveHostname}).`,
         currentDomainModule: ctx.module,
+        currentDomainModules: activeDomainModules,
         allowedDomainModules: apiCheck.allowedModules,
       });
     }
@@ -7640,6 +7647,7 @@ app.post('/api/domains/custom', requireRbacPermission('system_settings', 'config
   const result = domainService.upsertCustomDomain({
     hostname: String(body.hostname || ''),
     module: body.module,
+    modules: Array.isArray(body.modules) ? body.modules : undefined,
     label: body.label,
     description: body.description,
     aliases: Array.isArray(body.aliases) ? body.aliases : [],
@@ -7650,6 +7658,9 @@ app.post('/api/domains/custom', requireRbacPermission('system_settings', 'config
   if (!result.ok) {
     return res.status(result.status).json({ ok: false, error: result.error });
   }
+  const assignedMods = (result.record.modules && result.record.modules.length > 0)
+    ? result.record.modules.join(', ')
+    : result.record.module;
   appendServerAuditLog({
     userId: req.rbacSubject?.id || 'server-super-admin',
     userName: req.rbacSubject?.name || 'Super Admin',
@@ -7657,10 +7668,10 @@ app.post('/api/domains/custom', requireRbacPermission('system_settings', 'config
     eventType: 'config_change',
     action: 'upsert_custom_domain',
     module: 'system_settings',
-    recordRef: `${result.record.hostname} -> ${result.record.module}`,
+    recordRef: `${result.record.hostname} -> ${assignedMods}`,
     ipAddress: getClientIp(req),
     status: 'success',
-    detail: `Configured custom domain ${result.record.hostname} mapped to module ${result.record.module}.`,
+    detail: `Configured custom domain ${result.record.hostname} mapped to module(s): ${assignedMods}.`,
   });
   return res.status(201).json({
     ok: true,
@@ -7672,16 +7683,24 @@ app.post('/api/domains/custom', requireRbacPermission('system_settings', 'config
 app.patch('/api/domains/:id', requireRbacPermission('system_settings', 'configure'), (req: RequestWithDomain, res) => {
   const body = req.body || {};
   const result = domainService.updateDomainMappingById(String(req.params.id || ''), {
+    hostname: typeof body.hostname === 'string' ? body.hostname : undefined,
     module: body.module,
+    modules: Array.isArray(body.modules) ? body.modules : undefined,
     label: body.label,
     description: body.description,
     isActive: typeof body.isActive === 'boolean' ? body.isActive : undefined,
     verificationStatus: body.verificationStatus,
     aliases: Array.isArray(body.aliases) ? body.aliases : undefined,
+    dnsRecordType: body.dnsRecordType,
+    dnsTarget: typeof body.dnsTarget === 'string' ? body.dnsTarget : undefined,
+    sslEnabled: typeof body.sslEnabled === 'boolean' ? body.sslEnabled : undefined,
   });
   if (!result.ok) {
     return res.status(result.status).json({ ok: false, error: result.error });
   }
+  const assignedMods = (result.record.modules && result.record.modules.length > 0)
+    ? result.record.modules.join(', ')
+    : result.record.module;
   appendServerAuditLog({
     userId: req.rbacSubject?.id || 'server-super-admin',
     userName: req.rbacSubject?.name || 'Super Admin',
@@ -7689,12 +7708,16 @@ app.patch('/api/domains/:id', requireRbacPermission('system_settings', 'configur
     eventType: 'config_change',
     action: 'update_domain_mapping',
     module: 'system_settings',
-    recordRef: `${result.record.hostname} (${result.record.module})`,
+    recordRef: `${result.record.hostname} (${assignedMods})`,
     ipAddress: getClientIp(req),
     status: 'success',
-    detail: `Updated domain mapping for ${result.record.hostname}.`,
+    detail: `Updated domain mapping for ${result.record.hostname} (modules: ${assignedMods}).`,
   });
-  return res.json({ ok: true, record: result.record });
+  return res.json({
+    ok: true,
+    record: result.record,
+    dnsBlueprint: domainService.getVercelDnsBlueprint(),
+  });
 });
 
 app.delete('/api/domains/:id', requireRbacPermission('system_settings', 'configure'), (req: RequestWithDomain, res) => {
@@ -9165,6 +9188,66 @@ app.post('/api/auth/firebase-phone/verify', orderLookupLimiter, async (req, res)
     phoneNumberE164: result.phoneNumberE164,
     mobile10: result.mobile10,
     phoneVerificationProofToken: result.phoneVerificationProofToken,
+    expiresAt: result.expiresAt,
+  });
+});
+
+app.post('/api/auth/firebase-email/verify', orderLookupLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const body = req.body || {};
+  const allowedPurposes = new Set([
+    'customer_registration',
+    'employee_registration',
+    'email_login',
+    'account_verification',
+  ]);
+  const purpose = allowedPurposes.has(String(body.purpose))
+    ? (String(body.purpose) as
+        | 'customer_registration'
+        | 'employee_registration'
+        | 'email_login'
+        | 'account_verification')
+    : 'customer_registration';
+
+  const result = await verifyFirebaseEmailIdToken({
+    idToken: String(body.idToken || ''),
+    expectedEmail: body.email ? String(body.email) : undefined,
+    purpose,
+  });
+
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error });
+  }
+
+  if (purpose === 'employee_registration') {
+    employeeOnboardingService.markFirebaseEmailVerified({
+      email: result.email,
+      firebaseUid: result.firebaseUid,
+    });
+  }
+
+  const [localPart, domainPart] = result.email.split('@');
+  const maskedEmail = `${(localPart || '').slice(0, 2)}***@${domainPart || ''}`;
+
+  appendServerAuditLog({
+    userId: result.firebaseUid,
+    userName: maskedEmail,
+    role: purpose === 'employee_registration' ? 'operational_applicant' : 'customer',
+    eventType: 'auth_login',
+    action: `firebase_email_verified_${purpose}`,
+    module: 'auth',
+    recordRef: maskedEmail,
+    status: 'success',
+    detail: `Verified Firebase Email Auth ID token for ${purpose}.`,
+    ipAddress: getClientIp(req),
+  });
+
+  return res.json({
+    ok: true,
+    verified: true,
+    firebaseUid: result.firebaseUid,
+    email: result.email,
+    emailVerificationProofToken: result.emailVerificationProofToken,
     expiresAt: result.expiresAt,
   });
 });
