@@ -13001,6 +13001,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           });
           return;
         }
+        if (meta.leftAt) {
+          meta = { ...meta, leftAt: null, lastActiveAt: now };
+          writeOperationalLockMeta(meta);
+        }
         if (now - meta.lastActiveAt >= idleLockMs) {
           writeOperationalLockMeta({
             ...meta,
@@ -13023,7 +13027,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const meta = readOperationalLockMeta();
       if (meta?.isLocked) return;
       const now = Date.now();
-      if (now - lastActivityWriteRef.current < 15_000) return;
+      const hasStaleLeftAt = Boolean(meta?.leftAt);
+      if (!hasStaleLeftAt && now - lastActivityWriteRef.current < 15_000) return;
       lastActivityWriteRef.current = now;
       writeOperationalLockMeta({
         userId,
@@ -13079,6 +13084,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           reason: prev?.mode === 'setup' ? 'initial_setup' : nextReason,
           expectedPinLength: prev?.expectedPinLength || 4,
         }));
+      } else if (!meta.isLocked && meta.leftAt) {
+        // Returned within grace window — clear leftAt immediately so future focus events never falsely lock
+        lastActivityWriteRef.current = now;
+        writeOperationalLockMeta({
+          ...meta,
+          lastActiveAt: now,
+          leftAt: null,
+        });
       }
     };
 
@@ -13115,6 +13128,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     window.addEventListener('pointerdown', recordActivity, { passive: true });
     window.addEventListener('keydown', recordActivity, { passive: true });
     window.addEventListener('touchstart', recordActivity, { passive: true });
+    window.addEventListener('mousemove', recordActivity, { passive: true });
+    window.addEventListener('scroll', recordActivity, { passive: true });
+    window.addEventListener('wheel', recordActivity, { passive: true });
     window.addEventListener('pagehide', handleLeave);
     window.addEventListener('focus', handleReturn);
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -13125,6 +13141,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('pointerdown', recordActivity);
       window.removeEventListener('keydown', recordActivity);
       window.removeEventListener('touchstart', recordActivity);
+      window.removeEventListener('mousemove', recordActivity);
+      window.removeEventListener('scroll', recordActivity);
+      window.removeEventListener('wheel', recordActivity);
       window.removeEventListener('pagehide', handleLeave);
       window.removeEventListener('focus', handleReturn);
       document.removeEventListener('visibilitychange', onVisibilityChange);
