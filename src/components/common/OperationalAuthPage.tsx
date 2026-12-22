@@ -22,7 +22,6 @@ import {
   Smartphone,
   Loader2,
 } from 'lucide-react';
-import { OperationalEmployeeRegistrationModal } from '../hr/OperationalEmployeeRegistrationModal';
 import { loginOperationalEmployeeApi } from '../../services/employeeOnboardingApi';
 import { setAdminServerToken } from '../../utils/adminServerAuth';
 import { FirebaseMobileVerificationBox } from './FirebaseMobileVerificationBox';
@@ -96,8 +95,6 @@ export const OperationalAuthPage: React.FC = () => {
     accounts,
     outlets,
   } = useStore();
-
-  const [showEmployeeRegModal, setShowEmployeeRegModal] = useState(false);
 
   const isOpen = activeModal === 'operational_login';
 
@@ -748,11 +745,11 @@ export const OperationalAuthPage: React.FC = () => {
                 <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <button
                     type="button"
-                    onClick={() => setShowEmployeeRegModal(true)}
+                    onClick={() => setActiveModal('operational_register')}
                     className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    <span>Employee Registration</span>
+                    <span>Internal Staff Registration</span>
                   </button>
                   <button
                     type="button"
@@ -768,12 +765,6 @@ export const OperationalAuthPage: React.FC = () => {
           </div>
         </div>
       </main>
-
-      <OperationalEmployeeRegistrationModal
-        isOpen={showEmployeeRegModal}
-        onClose={() => setShowEmployeeRegModal(false)}
-        stores={outlets.map((o) => ({ id: o.id, name: o.name, city: o.city }))}
-      />
     </div>
   );
 };

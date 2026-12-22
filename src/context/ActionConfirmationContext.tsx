@@ -122,6 +122,7 @@ export const ActionConfirmationProvider: React.FC<{ children: React.ReactNode }>
 
   const [pending, setPending] = useState<PendingConfirmationState | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [acknowledgementChecked, setAcknowledgementChecked] = useState(false);
   const [toasts, setToasts] = useState<ConsentToast[]>([]);
   const [recentConsentAudits, setRecentConsentAudits] = useState<ActionConsentAuditRecord[]>([]);
 
@@ -332,6 +333,7 @@ export const ActionConfirmationProvider: React.FC<{ children: React.ReactNode }>
     const current = pendingRef.current;
     if (!current) return;
     setPending(null);
+    setAcknowledgementChecked(false);
     try {
       current.options.onCancel?.();
     } catch {
@@ -344,6 +346,7 @@ export const ActionConfirmationProvider: React.FC<{ children: React.ReactNode }>
     if (inFlightRef.current) return;
     const current = pendingRef.current;
     if (!current) return;
+    if (current.options.acknowledgementText && !acknowledgementChecked) return;
 
     inFlightRef.current = true;
     setIsProcessing(true);
@@ -351,12 +354,13 @@ export const ActionConfirmationProvider: React.FC<{ children: React.ReactNode }>
     try {
       const result = await executeConfirmedAction(current.options, current.normalizedAction);
       setPending(null);
+      setAcknowledgementChecked(false);
       current.resolve(result);
     } finally {
       inFlightRef.current = false;
       setIsProcessing(false);
     }
-  }, [executeConfirmedAction]);
+  }, [executeConfirmedAction, acknowledgementChecked]);
 
   // Escape key cancels immediately when modal is open and idle
   useEffect(() => {
@@ -374,11 +378,12 @@ export const ActionConfirmationProvider: React.FC<{ children: React.ReactNode }>
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [pending, handleCancel]);
 
-  // Move keyboard focus safely into modal when opened
+  // Reset acknowledgement & move keyboard focus safely into modal when opened
   useEffect(() => {
     if (!pending) return;
+    setAcknowledgementChecked(false);
     const timer = window.setTimeout(() => {
-      if (pending.resolvedVariant === 'danger') {
+      if (pending.resolvedVariant === 'danger' || pending.options.acknowledgementText) {
         cancelBtnRef.current?.focus();
       } else {
         confirmBtnRef.current?.focus();
@@ -467,13 +472,24 @@ export const ActionConfirmationProvider: React.FC<{ children: React.ReactNode }>
             </div>
 
             {/* Body */}
-            <div id="action-confirmation-message" className="px-5 py-3 space-y-2">
+            <div id="action-confirmation-message" className="px-5 py-3 space-y-3">
               <p className="text-sm font-semibold text-slate-900 leading-relaxed">
                 You are going to {pending.normalizedAction}.
               </p>
               <p className="text-sm text-slate-600">
                 Are you sure you want to proceed?
               </p>
+              {pending.options.acknowledgementText && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-300 cursor-pointer text-xs text-amber-950 font-semibold leading-snug">
+                  <input
+                    type="checkbox"
+                    checked={acknowledgementChecked}
+                    onChange={(e) => setAcknowledgementChecked(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-emerald-600 shrink-0 cursor-pointer"
+                  />
+                  <span>{pending.options.acknowledgementText}</span>
+                </label>
+              )}
             </div>
 
             {/* Action Buttons */}
@@ -491,8 +507,8 @@ export const ActionConfirmationProvider: React.FC<{ children: React.ReactNode }>
                 ref={confirmBtnRef}
                 type="button"
                 onClick={handleConfirm}
-                disabled={isProcessing}
-                className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-white text-xs font-bold tracking-wide shadow-sm disabled:opacity-60 cursor-pointer transition-colors ${
+                disabled={isProcessing || (Boolean(pending.options.acknowledgementText) && !acknowledgementChecked)}
+                className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-white text-xs font-bold tracking-wide shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors ${
                   isDanger
                     ? 'bg-rose-600 hover:bg-rose-700 focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-1'
                     : 'bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1'

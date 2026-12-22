@@ -19,6 +19,7 @@ import {
   Copy,
 } from 'lucide-react';
 import { cleanCustomerName } from '../../utils/cleaners';
+import { ShareOtpReveal } from '../common/ShareOtpReveal';
 
 export const OrderConfirmationModal: React.FC = () => {
   const {
@@ -472,18 +473,15 @@ export const OrderConfirmationModal: React.FC = () => {
                   )}
 
                 {order.customerPickupCode8Digit && (
-                  <div className="p-2.5 rounded-lg bg-white border border-emerald-300 flex items-center justify-between">
-                    <div>
-                      <span className="text-[10px] font-extrabold uppercase text-emerald-800 block">
-                        8-Digit Store Counter Pickup Code
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        Show this 8-digit code at {order.pickupCounterNumber || 'Counter #1'} (also in My Orders)
-                      </span>
-                    </div>
-                    <span className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-mono text-sm font-black tracking-widest">
-                      {order.customerPickupCode8Digit}
-                    </span>
+                  <div className="p-2.5 rounded-lg bg-white border border-emerald-300">
+                    <ShareOtpReveal
+                      otp={order.customerPickupCode8Digit}
+                      orderId={order.id}
+                      role="customer"
+                      otpType="store_pickup"
+                      label="8-Digit Store Counter Pickup Code"
+                      description={`Tap Share OTP and confirm consent to reveal your code for ${order.pickupCounterNumber || 'Counter #1'} (also available in My Orders).`}
+                    />
                   </div>
                 )}
               </div>

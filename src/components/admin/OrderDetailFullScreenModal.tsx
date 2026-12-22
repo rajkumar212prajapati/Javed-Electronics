@@ -103,6 +103,10 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
   if (!isOpen) return null;
 
   const currentRank = ORDER_STATUS_PROGRESSION_RANK[currentOrder.orderStatus] || 0;
+  const isTerminalLocked = ['cancelled', 'returned', 'refunded'].includes(
+    currentOrder.orderStatus
+  );
+  const isDeliveredLocked = currentOrder.orderStatus === 'delivered';
 
   // Resolve assigned packer details
   const assignedPackerStaff = currentOrder.assignedPackerId
@@ -123,26 +127,64 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
     currentOrder.dispatchDetails?.riderName ||
     (currentOrder.assignedDeliveryStaffId ? `Rider (${currentOrder.assignedDeliveryStaffId})` : null);
 
+  const isStatusOptionDisabled = (statusVal: OrderStatus) => {
+    if (isTerminalLocked) return true;
+    if (statusVal === currentOrder.orderStatus) return true;
+    if (isDeliveredLocked) {
+      return !['return_requested', 'returned', 'refund_pending', 'refunded'].includes(statusVal);
+    }
+    const targetRank = ORDER_STATUS_PROGRESSION_RANK[statusVal] || 0;
+    if (targetRank < currentRank && statusVal !== 'cancelled' && statusVal !== 'returned') {
+      return true;
+    }
+    if (statusVal === 'packed') return true; // WMS exclusive
+    return false;
+  };
+
   const handleApplyStatusChange = () => {
+    if (isTerminalLocked) {
+      setFeedback('This order status is permanently locked and cannot be changed.');
+      return;
+    }
     if (selectedStatus === currentOrder.orderStatus) {
       setFeedback('Status is already set to ' + selectedStatus.replace(/_/g, ' '));
       setTimeout(() => setFeedback(null), 3000);
       return;
     }
+    if (isStatusOptionDisabled(selectedStatus)) {
+      setFeedback('This status is already completed or locked and cannot be selected.');
+      return;
+    }
+    // In-house rider dispatch MUST go through Rider OTP verification
+    const isExpressCarrier = currentOrder.dispatchDetails?.fulfillmentType === 'express_partner';
+    if (
+      (selectedStatus === 'out_for_delivery' || selectedStatus === 'assigned_to_delivery') &&
+      currentOrder.deliveryType !== 'store_pickup' &&
+      !isExpressCarrier &&
+      !currentOrder.counterDispatchedToRiderAt
+    ) {
+      setFeedback('Rider OTP is required to mark dispatch for an in-house rider order. Please use Dispatch / Counter 8-Digit Rider OTP.');
+      if (onOpenDispatch) {
+        onOpenDispatch();
+      }
+      return;
+    }
     const label = selectedStatus.replace(/_/g, ' ');
     void confirmAction({
-      action: `update order ${currentOrder.id} status to "${label}"`,
+      action: `update order ${currentOrder.id} status from "${currentOrder.orderStatus.replace(/_/g, ' ')}" to "${label}"`,
       module: 'order_management',
       targetId: currentOrder.id,
       variant: selectedStatus === 'cancelled' || selectedStatus === 'returned' ? 'danger' : 'default',
+      acknowledgementText:
+        'I consent and acknowledge that once this order status is updated, it will be locked and cannot be reverted or changed back.',
       onConfirm: () => {
         const noteToSubmit = statusNote.trim() || `Status updated to ${label}`;
         onStatusUpdate(selectedStatus, noteToSubmit);
-        setFeedback(`Order status updated to ${label}!`);
+        setFeedback(`Order status updated to ${label} and locked!`);
         setShowStatusUpdateConfirm(false);
         setStatusNote('');
         setTimeout(() => setFeedback(null), 3000);
-        return { success: true, message: `Order ${currentOrder.id} status updated to ${label}.` };
+        return { success: true, message: `Order ${currentOrder.id} status updated to ${label} and locked.` };
       },
     });
   };
@@ -515,16 +557,92 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
                   </button>
                 )}
 
-              {currentOrder.orderStatus !== 'delivered' && (
+              {!isDeliveredLocked && !isTerminalLocked ? (
                 <button
                   type="button"
-                  onClick={() => onStatusUpdate('delivered', 'Marked Delivered in Order Full Screen View')}
+                  onClick={() => {
+                    void confirmAction({
+                      action: `mark order ${currentOrder.id} as Delivered`,
+                      module: 'order_management',
+                      targetId: currentOrder.id,
+                      acknowledgementText:
+                        'I consent and acknowledge that once marked Delivered, this status will be auto-locked and cannot be changed back.',
+                      onConfirm: () => {
+                        onStatusUpdate('delivered', 'Marked Delivered in Order Full Screen View');
+                        setSelectedStatus('delivered');
+                        setFeedback('Order marked Delivered and locked!');
+                        setTimeout(() => setFeedback(null), 3000);
+                        return { success: true, message: `Order ${currentOrder.id} marked Delivered and locked.` };
+                      },
+                    });
+                  }}
                   className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold cursor-pointer flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Mark as Delivered</span>
                 </button>
+              ) : (
+                <span className="px-3 py-1.5 bg-slate-100 text-slate-500 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-not-allowed">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Status Locked ({currentOrder.orderStatus.replace(/_/g, ' ')})</span>
+                </span>
               )}
+            </div>
+
+            {/* Controlled Status Update Bar (Consent + Auto-Disable Once Updated) */}
+            <div className="mt-3 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
+                <select
+                  value={selectedStatus}
+                  disabled={isTerminalLocked}
+                  onChange={(e) => setSelectedStatus(e.target.value as OrderStatus)}
+                  className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {statusOptions.map((opt) => {
+                    const disabled = isStatusOptionDisabled(opt.value);
+                    return (
+                      <option key={opt.value} value={opt.value} disabled={disabled}>
+                        {opt.label}
+                        {opt.value === currentOrder.orderStatus
+                          ? ' (Current — Locked)'
+                          : opt.value === 'packed'
+                          ? ' (WMS Only)'
+                          : disabled
+                          ? ' (Locked)'
+                          : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                <input
+                  type="text"
+                  disabled={isTerminalLocked || selectedStatus === currentOrder.orderStatus}
+                  value={statusNote}
+                  onChange={(e) => setStatusNote(e.target.value)}
+                  placeholder={
+                    isTerminalLocked
+                      ? 'Status permanently locked'
+                      : 'Optional note for status audit log...'
+                  }
+                  className="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-900 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={
+                  isTerminalLocked ||
+                  selectedStatus === currentOrder.orderStatus ||
+                  isStatusOptionDisabled(selectedStatus)
+                }
+                onClick={handleApplyStatusChange}
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold cursor-pointer shrink-0 transition-colors"
+              >
+                {isTerminalLocked
+                  ? 'Status Locked'
+                  : selectedStatus === currentOrder.orderStatus
+                  ? 'Already Updated (Locked)'
+                  : 'Update Status'}
+              </button>
             </div>
           </div>
 
@@ -964,13 +1082,31 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
                         <button
                           type="button"
                           onClick={() => {
-                            const res = dispatchOrderToRiderAtCounter({
-                              orderId: currentOrder.id,
-                              code8Digit: entered8DigitCode,
-                            });
-                            setCounterActionMsg({
-                              type: res.success ? 'success' : 'error',
-                              text: res.message,
+                            const cleanOtp = entered8DigitCode.replace(/\D/g, '').trim();
+                            if (cleanOtp.length !== 8) {
+                              setCounterActionMsg({
+                                type: 'error',
+                                text: 'Please enter the Rider\'s 8-digit OTP from their Delivery Portal before marking dispatched.',
+                              });
+                              return;
+                            }
+                            void confirmAction({
+                              action: `verify Rider OTP and mark order ${currentOrder.id} as dispatched`,
+                              module: 'delivery_dispatch',
+                              targetId: currentOrder.id,
+                              acknowledgementText:
+                                'I confirm the Rider 8-digit OTP has been verified and acknowledge that once dispatched, this status will be locked and cannot be reverted.',
+                              onConfirm: () => {
+                                const res = dispatchOrderToRiderAtCounter({
+                                  orderId: currentOrder.id,
+                                  code8Digit: cleanOtp,
+                                });
+                                setCounterActionMsg({
+                                  type: res.success ? 'success' : 'error',
+                                  text: res.message,
+                                });
+                                return res;
+                              },
                             });
                           }}
                           className="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer transition"

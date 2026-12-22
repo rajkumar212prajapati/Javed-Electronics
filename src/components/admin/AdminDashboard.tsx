@@ -99,21 +99,18 @@ const AdminDashboardMatrix = lazyWithRetry(() => import('./AdminDashboardMatrix'
 const CostManageEngine = lazyWithRetry(() => import('./CostManageEngine').then((m) => ({ default: m.CostManageEngine })));
 const MarketingStaffManager = lazyWithRetry(() => import('./MarketingStaffManager').then((m) => ({ default: m.MarketingStaffManager })));
 const HrEmployeeOnboardingTransferHub = lazyWithRetry(() => import('./HrEmployeeOnboardingTransferHub').then((m) => ({ default: m.HrEmployeeOnboardingTransferHub })));
-const StudioLiveChatManager = lazyWithRetry(() => import('./StudioLiveChatManager').then((m) => ({ default: m.StudioLiveChatManager })));
+const SupportChatHub = lazyWithRetry(() => import('./SupportChatHub').then((m) => ({ default: m.SupportChatHub })));
 const SeoMarketingHub = lazyWithRetry(() => import('./SeoMarketingHub').then((m) => ({ default: m.SeoMarketingHub })));
 const ReferralAndCouponManager = lazyWithRetry(() => import('./ReferralAndCouponManager').then((m) => ({ default: m.ReferralAndCouponManager })));
 const PromotionalPagesManager = lazyWithRetry(() => import('./PromotionalPagesManager').then((m) => ({ default: m.PromotionalPagesManager })));
 const HeroBannersAndPlaylistsManager = lazyWithRetry(() => import('./HeroBannersAndPlaylistsManager').then((m) => ({ default: m.HeroBannersAndPlaylistsManager })));
-const ChatbotAiTrainingManager = lazyWithRetry(() => import('./ChatbotAiTrainingManager').then((m) => ({ default: m.ChatbotAiTrainingManager })));
 const AdminAuthenticatorQrModal = lazyWithRetry(() => import('./AdminAuthenticatorQrModal').then((m) => ({ default: m.AdminAuthenticatorQrModal })));
 const AIProductAssistantModal = lazyWithRetry(() => import('./AIProductAssistantModal').then((m) => ({ default: m.AIProductAssistantModal })));
 const EanNumbersInputSection = lazyWithRetry(() => import('./EanNumbersInputSection').then((m) => ({ default: m.EanNumbersInputSection })));
 const ProductApprovalsQueueModal = lazyWithRetry(() => import('./ProductApprovalsQueueModal').then((m) => ({ default: m.ProductApprovalsQueueModal })));
 const MultiSellerPriceModal = lazyWithRetry(() => import('./MultiSellerPriceModal').then((m) => ({ default: m.MultiSellerPriceModal })));
 const OutletsManager = lazyWithRetry(() => import('./OutletsManager').then((m) => ({ default: m.OutletsManager })));
-const OwnershipModelsManager = lazyWithRetry(() => import('./OwnershipModelsManager').then((m) => ({ default: m.OwnershipModelsManager })));
-const CategoryApprovalManager = lazyWithRetry(() => import('./CategoryApprovalManager').then((m) => ({ default: m.CategoryApprovalManager })));
-const CategoryMasterManager = lazyWithRetry(() => import('./CategoryMasterManager').then((m) => ({ default: m.CategoryMasterManager })));
+const CategoriesHub = lazyWithRetry(() => import('./CategoriesHub').then((m) => ({ default: m.CategoriesHub })));
 const ServiceCategoryManager = lazyWithRetry(() => import('./ServiceCategoryManager').then((m) => ({ default: m.ServiceCategoryManager })));
 const CatalogueBundleAndSuggestionsManager = lazyWithRetry(() => import('./CatalogueBundleAndSuggestionsManager').then((m) => ({ default: m.CatalogueBundleAndSuggestionsManager })));
 const PayoutsLedgerManager = lazyWithRetry(() => import('./PayoutsLedgerManager').then((m) => ({ default: m.PayoutsLedgerManager })));
@@ -121,7 +118,7 @@ const StorePayoutSettlementManager = lazyWithRetry(() => import('./StorePayoutSe
 const BarcodeCatalogManager = lazyWithRetry(() => import('./BarcodeCatalogManager').then((m) => ({ default: m.BarcodeCatalogManager })));
 const StockTransfersManager = lazyWithRetry(() => import('./StockTransfersManager').then((m) => ({ default: m.StockTransfersManager })));
 const MotherHubSupplyChainManager = lazyWithRetry(() => import('./MotherHubSupplyChainManager').then((m) => ({ default: m.MotherHubSupplyChainManager })));
-const FranchiseAgreementsManager = lazyWithRetry(() => import('./FranchiseAgreementsManager').then((m) => ({ default: m.FranchiseAgreementsManager })));
+const FranchiseAndOwnershipHub = lazyWithRetry(() => import('./FranchiseAndOwnershipHub').then((m) => ({ default: m.FranchiseAndOwnershipHub })));
 const AdminBrandingManager = lazyWithRetry(() => import('./AdminBrandingManager').then((m) => ({ default: m.AdminBrandingManager })));
 const StoreStaffAuthManager = lazyWithRetry(() => import('./StoreStaffAuthManager').then((m) => ({ default: m.StoreStaffAuthManager })));
 const DeliveryZoneManager = lazyWithRetry(() => import('./DeliveryZoneManager').then((m) => ({ default: m.DeliveryZoneManager })));
@@ -153,6 +150,7 @@ const LegalComplianceManager = lazyWithRetry(() => import('./LegalComplianceMana
 const WhatsAppCrmWorkspace = lazyWithRetry(() => import('./whatsapp/WhatsAppCrmWorkspace').then((m) => ({ default: m.WhatsAppCrmWorkspace })));
 const AudioNotificationSettingsManager = lazyWithRetry(() => import('./AudioNotificationSettingsManager').then((m) => ({ default: m.AudioNotificationSettingsManager })));
 const MultiStoreFulfilmentManager = lazyWithRetry(() => import('./MultiStoreFulfilmentManager').then((m) => ({ default: m.MultiStoreFulfilmentManager })));
+const StoreOrderViewPanel = lazyWithRetry(() => import('../orders/StoreOrderViewPanel').then((m) => ({ default: m.StoreOrderViewPanel })));
 
 const downloadProductsXlsx = async (...args: Parameters<typeof import('../../utils/catalogueXlsx').downloadProductsXlsx>) => {
   const mod = await import('../../utils/catalogueXlsx');
@@ -448,6 +446,7 @@ export const AdminDashboard: React.FC = () => {
     | 'my_store'
     | 'outlets'
     | 'orders'
+    | 'store_order_view_panel'
     | 'inventory'
     | 'stock_transfers'
     | 'barcodes'
@@ -1190,12 +1189,11 @@ export const AdminDashboard: React.FC = () => {
         { id: 'cost_manage_engine', label: 'Cost Manage Engine (P&L)', group: 'catalog', icon: <Calculator className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'ai_assistant', label: 'Catalogue Manager & Uploader', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
         { id: 'approvals_queue', label: `Store Product Approvals (${pendingApprovalsCount})`, group: 'catalog', icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
-        { id: 'categories_master', label: `Categories (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
+        { id: 'categories_master', label: `Categories & Formats (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
         { id: 'sku_bundles_suggestions', label: `SKU Bundles, Relisting & Smart Combos`, group: 'catalog', icon: <Package className="w-3.5 h-3.5 shrink-0 text-purple-600" /> },
         ...(isStrictCatalogueManagerOnly
           ? [{ id: 'service_categories_master', label: `Service Categories (${serviceCategories.length})`, group: 'catalog', icon: <Wrench className="w-3.5 h-3.5 shrink-0 text-blue-600" /> }]
           : []),
-        { id: 'categories_mgmt', label: 'Category Formats', group: 'catalog', icon: <FolderTree className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'hero_banners_playlists', label: 'Hero Banners & Product Playlists', group: 'catalog', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'promotional_pages', label: 'Video Banners & Promotions', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'volumetric_calc', label: 'Volumetric Calculator', group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
@@ -1237,8 +1235,7 @@ export const AdminDashboard: React.FC = () => {
           : []),
         ...(marketingPerms.chatbotAndExecutiveChat
           ? [
-              { id: 'studio_live_chat', label: 'Customer Executive Live Chat', group: 'cashback_team', icon: <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
-              { id: 'chatbot_ai', label: 'AI Chatbot Training', group: 'cashback_team', icon: <Bot className="w-3.5 h-3.5 shrink-0 text-blue-600" /> },
+              { id: 'studio_live_chat', label: 'Chat & AI Support', group: 'cashback_team', icon: <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
             ]
           : []),
         ...(isMarketingManager || currentUser.role === 'super_admin'
@@ -1265,6 +1262,7 @@ export const AdminDashboard: React.FC = () => {
         { id: 'overview', label: 'Overview & Analytics', group: 'operations', icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'pos', label: 'POS Register', group: 'operations', icon: <Scan className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'orders', label: `Orders (${scopedOrders.length})`, group: 'operations', icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'store_order_view_panel', label: 'Order View Panel (Read-Only)', group: 'operations', icon: <Eye className="w-3.5 h-3.5 shrink-0 text-sky-600" /> },
         { id: 'service_store_hub', label: 'Service Store & Service-Man', group: 'operations', icon: <Wrench className="w-3.5 h-3.5 shrink-0 text-blue-600" /> },
         { id: 'wms_coco', label: 'FullfilmentOS', group: 'operations', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'multistore_fulfilment', label: 'Multi-Store & Relay Fulfilment', group: 'operations', icon: <ArrowLeftRight className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
@@ -1274,10 +1272,9 @@ export const AdminDashboard: React.FC = () => {
         { id: 'sop_sla', label: 'SOP & SLA Matrix', group: 'operations', icon: <Activity className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'products', label: `Products (${scopedProducts.length})`, group: 'catalog', icon: <DollarSign className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'cost_manage_engine', label: 'Cost Manage Engine (P&L)', group: 'catalog', icon: <Calculator className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
-        { id: 'categories_master', label: `Categories (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
+        { id: 'categories_master', label: `Categories & Formats (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
         { id: 'sku_bundles_suggestions', label: `SKU Bundles & Smart Combos`, group: 'catalog', icon: <Package className="w-3.5 h-3.5 shrink-0 text-purple-600" /> },
         { id: 'service_categories_master', label: `Service Category Commission (${serviceCategories.length})`, group: 'catalog', icon: <Percent className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
-        { id: 'categories_mgmt', label: `Category Formats`, group: 'catalog', icon: <FolderTree className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'maha_sale_campaigns', label: 'Maha Sale Slots & Deals', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-rose-500" /> },
         { id: 'ai_assistant', label: 'Catalogue Manager & Uploader', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
         { id: 'approvals_queue', label: `Approvals Queue (${pendingApprovalsCount})`, group: 'catalog', icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
@@ -1296,14 +1293,12 @@ export const AdminDashboard: React.FC = () => {
         { id: 'hero_banners_playlists', label: 'Hero Banners & Product Playlists', group: 'catalog', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'promotional_pages', label: 'Promotion Sale', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'payment_gateways', label: 'Payment Gateways', group: 'finance', icon: <CreditCard className="w-3.5 h-3.5 shrink-0" /> },
-        { id: 'franchise', label: `Franchise Contracts (${franchiseAgreements.length})`, group: 'finance', icon: <FileText className="w-3.5 h-3.5 shrink-0" /> },
-        { id: 'ownership_models', label: 'Ownership Models', group: 'finance', icon: <Briefcase className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'franchise', label: `Franchise & Ownership (${franchiseAgreements.length})`, group: 'finance', icon: <FileText className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'business_expansion', label: 'Business Expansion (Dark Store Planning)', group: 'finance', icon: <Building2 className="w-3.5 h-3.5 shrink-0 text-teal-600" /> },
         { id: 'influencer_affiliate', label: 'Influencer & Affiliate System', group: 'settings', icon: <Users className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
         { id: 'campaigns', label: 'Festive Campaigns', group: 'settings', icon: <Sparkles className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'whatsapp_crm', label: 'WhatsApp CRM', group: 'settings', icon: <MessageSquare className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
-        { id: 'studio_live_chat', label: 'StudioOS Executive Live Chat', group: 'settings', icon: <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
-        { id: 'chatbot_ai', label: 'Chatbot AI & Training', group: 'settings', icon: <Bot className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
+        { id: 'studio_live_chat', label: 'Chat & AI Support', group: 'settings', icon: <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'seo_marketing', label: 'SEO, Crawler & Marketing', group: 'settings', icon: <Globe className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'homepage_builder', label: 'Homepage Builder', group: 'settings', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'store_logins', label: `User & Staff Governance (${scopedAccounts.length})`, group: 'settings', icon: <KeyRound className="w-3.5 h-3.5 shrink-0" /> },
@@ -1321,6 +1316,7 @@ export const AdminDashboard: React.FC = () => {
         { id: 'overview', label: 'Store Overview', group: 'operations', icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'pos', label: 'POS Register', group: 'operations', icon: <Scan className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> },
         { id: 'orders', label: `Store Orders (${scopedOrders.length})`, group: 'operations', icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
+        { id: 'store_order_view_panel', label: 'Order View Panel (Read-Only)', group: 'operations', icon: <Eye className="w-3.5 h-3.5 shrink-0 text-sky-600" /> },
         { id: 'service_store_hub', label: 'Service Store & Service-Man', group: 'operations', icon: <Wrench className="w-3.5 h-3.5 shrink-0 text-blue-600" /> },
         ...(isCocoStore
           ? [{ id: 'wms_coco', label: 'FullfilmentOS', group: 'operations', icon: <Boxes className="w-3.5 h-3.5 shrink-0 text-emerald-500" /> }]
@@ -1331,11 +1327,10 @@ export const AdminDashboard: React.FC = () => {
         { id: 'returns_refunds', label: 'Store Returns & Exchanges', group: 'operations', icon: <RotateCcw className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'products', label: `Store Catalogue (${scopedProducts.length})`, group: 'catalog', icon: <Tag className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'cost_manage_engine', label: 'Cost Manage Engine (P&L)', group: 'catalog', icon: <Calculator className="w-3.5 h-3.5 shrink-0 text-emerald-600" /> },
-        { id: 'categories_master', label: `Categories (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
+        { id: 'categories_master', label: `Categories & Formats (${categories.length})`, group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-indigo-600" /> },
         { id: 'maha_sale_campaigns', label: 'Maha Sale Slots & Deals', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-rose-500" /> },
         { id: 'promotional_pages', label: 'Promotion Sale', group: 'catalog', icon: <Flame className="w-3.5 h-3.5 shrink-0 text-amber-500" /> },
         { id: 'ai_assistant', label: 'Catalogue Manager & Uploader', group: 'catalog', icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" /> },
-        { id: 'categories_mgmt', label: 'Category Listing Formats', group: 'catalog', icon: <FolderTree className="w-3.5 h-3.5 shrink-0 text-indigo-500" /> },
         { id: 'volumetric_calc', label: 'Volumetric Calculator', group: 'catalog', icon: <Layers className="w-3.5 h-3.5 shrink-0 text-blue-500" /> },
         { id: 'inventory', label: `Store Inventory & Stock (${scopedProducts.length})`, group: 'logistics', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
         { id: 'stock_transfers', label: `Stock Transfers (${scopedStockTransfers.length})`, group: 'logistics', icon: <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" /> },
@@ -1993,6 +1988,23 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB 2: ORDERS MANAGEMENT */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
+          {/* Quick Shortcut to Read-Only Order View Panel */}
+          <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="text-xs text-sky-950">
+              <strong className="font-bold block">Need Read-Only Order View Panel?</strong>
+              <span className="text-sky-800">
+                Select store, search any order, apply filters, and view Order ID, Status, products, picker/rider names &amp; status timestamps with zero edit actions.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('store_order_view_panel')}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shrink-0 cursor-pointer transition-colors"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Open Order View Panel</span>
+            </button>
+          </div>
           {/* PENDING STORE APPROVALS FOR OTP DENIED BY CUSTOMER */}
           {(() => {
             const pendingOtpApprovals = orders.filter((o) => o.otpBypassRequest?.status === 'pending_approval');
@@ -2433,15 +2445,32 @@ export const AdminDashboard: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const res = dispatchOrderToRiderAtCounter({
-                                    orderId: matchedOrd.id,
-                                    code8Digit:
-                                      matchedOrd.riderPickupCode8Digit || counterCode8Input,
-                                    staffName: `${currentUser.name} (${currentRole})`,
-                                  });
-                                  setCounterFeedback({
-                                    type: res.success ? 'success' : 'error',
-                                    message: res.message,
+                                  const enteredOtp = counterCode8Input.replace(/\D/g, '').trim();
+                                  if (enteredOtp.length !== 8) {
+                                    setCounterFeedback({
+                                      type: 'error',
+                                      message: 'Please enter the Rider\'s 8-digit OTP in the counter box before marking dispatched.',
+                                    });
+                                    return;
+                                  }
+                                  void confirmAction({
+                                    action: `verify Rider OTP and mark order ${matchedOrd.id} as dispatched from counter`,
+                                    module: 'delivery_dispatch',
+                                    targetId: matchedOrd.id,
+                                    acknowledgementText:
+                                      'I confirm the Rider OTP has been verified and acknowledge that once marked Dispatched, this status will be locked and cannot be reverted.',
+                                    onConfirm: () => {
+                                      const res = dispatchOrderToRiderAtCounter({
+                                        orderId: matchedOrd.id,
+                                        code8Digit: enteredOtp,
+                                        staffName: `${currentUser.name} (${currentRole})`,
+                                      });
+                                      setCounterFeedback({
+                                        type: res.success ? 'success' : 'error',
+                                        message: res.message,
+                                      });
+                                      return res;
+                                    },
                                   });
                                 }}
                                 className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer transition shadow-xs"
@@ -3857,10 +3886,10 @@ export const AdminDashboard: React.FC = () => {
           <SeoMarketingHub />
         )}
 
-      {/* TAB: CHATBOT AI & TRAINING */}
+      {/* TAB: CHATBOT AI & TRAINING (Unified Support Chat Hub) */}
       {activeTab === 'chatbot_ai' &&
         (isSuperAdmin || (isMarketingPortal && marketingPerms.chatbotAndExecutiveChat)) && (
-          <ChatbotAiTrainingManager />
+          <SupportChatHub initialSubTab="ai_training" />
         )}
 
       {/* TAB: WHATSAPP BUSINESS CRM */}
@@ -3923,10 +3952,10 @@ export const AdminDashboard: React.FC = () => {
         )
       )}
 
-      {/* TAB: STUDIOOS CUSTOMER EXECUTIVE LIVE CHAT */}
+      {/* TAB: UNIFIED CHAT & AI SUPPORT HUB */}
       {activeTab === 'studio_live_chat' &&
         (isSuperAdmin || (isMarketingPortal && marketingPerms.chatbotAndExecutiveChat)) && (
-          <StudioLiveChatManager />
+          <SupportChatHub initialSubTab="live_chat" />
         )}
 
       {/* TAB: SERVICE STORE, REQUESTS & SERVICE-MAN STAFF */}
@@ -3968,6 +3997,11 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB: REAL-TIME ORDER AUDIO NOTIFICATIONS & HISTORY */}
       {activeTab === 'audio_notifications' && (
         <AudioNotificationSettingsManager />
+      )}
+
+      {/* TAB: READ-ONLY STORE & ADMIN ORDER VIEW PANEL */}
+      {activeTab === 'store_order_view_panel' && (
+        <StoreOrderViewPanel />
       )}
 
       {/* TAB: MULTI-STORE ORDER SPLITTING, RELAY FULFILMENT & ANALYTICS */}
@@ -4906,8 +4940,16 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB: BARCODES & GTIN LOOKUP (SUPER ADMIN ONLY - STORES DO NOT REQUIRE GTIN BARCODE) */}
       {activeTab === 'barcodes' && isSuperAdmin && <BarcodeCatalogManager />}
 
-      {/* TAB: SEPARATE CATEGORY & SUBCATEGORY MASTER SECTION */}
-      {activeTab === 'categories_master' && <CategoryMasterManager />}
+      {/* TAB: UNIFIED CATEGORIES & FORMATS HUB */}
+      {(activeTab === 'categories_master' || activeTab === 'categories_mgmt') && (
+        <CategoriesHub
+          initialSubTab={activeTab === 'categories_mgmt' ? 'formats' : 'master'}
+          onOpenProductStudioWithCategory={() => {
+            setProductForAiEdit(null);
+            setShowAiProductModal(true);
+          }}
+        />
+      )}
 
       {/* TAB: SERVICE CATEGORIES MASTER (CATALOGUE MANAGER) & CATEGORY ADMIN COMMISSION (SUPER ADMIN) */}
       {activeTab === 'service_categories_master' && (isStrictCatalogueManagerOnly || isSuperAdmin) && (
@@ -4919,25 +4961,16 @@ export const AdminDashboard: React.FC = () => {
         <CatalogueBundleAndSuggestionsManager />
       )}
 
-      {/* TAB: BUSINESS CATEGORY APPROVALS & CATEGORY LISTING FORMATS (ADMIN & STORE) */}
-      {activeTab === 'categories_mgmt' && (
-        <CategoryApprovalManager
-          onOpenProductStudioWithCategory={() => {
-            setProductForAiEdit(null);
-            setShowAiProductModal(true);
-          }}
-        />
-      )}
-
       {/* TAB: PAYOUTS & FINANCIAL SUBLEDGER (SUPER ADMIN = FULL SUITE, STORE = D+7 STORE PAYOUTS) */}
       {activeTab === 'payouts' &&
         (isSuperAdmin ? <PayoutsLedgerManager /> : <StorePayoutSettlementManager />)}
 
-      {/* TAB: FRANCHISE CONTRACTS & COMPLIANCE (SUPER ADMIN) */}
-      {activeTab === 'franchise' && isSuperAdmin && <FranchiseAgreementsManager />}
-
-      {/* TAB: OWNERSHIP MODELS (SUPER ADMIN) */}
-      {activeTab === 'ownership_models' && isSuperAdmin && <OwnershipModelsManager />}
+      {/* TAB: UNIFIED FRANCHISE CONTRACTS & OWNERSHIP MODELS HUB */}
+      {(activeTab === 'franchise' || activeTab === 'ownership_models') && isSuperAdmin && (
+        <FranchiseAndOwnershipHub
+          initialSubTab={activeTab === 'ownership_models' ? 'models' : 'contracts'}
+        />
+      )}
 
       {/* TAB: GST & TAXATION COMPLIANCE (SUPER ADMIN) */}
       {activeTab === 'gst_taxation' && isSuperAdmin && <GstTaxationManager />}

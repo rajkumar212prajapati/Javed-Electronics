@@ -58,7 +58,7 @@ export const StoreStaffAuthManager: React.FC = () => {
     activeWmsWarehouseId,
     currentUser,
     wmsPackerRequests,
-    createStoreStaffAccount,
+    setActiveModal,
     updateStoreStaffAccount,
     deleteStoreStaffAccount,
     approveStaffAccountByAdmin,
@@ -190,65 +190,6 @@ export const StoreStaffAuthManager: React.FC = () => {
       res += chars.charAt(Math.floor(Math.random() * chars.length));
     }
     setStaffPassword(res);
-  };
-
-  // Handle Form Submit to Create Store Login
-  const handleCreateStoreLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCreateModalError(null);
-    if (!isSuperAdmin) {
-      const msg = 'Only Super Admin is authorized to create store and staff credentials.';
-      setCreateModalError(msg);
-      setFeedbackMsg({ type: 'error', text: msg });
-      return;
-    }
-
-    if (!staffName.trim() || !staffEmail.trim() || !staffPassword.trim()) {
-      const msg = 'Please fill in staff name, email, and password.';
-      setCreateModalError(msg);
-      setFeedbackMsg({ type: 'error', text: msg });
-      return;
-    }
-
-    if (staffRole === 'pos_user' && !selectedOutletId) {
-      const msg = 'Please select an assigned Store Outlet for this POS User account.';
-      setCreateModalError(msg);
-      setFeedbackMsg({ type: 'error', text: msg });
-      return;
-    }
-
-    void confirmAction({
-      action: `create staff account "${staffName.trim()}" (${staffRole})`,
-      module: 'employee_hr',
-      targetId: staffEmail.trim(),
-      onConfirm: () => {
-        const res = createStoreStaffAccount({
-          name: staffName,
-          email: staffEmail,
-          phone: staffPhone,
-          password: staffPassword,
-          role: staffRole,
-          outletId: selectedOutletId || undefined,
-          posCounterCode: staffRole === 'pos_user' ? posCounterCode.trim() || 'POS-01' : undefined,
-        });
-
-        if (res.success) {
-          setFeedbackMsg({ type: 'success', text: res.message });
-          setCreateModalError(null);
-          setShowCreateModal(false);
-          setStaffName('');
-          setStaffEmail('');
-          setStaffPhone('+91 ');
-          setStaffPassword('store123');
-          setPosCounterCode('POS-01');
-          setTimeout(() => setFeedbackMsg(null), 4000);
-        } else {
-          setCreateModalError(res.message);
-          setFeedbackMsg({ type: 'error', text: res.message });
-        }
-        return res;
-      },
-    });
   };
 
   // Copy credentials helper
@@ -516,35 +457,13 @@ Login URL: ${window.location.origin}`;
             )}
           </button>
 
-          {isSuperAdmin && (
-            <button
-              onClick={() => {
-                setCreateModalError(null);
-                setStaffRole('pos_user');
-                setSelectedOutletId(myStoreId || outlets[0]?.id || 'out_hazratganj');
-                setStaffPassword('pos123');
-                setPosCounterCode('POS-01');
-                setShowCreateModal(true);
-              }}
-              className="flex items-center justify-center gap-2 px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer min-h-[40px]"
-            >
-              <Scan className="w-4 h-4" />
-              <span>Create POS User</span>
-            </button>
-          )}
-
           <button
-            onClick={() => {
-              setCreateModalError(null);
-              setStaffRole('store_manager');
-              setSelectedOutletId(myStoreId);
-              setStaffPassword('store123');
-              setShowCreateModal(true);
-            }}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer min-h-[40px]"
+            type="button"
+            onClick={() => setActiveModal('operational_register')}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer min-h-[40px]"
           >
             <Plus className="w-4 h-4" />
-            <span>Create Store / Staff Login</span>
+            <span>Open Internal User Registration</span>
           </button>
         </div>
       </div>
@@ -1560,196 +1479,6 @@ Login URL: ${window.location.origin}`;
                 Close
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* CREATE STORE LOGIN MODAL */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200">
-            <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50 rounded-t-2xl">
-              <div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900">
-                  {staffRole === 'pos_user' ? 'Create POS User Account' : 'Create New Login Credentials'}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {staffRole === 'pos_user'
-                    ? 'Issue dedicated store-locked POS Terminal login credentials'
-                    : 'Provide staff name, branch outlet, and secure password'}
-                </p>
-              </div>
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateStoreLogin} className="overflow-y-auto p-4 sm:p-6 space-y-3.5 text-xs sm:text-sm">
-              {createModalError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span className="flex-1">{createModalError}</span>
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Staff / Manager Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={staffName}
-                  onChange={(e) => setStaffName(e.target.value)}
-                  placeholder="e.g. Rahul Sharma"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Login Email / Username *</label>
-                <input
-                  type="email"
-                  required
-                  value={staffEmail}
-                  onChange={(e) => setStaffEmail(e.target.value)}
-                  placeholder="e.g. rahul.manager@javedgroup.in"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm font-mono"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Contact Phone</label>
-                  <input
-                    type="text"
-                    value={staffPhone}
-                    onChange={(e) => setStaffPhone(e.target.value)}
-                    placeholder="+91 98390 12345"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Role *</label>
-                  <select
-                    value={staffRole}
-                    onChange={(e) => setStaffRole(e.target.value as Role)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm bg-white"
-                  >
-                    <option value="dispatch_manager">Dispatch Manager (Dispatch Dashboard)</option>
-                    <option value="dispatch_staff">Dispatch Staff (Dispatch Dashboard)</option>
-                    <option value="finance_admin">Finance Admin (Finance Dashboard)</option>
-                    <option value="finance_staff">Finance Staff (Finance Dashboard)</option>
-                    <option value="finance_manager">Finance Manager (Finance Dashboard)</option>
-                    <option value="marketing_manager">StudioOS Main User (All Growth, Chatbot &amp; Executive Mgmt)</option>
-                    <option value="marketing_staff">StudioOS Staff / Customer Executive</option>
-                    <option value="category_manager">Catalogue Manager (Create/Edit/Approve Products Only)</option>
-                    <option value="store_manager">Store Manager</option>
-                    <option value="pos_user">POS User (Store Counter Billing Only)</option>
-                    <option value="mother_hub_admin">HubOS Admin</option>
-                    <option value="mother_hub_user">HubOS User / Operator</option>
-                    <option value="b2b_dealer_admin">B2B Dealer Admin</option>
-                    <option value="b2b_dealer_user">B2B Dealer User</option>
-                    <option value="outlet_owner">Outlet Franchise Owner</option>
-                    <option value="franchise_manager">Franchise Operations Manager</option>
-                    <option value="delivery_staff">Delivery Courier / Rider</option>
-                    <option value="inventory_manager">Inventory Manager</option>
-                    <option value="vendor">Vendor / Supplier</option>
-                    <option value="customer">Registered Customer</option>
-                  </select>
-                </div>
-              </div>
-
-              {staffRole === 'pos_user' && (
-                <div className="p-2.5 rounded-lg bg-teal-50 border border-teal-200 text-[11px] font-semibold text-teal-900 flex items-start gap-2">
-                  <Scan className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-                  <span>
-                    POS User Scope: Can sign into the POS Counter Terminal only. Strictly locked to the assigned store&apos;s inventory — cannot access Admin dashboard or other stores.
-                  </span>
-                </div>
-              )}
-
-              {staffRole === 'marketing_manager' || staffRole === 'marketing_staff' ? (
-                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-900">
-                  Portal Scope: Dedicated StudioOS (MahaSale, Campaigns, Homepage CMS, SEO, Branding, Bulk Discounts, Coupons &amp; Executive Live Chat)
-                </div>
-              ) : (
-                <div className={staffRole === 'pos_user' ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : ''}>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Assigned Store Outlet {staffRole === 'pos_user' ? '*' : ''}
-                    </label>
-                    <select
-                      required={staffRole === 'pos_user'}
-                      value={selectedOutletId}
-                      onChange={(e) => setSelectedOutletId(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm bg-white"
-                    >
-                      {staffRole !== 'pos_user' && <option value="">Global / All Stores</option>}
-                      {outlets.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.name} ({o.code})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {staffRole === 'pos_user' && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        POS Counter / Register ID
-                      </label>
-                      <input
-                        type="text"
-                        value={posCounterCode}
-                        onChange={(e) => setPosCounterCode(e.target.value)}
-                        placeholder="e.g. POS-01"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-600 text-xs sm:text-sm font-mono uppercase"
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700">Initial Password *</label>
-                  <button
-                    type="button"
-                    onClick={generateRandomPassword}
-                    className="text-[11px] font-bold text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <Sparkles className="w-3 h-3 text-amber-500" />
-                    <span>Auto-Generate</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  required
-                  value={staffPassword}
-                  onChange={(e) => setStaffPassword(e.target.value)}
-                  placeholder="Set login password"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 text-xs sm:text-sm font-mono font-bold"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer text-xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs transition-colors cursor-pointer text-xs"
-                >
-                  Create &amp; Issue Credentials
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

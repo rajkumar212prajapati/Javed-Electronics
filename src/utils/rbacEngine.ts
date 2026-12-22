@@ -1145,6 +1145,7 @@ export const ADMIN_TAB_TO_MODULE: Record<string, RbacModuleId> = {
   cost_manage_engine: 'admin_overview',
   pos: 'pos',
   orders: 'orders',
+  store_order_view_panel: 'orders',
   multistore_fulfilment: 'orders',
   audio_notifications: 'orders',
   counter_management: 'orders',

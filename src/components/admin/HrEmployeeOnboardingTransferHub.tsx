@@ -41,9 +41,9 @@ import type {
   OperationalEmployeeRecord,
   TransferChangeType,
 } from '../../types/employeeOnboarding';
-import { OperationalEmployeeRegistrationModal } from '../hr/OperationalEmployeeRegistrationModal';
+import { InternalRegistrationsReviewPanel } from '../hr/InternalRegistrationsReviewPanel';
 
-type HubTab = 'applications' | 'transfers' | 'profile' | 'bank_payout';
+type HubTab = 'internal_registrations' | 'applications' | 'transfers' | 'profile' | 'bank_payout';
 
 const TRANSFER_CHANGE_OPTIONS: Array<{ value: TransferChangeType; label: string }> = [
   { value: 'change_working_role', label: '1. Change Working Role' },
@@ -87,13 +87,12 @@ function StatusBadge({ value }: { value: string }) {
 }
 
 export const HrEmployeeOnboardingTransferHub: React.FC = () => {
-  const { outlets } = useStore();
+  const { outlets, internalStaffApplications, setActiveModal } = useStore();
   const { confirmAction } = useActionConfirmation();
 
-  const [activeTab, setActiveTab] = useState<HubTab>('applications');
+  const [activeTab, setActiveTab] = useState<HubTab>('internal_registrations');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showNewRegModal, setShowNewRegModal] = useState(false);
 
   // Employee list & search
   const [searchQuery, setSearchQuery] = useState('');
@@ -378,6 +377,9 @@ export const HrEmployeeOnboardingTransferHub: React.FC = () => {
     else setter([...list, value]);
   };
 
+  const pendingInternalRegCount = internalStaffApplications.filter(
+    (a) => a.status === 'pending_hr_approval'
+  ).length;
   const pendingApprovalsCount = employees.filter((e) => e.accountApprovalStatus === 'pending_hr_approval').length;
   const pendingTransfersCount = transferRequests.filter((t) => t.approvalStatus === 'pending_approval').length;
 
@@ -394,11 +396,11 @@ export const HrEmployeeOnboardingTransferHub: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowNewRegModal(true)}
+            onClick={() => setActiveModal('operational_register')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
-            <span>New Employee Registration</span>
+            <span>Open Internal User Registration</span>
           </button>
           <button
             type="button"
@@ -414,6 +416,7 @@ export const HrEmployeeOnboardingTransferHub: React.FC = () => {
       {/* Sub-Navigation Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
+          { id: 'internal_registrations' as HubTab, label: `Internal Registrations (${pendingInternalRegCount} pending)`, icon: UserPlus },
           { id: 'applications' as HubTab, label: `HR Approval (${pendingApprovalsCount} pending)`, icon: UserCheck },
           { id: 'transfers' as HubTab, label: `Role & Location Transfers (${pendingTransfersCount} pending)`, icon: ArrowLeftRight },
           { id: 'profile' as HubTab, label: 'Employee Profile & History', icon: History },
@@ -444,7 +447,10 @@ export const HrEmployeeOnboardingTransferHub: React.FC = () => {
         </div>
       )}
 
-      {/* Search Bar & Directory Split Layout */}
+      {activeTab === 'internal_registrations' ? (
+        <InternalRegistrationsReviewPanel />
+      ) : (
+      /* Search Bar & Directory Split Layout */
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Directory Rail */}
         <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
@@ -1235,6 +1241,7 @@ export const HrEmployeeOnboardingTransferHub: React.FC = () => {
           )}
         </div>
       </div>
+      )}
 
       {/* Secure Short-Lived Signed Document Preview Modal */}
       {signedPreview && (
@@ -1269,15 +1276,6 @@ export const HrEmployeeOnboardingTransferHub: React.FC = () => {
           </div>
         </div>
       )}
-
-      <OperationalEmployeeRegistrationModal
-        isOpen={showNewRegModal}
-        onClose={() => {
-          setShowNewRegModal(false);
-          void loadDirectory();
-        }}
-        stores={availableStores}
-      />
     </div>
   );
 };

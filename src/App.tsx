@@ -86,6 +86,12 @@ const OperationalAuthPage = lazyWithRetry(() =>
   import('./components/common/OperationalAuthPage').then((m) => ({ default: m.OperationalAuthPage })),
   'OperationalAuthPage'
 );
+const InternalOperationalRegistrationPage = lazyWithRetry(() =>
+  import('./components/hr/InternalOperationalRegistrationPage').then((m) => ({
+    default: m.InternalOperationalRegistrationPage,
+  })),
+  'InternalOperationalRegistrationPage'
+);
 const PromotionalLandingPageModal = lazyWithRetry(() =>
   import('./components/storefront/PromotionalLandingPageModal').then((m) => ({ default: m.PromotionalLandingPageModal })),
   'PromotionalLandingPageModal'
@@ -452,6 +458,11 @@ const AppContent: React.FC = () => {
         {activeModal === 'operational_login' && (
           <Suspense fallback={null}>
             <OperationalAuthPage />
+          </Suspense>
+        )}
+        {activeModal === 'operational_register' && (
+          <Suspense fallback={null}>
+            <InternalOperationalRegistrationPage />
           </Suspense>
         )}
         {activeModal === 'wms_packer_login' && (
@@ -881,6 +892,11 @@ const AppContent: React.FC = () => {
       {activeModal === 'operational_login' && (
         <Suspense fallback={null}>
           <OperationalAuthPage />
+        </Suspense>
+      )}
+      {activeModal === 'operational_register' && (
+        <Suspense fallback={null}>
+          <InternalOperationalRegistrationPage />
         </Suspense>
       )}
       {activeModal === 'promotional_page' && (

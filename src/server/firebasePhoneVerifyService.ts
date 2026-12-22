@@ -1,8 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { initializeApp, getApps, getApp, type App as FirebaseAdminApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import type { App as FirebaseAdminApp } from 'firebase-admin/app';
 
 export type FirebasePhonePurpose =
   | 'customer_login'
@@ -54,7 +53,8 @@ export function getConfiguredFirebaseProjectId(): string {
   return '';
 }
 
-function getFirebaseAdminApp(): FirebaseAdminApp {
+async function getFirebaseAdminApp(): Promise<FirebaseAdminApp> {
+  const { initializeApp, getApps, getApp } = await import('firebase-admin/app');
   const existing = getApps().find((a) => a.name === 'jemart-firebase-phone-admin');
   if (existing) return existing;
   if (getApps().length > 0) return getApp();
@@ -217,7 +217,8 @@ export async function verifyFirebasePhoneIdToken(params: {
   }
 
   try {
-    const adminApp = getFirebaseAdminApp();
+    const adminApp = await getFirebaseAdminApp();
+    const { getAuth } = await import('firebase-admin/auth');
     // Standard verifyIdToken(idToken) works across all Firebase project tiers without extra IAM roles
     const decoded = await getAuth(adminApp).verifyIdToken(idToken);
     const verifiedPhone = decoded.phone_number ? String(decoded.phone_number).trim() : '';

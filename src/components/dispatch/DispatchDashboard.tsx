@@ -43,14 +43,18 @@ export const DispatchDashboard: React.FC = () => {
     toggleRiderOnlineStatus,
     reviewOrderRto,
     autoAssignOrdersToRiders,
-    createStoreStaffAccount,
+    setActiveModal,
     approveRiderStoreTransfer,
     rejectRiderStoreTransfer,
+    settings,
+    updateSettings,
   } = useStore();
   const { confirmAction } = useActionConfirmation();
 
   const isDispatchManager =
     currentRole === 'dispatch_manager' || currentUser.role === 'super_admin';
+  const isAutoAssignEnabled = settings.autoAssignLocalToRider !== false;
+  const isManualAssignEnabled = settings.manualAssignRiderEnabled !== false;
 
   const [activeTab, setActiveTab] = useState<'queue' | 'fleet' | 'rto' | 'team'>('queue');
   const [orderSearch, setOrderSearch] = useState('');
@@ -80,7 +84,7 @@ export const DispatchDashboard: React.FC = () => {
   // Dispatch KPIs
   const kpis = useMemo(() => {
     const readyToDispatch = orders.filter((o) =>
-      ['pending', 'confirmed', 'packed', 'ready_for_pickup'].includes(o.orderStatus)
+      ['pending', 'confirmed', 'packed', 'ready_for_pickup', 'assigned_to_delivery'].includes(o.orderStatus)
     ).length;
     const outForDelivery = orders.filter((o) => o.orderStatus === 'out_for_delivery').length;
     const deliveredToday = orders.filter((o) => o.orderStatus === 'delivered').length;
@@ -105,7 +109,7 @@ export const DispatchDashboard: React.FC = () => {
       if (outletFilter !== 'all' && o.outletId && o.outletId !== outletFilter) return false;
 
       if (statusFilter === 'ready') {
-        if (!['pending', 'confirmed', 'packed', 'ready_for_pickup'].includes(o.orderStatus)) {
+        if (!['pending', 'confirmed', 'packed', 'ready_for_pickup', 'assigned_to_delivery'].includes(o.orderStatus)) {
           return false;
         }
       } else if (statusFilter === 'out_for_delivery') {
@@ -142,6 +146,8 @@ export const DispatchDashboard: React.FC = () => {
     void confirmAction({
       action: 'auto-assign packed orders to available riders',
       module: 'delivery_dispatch',
+      acknowledgementText:
+        'I consent and acknowledge auto-assigning eligible ready orders to online riders. Each rider will receive an 8-digit OTP to share at handover before dispatch.',
       onConfirm: () => {
         const res = autoAssignOrdersToRiders();
         showNotice(res.count > 0 ? 'success' : 'error', res.message);
@@ -156,6 +162,10 @@ export const DispatchDashboard: React.FC = () => {
       module: 'delivery_dispatch',
       targetId: orderId,
       variant: decision === 'approved' ? 'danger' : 'default',
+      acknowledgementText:
+        decision === 'approved'
+          ? 'I consent and acknowledge approving this RTO return request. This decision will be recorded in the audit log.'
+          : 'I consent and acknowledge rejecting this RTO request and instructing the rider to re-attempt delivery.',
       onConfirm: () => {
         const note =
           rtoNotesMap[orderId]?.trim() ||
@@ -164,51 +174,6 @@ export const DispatchDashboard: React.FC = () => {
             : `RTO rejected by ${currentUser.name} — rider instructed to re-attempt customer delivery.`);
         const res = reviewOrderRto(orderId, decision, note);
         showNotice(res.success ? 'success' : 'error', res.message);
-        return res;
-      },
-    });
-  };
-
-  const handleCreateDispatchStaffRequest = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isDispatchManager) {
-      showNotice('error', 'Only Dispatch Manager can request new dispatch staff logins.');
-      return;
-    }
-    if (!staffName.trim() || !staffEmail.trim() || !staffPassword.trim()) {
-      showNotice('error', 'Please enter full name, login email, and password.');
-      return;
-    }
-    if (staffPassword.trim().length < 6) {
-      showNotice('error', 'Password must be at least 6 characters.');
-      return;
-    }
-
-    void confirmAction({
-      action: `submit dispatch staff account request for ${staffName.trim()}`,
-      module: 'delivery_dispatch',
-      targetId: staffEmail.trim(),
-      onConfirm: () => {
-        const res = createStoreStaffAccount({
-          name: staffName.trim(),
-          email: staffEmail.trim(),
-          phone: staffPhone.trim(),
-          password: staffPassword.trim(),
-          role: staffRoleChoice,
-          outletId: staffOutletId,
-          department: 'dispatch',
-          requireAdminApproval: currentUser.role !== 'super_admin',
-        });
-
-        if (res.success) {
-          showNotice('success', res.message);
-          setStaffName('');
-          setStaffEmail('');
-          setStaffPhone('+91 ');
-          setStaffPassword('');
-        } else {
-          showNotice('error', res.message);
-        }
         return res;
       },
     });
@@ -239,11 +204,17 @@ export const DispatchDashboard: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              disabled={!isAutoAssignEnabled}
               onClick={handleAutoAssign}
-              className="px-3.5 py-2 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
+              title={
+                isAutoAssignEnabled
+                  ? 'Auto-assign ready orders to online riders'
+                  : 'Enable Auto-Assign switch below to use this action'
+              }
+              className="px-3.5 py-2 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Auto-Assign Packed Orders</span>
+              <span>{isAutoAssignEnabled ? 'Auto-Assign Packed Orders' : 'Auto-Assign Disabled'}</span>
             </button>
             <button
               type="button"
@@ -252,6 +223,93 @@ export const DispatchDashboard: React.FC = () => {
             >
               <LogOut className="w-3.5 h-3.5 text-slate-500" />
               <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Manual / Auto Rider Assign Control Switches */}
+        <div className="mt-4 pt-3.5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Auto-Assign Rider Mode</span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Automatically assign ready orders to online riders (OTP asked at handover).
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isAutoAssignEnabled}
+              disabled={!isDispatchManager}
+              onClick={() => {
+                const next = !isAutoAssignEnabled;
+                void confirmAction({
+                  action: `${next ? 'enable' : 'disable'} Auto-Assign Rider Mode`,
+                  module: 'delivery_dispatch',
+                  acknowledgementText: `I consent and acknowledge ${next ? 'enabling' : 'disabling'} Auto-Assign Rider Mode for dispatch management.`,
+                  onConfirm: () => {
+                    updateSettings({ autoAssignLocalToRider: next });
+                    const msg = `Auto-Assign Rider Mode ${next ? 'ENABLED' : 'DISABLED'}.`;
+                    showNotice('success', msg);
+                    return { success: true, message: msg };
+                  },
+                });
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                isAutoAssignEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+              }`}
+              title={isDispatchManager ? 'Toggle Auto-Assign Rider Mode' : 'Only Dispatch Manager / Super Admin can change'}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-sm ${
+                  isAutoAssignEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <UserPlus className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span>Manual Rider Assign Mode</span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Allow staff to manually pick and assign a rider before requesting handover OTP.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isManualAssignEnabled}
+              disabled={!isDispatchManager}
+              onClick={() => {
+                const next = !isManualAssignEnabled;
+                void confirmAction({
+                  action: `${next ? 'enable' : 'disable'} Manual Rider Assign Mode`,
+                  module: 'delivery_dispatch',
+                  acknowledgementText: `I consent and acknowledge ${next ? 'enabling' : 'disabling'} Manual Rider Assign Mode for dispatch management.`,
+                  onConfirm: () => {
+                    updateSettings({ manualAssignRiderEnabled: next });
+                    const msg = `Manual Rider Assign Mode ${next ? 'ENABLED' : 'DISABLED'}.`;
+                    showNotice('success', msg);
+                    return { success: true, message: msg };
+                  },
+                });
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                isManualAssignEnabled ? 'bg-indigo-600' : 'bg-slate-300'
+              }`}
+              title={isDispatchManager ? 'Toggle Manual Rider Assign Mode' : 'Only Dispatch Manager / Super Admin can change'}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-sm ${
+                  isManualAssignEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
             </button>
           </div>
         </div>
@@ -371,7 +429,7 @@ export const DispatchDashboard: React.FC = () => {
 
               <div className="inline-flex bg-slate-200/70 p-0.5 rounded-xl text-xs">
                 {[
-                  { id: 'ready', label: 'Ready / Packed' },
+                  { id: 'ready', label: 'Ready / Assigned' },
                   { id: 'out_for_delivery', label: 'In Transit' },
                   { id: 'delivered', label: 'Delivered' },
                   { id: 'all', label: 'All' },
@@ -453,6 +511,8 @@ export const DispatchDashboard: React.FC = () => {
                               action: `mark order ${order.id} as packed`,
                               module: 'delivery_dispatch',
                               targetId: order.id,
+                              acknowledgementText:
+                                'I consent and acknowledge that once this order status is updated, it will be locked and cannot be reverted.',
                               onConfirm: () => {
                                 updateOrderStatus(
                                   order.id,
@@ -471,14 +531,30 @@ export const DispatchDashboard: React.FC = () => {
                         </button>
                       )}
 
-                      {order.orderStatus !== 'delivered' && (
+                      {['out_for_delivery', 'delivered', 'cancelled', 'returned', 'refunded'].includes(order.orderStatus) ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="px-3.5 py-1.5 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-not-allowed"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Status Locked ({order.orderStatus.replace(/_/g, ' ')})</span>
+                        </button>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => setDispatchModalOrder(order)}
                           className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
                         >
                           <Send className="w-3.5 h-3.5" />
-                          <span>{order.deliveryStaffName ? 'Re-Assign / Dispatch' : 'Assign Rider & Dispatch'}</span>
+                          <span>
+                            {order.orderStatus === 'assigned_to_delivery' ||
+                            (order.deliveryStaffName && order.dispatchDetails?.fulfillmentType === 'rider')
+                              ? 'Verify Rider OTP & Dispatch'
+                              : isManualAssignEnabled
+                              ? 'Assign Rider'
+                              : 'Dispatch / Express'}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -713,105 +789,19 @@ export const DispatchDashboard: React.FC = () => {
               </div>
             </div>
 
-            {!isDispatchManager ? (
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-start gap-2">
-                <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                <span>
-                  Only Dispatch Manager (or Super Admin) can submit new Dispatch Staff login requests.
-                </span>
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 leading-relaxed">
+                All internal operational staff registrations are centralized in the official <strong>Internal User Registration Form</strong>. After mobile verification and KYC submission, HR reviews the application and auto-assigns Employee ID, store, role, and dispatch access.
               </div>
-            ) : (
-              <form onSubmit={handleCreateDispatchStaffRequest} className="space-y-3 text-xs">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Full Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={staffName}
-                    onChange={(e) => setStaffName(e.target.value)}
-                    placeholder="e.g. Rohit Verma"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Login Email ID *</label>
-                  <input
-                    type="email"
-                    required
-                    value={staffEmail}
-                    onChange={(e) => setStaffEmail(e.target.value)}
-                    placeholder="rohit.dispatch@javed-electronics.in"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Mobile *</label>
-                    <input
-                      type="text"
-                      required
-                      value={staffPhone}
-                      onChange={(e) => setStaffPhone(e.target.value)}
-                      placeholder="+91 98..."
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Role *</label>
-                    <select
-                      value={staffRoleChoice}
-                      onChange={(e) => setStaffRoleChoice(e.target.value as Role)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                    >
-                      <option value="dispatch_staff">Dispatch Staff</option>
-                      <option value="dispatch_manager">Dispatch Manager</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Assigned Hub</label>
-                  <select
-                    value={staffOutletId}
-                    onChange={(e) => setStaffOutletId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                  >
-                    {outlets.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Login Password *</label>
-                  <input
-                    type="text"
-                    required
-                    minLength={6}
-                    value={staffPassword}
-                    onChange={(e) => setStaffPassword(e.target.value)}
-                    placeholder="Min 6 characters"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                  />
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-start gap-2">
-                  <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <span>
-                    {currentUser.role === 'super_admin'
-                      ? 'Logged in as Super Admin: account will be approved immediately.'
-                      : 'Request will stay locked in Pending Super Admin Approval until Super Admin approves it in Staff & Logins.'}
-                  </span>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer"
-                >
-                  Submit Staff Request for Admin Approval
-                </button>
-              </form>
-            )}
+              <button
+                type="button"
+                onClick={() => setActiveModal('operational_register')}
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Open Internal User Registration Form</span>
+              </button>
+            </div>
           </div>
 
           {/* Dispatch Staff Directory */}

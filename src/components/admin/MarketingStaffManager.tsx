@@ -110,7 +110,7 @@ export const MarketingStaffManager: React.FC = () => {
   const {
     accounts,
     currentRole,
-    createStoreStaffAccount,
+    setActiveModal,
     updateStoreStaffAccount,
     deleteStoreStaffAccount,
     toggleMarketingStaffAccess,
@@ -185,53 +185,6 @@ export const MarketingStaffManager: React.FC = () => {
       out += chars.charAt(Math.floor(Math.random() * chars.length));
     }
     setStaffPassword(out);
-  };
-
-  const handleCreateStaff = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCreateError(null);
-    if (!canManageTeam) {
-      setCreateError('Only Super Admin or StudioOS Main User can create portal staff & executives.');
-      return;
-    }
-    if (!staffName.trim() || !staffEmail.trim() || !staffPassword.trim()) {
-      setCreateError('Please enter staff name, email, and password.');
-      return;
-    }
-
-    void confirmAction({
-      action: `create StudioOS staff account "${staffName.trim()}"`,
-      module: 'employee_hr',
-      targetId: staffEmail.trim(),
-      onConfirm: () => {
-        const res = createStoreStaffAccount({
-          name: staffName.trim(),
-          email: staffEmail.trim(),
-          phone: staffPhone.trim() || '+91 98390 00000',
-          password: staffPassword.trim(),
-          role: 'marketing_staff',
-          staffDesignation,
-          marketingPermissions: staffPermissions,
-          isActive: staffAccessEnabled,
-        });
-
-        if (!res.success) {
-          setCreateError(res.message);
-          return res;
-        }
-
-        showToast('success', res.message);
-        setShowCreateModal(false);
-        setStaffName('');
-        setStaffEmail('');
-        setStaffPhone('+91 ');
-        setStaffPassword('staff123');
-        setStaffDesignation('growth_operator');
-        setStaffAccessEnabled(true);
-        setStaffPermissions({ ...DEFAULT_FULL_PERMISSIONS });
-        return res;
-      },
-    });
   };
 
   const handleToggleStaffAccountAccess = (acc: UserAccount) => {
@@ -373,14 +326,11 @@ URL: ${window.location.origin}`;
           {canManageTeam && (
             <button
               type="button"
-              onClick={() => {
-                setCreateError(null);
-                setShowCreateModal(true);
-              }}
+              onClick={() => setActiveModal('operational_register')}
               className="px-3.5 py-2 bg-[#0F7652] hover:bg-[#0D6546] text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 self-start md:self-center"
             >
               <UserPlus className="w-4 h-4" />
-              <span>Create StudioOS Staff / Executive</span>
+              <span>Open Internal User Registration</span>
             </button>
           )}
         </div>
@@ -778,255 +728,6 @@ URL: ${window.location.origin}`;
               </div>
             );
           })}
-        </div>
-      )}
-
-      {/* CREATE MARKETING STAFF MODAL */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200">
-            <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50 rounded-t-2xl">
-              <div>
-                <h3 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
-                  <UserPlus className="w-4 h-4 text-rose-600" />
-                  <span>Create StudioOS Staff / Customer Executive</span>
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Set role type, credentials, login status, and permitted StudioOS modules
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateStaff} className="overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
-              {createError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-bold flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{createError}</span>
-                </div>
-              )}
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Staff Designation *</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStaffDesignation('growth_operator');
-                      setStaffPermissions({ ...DEFAULT_FULL_PERMISSIONS });
-                    }}
-                    className={`p-2.5 rounded-xl border text-left font-bold cursor-pointer transition ${
-                      staffDesignation === 'growth_operator'
-                        ? 'bg-purple-50 border-purple-400 text-purple-900'
-                        : 'bg-slate-50 border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    <div>StudioOS Operations Staff</div>
-                    <div className="text-[10px] font-normal text-slate-500">Campaigns, SEO, Deals &amp; Coupons</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStaffDesignation('customer_executive');
-                      setStaffPermissions({
-                        mahaSaleSlotsAndDeals: false,
-                        saleAndFestiveCampaigns: false,
-                        promotionSaleAndJeAssured: false,
-                        homepageBuilder: false,
-                        seoAndMarketing: false,
-                        brandingAndTheme: false,
-                        cashbackAndCoupons: false,
-                        bulkDiscounts: false,
-                        chatbotAndExecutiveChat: true,
-                      });
-                    }}
-                    className={`p-2.5 rounded-xl border text-left font-bold cursor-pointer transition ${
-                      staffDesignation === 'customer_executive'
-                        ? 'bg-indigo-50 border-indigo-400 text-indigo-900'
-                        : 'bg-slate-50 border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    <div>Customer Executive</div>
-                    <div className="text-[10px] font-normal text-slate-500">Live Refund, Replacement &amp; Product Chat</div>
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={staffName}
-                  onChange={(e) => setStaffName(e.target.value)}
-                  placeholder={
-                    staffDesignation === 'customer_executive'
-                      ? 'e.g. Riya Sharma (Customer Executive)'
-                      : 'e.g. Ananya Verma (SEO & Deals Executive)'
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Login Email *</label>
-                  <input
-                    type="email"
-                    required
-                    value={staffEmail}
-                    onChange={(e) => setStaffEmail(e.target.value)}
-                    placeholder="ananya@javed-electronics.in"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Mobile Phone *</label>
-                  <input
-                    type="text"
-                    required
-                    value={staffPhone}
-                    onChange={(e) => setStaffPhone(e.target.value)}
-                    placeholder="+91 98390 12399"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-bold text-slate-700">Initial Login Password *</label>
-                  <button
-                    type="button"
-                    onClick={generatePassword}
-                    className="text-[11px] font-bold text-indigo-600 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>Generate</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  required
-                  value={staffPassword}
-                  onChange={(e) => setStaffPassword(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              {/* Account Enable/Disable Toggle */}
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-                <div>
-                  <span className="font-bold text-slate-900 block">Portal Login Access Status</span>
-                  <span className="text-[11px] text-slate-500">
-                    Disabled staff cannot sign in until enabled by Portal Head or Admin
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStaffAccessEnabled((v) => !v)}
-                  className={`px-3 py-1.5 rounded-lg font-extrabold transition cursor-pointer shrink-0 ${
-                    staffAccessEnabled
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-rose-600 text-white'
-                  }`}
-                >
-                  {staffAccessEnabled ? 'ENABLED' : 'DISABLED'}
-                </button>
-              </div>
-
-              {/* Module Permissions Grid */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-800">Allowed Marketing Operations</label>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setStaffPermissions({ ...DEFAULT_FULL_PERMISSIONS })}
-                      className="font-bold text-indigo-600 hover:underline cursor-pointer"
-                    >
-                      Select All
-                    </button>
-                    <span className="text-slate-300">|</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setStaffPermissions({
-                          mahaSaleSlotsAndDeals: false,
-                          saleAndFestiveCampaigns: false,
-                          promotionSaleAndJeAssured: false,
-                          homepageBuilder: false,
-                          seoAndMarketing: false,
-                          brandingAndTheme: false,
-                          cashbackAndCoupons: false,
-                          bulkDiscounts: false,
-                          chatbotAndExecutiveChat: false,
-                        })
-                      }
-                      className="font-bold text-rose-600 hover:underline cursor-pointer"
-                    >
-                      Clear All
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {MARKETING_MODULES.map((mod) => {
-                    const checked = staffPermissions[mod.key];
-                    return (
-                      <label
-                        key={mod.key}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition ${
-                          checked
-                            ? 'bg-emerald-50/70 border-emerald-300 text-slate-900'
-                            : 'bg-slate-50 border-slate-200 text-slate-500'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5 font-bold">
-                          {mod.icon}
-                          <span>{mod.label}</span>
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) =>
-                            setStaffPermissions((prev) => ({
-                              ...prev,
-                              [mod.key]: e.target.checked,
-                            }))
-                          }
-                          className="w-4 h-4 accent-emerald-600 rounded"
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold shadow-xs cursor-pointer"
-                >
-                  Create Staff Account
-                </button>
-              </div>
-            </form>
-          </div>
         </div>
       )}
     </div>

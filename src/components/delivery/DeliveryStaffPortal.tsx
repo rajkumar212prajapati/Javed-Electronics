@@ -176,6 +176,7 @@ export const DeliveryStaffPortal: React.FC = () => {
   const [targetOutletId, setTargetOutletId] = useState<string>(
     activeRider.outletId || outlets[0]?.id || 'out_hazratganj'
   );
+  const [selectedDepositOrderIds, setSelectedDepositOrderIds] = useState<string[]>([]);
   const [depositNotes, setDepositNotes] = useState<string>('');
   const [latestCreatedRemittance, setLatestCreatedRemittance] =
     useState<RiderRemittanceSubmission | null>(null);
@@ -183,16 +184,6 @@ export const DeliveryStaffPortal: React.FC = () => {
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastVariant, setToastVariant] = useState<'success' | 'error'>('success');
-
-  useEffect(() => {
-    if (depositSelectionMode === 'full') {
-      const targetDefault = depositMethod === 'cash_deposit' ? maxCashDeposit : codInHand;
-      setDepositAmount(String(targetDefault));
-    }
-    if (activeRider.outletId) {
-      setTargetOutletId(activeRider.outletId);
-    }
-  }, [activeRider.id, codInHand, maxCashDeposit, activeRider.outletId, depositSelectionMode, depositMethod]);
 
   // Check if any active order has a rejected RTO request that requires re-delivery
   const rejectedRtoAlertOrder = useMemo(() => {
@@ -230,16 +221,14 @@ export const DeliveryStaffPortal: React.FC = () => {
     settings.upiName,
   ]);
 
-  // Assigned deliveries strictly scoped to active rider
+  // Assigned deliveries strictly scoped to active rider ID
   const myAssignedOrders = useMemo(() => {
     return orders.filter(
       (o) =>
         o.assignedDeliveryStaffId === activeRider.id ||
-        o.deliveryStaffName === activeRider.name ||
-        o.dispatchDetails?.riderId === activeRider.id ||
-        o.dispatchDetails?.riderName === activeRider.name
+        o.dispatchDetails?.riderId === activeRider.id
     );
-  }, [orders, activeRider.id, activeRider.name]);
+  }, [orders, activeRider.id]);
 
   const pendingDeliveries = useMemo(() => {
     return myAssignedOrders.filter(
@@ -253,7 +242,7 @@ export const DeliveryStaffPortal: React.FC = () => {
     );
   }, [myAssignedOrders]);
 
-  // Delivered COD Orders specifically handled by this rider
+  // Delivered COD Orders strictly assigned to this rider
   const deliveredCodOrders = useMemo(() => {
     return myAssignedOrders.filter(
       (o) =>
@@ -261,6 +250,64 @@ export const DeliveryStaffPortal: React.FC = () => {
         (o.paymentMethod === 'cod' || o.dispatchDetails?.isCod)
     );
   }, [myAssignedOrders]);
+
+  // Orders already covered by a pending remittance request
+  const pendingRemittanceOrderIds = useMemo(() => {
+    return new Set(
+      riderRemittances
+        .filter((r) => r.status === 'pending_approval')
+        .flatMap((r) => r.orderIds || [])
+    );
+  }, [riderRemittances]);
+
+  // Strictly eligible assigned COD orders (not already remitted & not pending approval)
+  const eligibleDepositCodOrders = useMemo(() => {
+    return deliveredCodOrders.filter(
+      (o) =>
+        o.dispatchDetails?.codCollectedStatus !== 'remitted' &&
+        !pendingRemittanceOrderIds.has(o.id)
+    );
+  }, [deliveredCodOrders, pendingRemittanceOrderIds]);
+
+  // Keep selectedDepositOrderIds synced strictly with eligible orders
+  useEffect(() => {
+    setSelectedDepositOrderIds((prev) => {
+      const valid = prev.filter((id) => eligibleDepositCodOrders.some((o) => o.id === id));
+      if (valid.length > 0) return valid;
+      return eligibleDepositCodOrders.map((o) => o.id);
+    });
+  }, [activeRider.id, eligibleDepositCodOrders]);
+
+  const selectedDepositOrders = useMemo(() => {
+    return eligibleDepositCodOrders.filter((o) => selectedDepositOrderIds.includes(o.id));
+  }, [eligibleDepositCodOrders, selectedDepositOrderIds]);
+
+  const selectedOrdersCodTotal = useMemo(() => {
+    return selectedDepositOrders.reduce((sum, o) => {
+      const amt = o.deliveryProof?.collectedAmount ?? o.riderCodCollectedAmount ?? o.finalTotal;
+      return sum + Math.round(amt || 0);
+    }, 0);
+  }, [selectedDepositOrders]);
+
+  const effectiveCodCap = Math.min(codInHand, selectedOrdersCodTotal);
+  const effectiveMaxCashDeposit = Math.floor(effectiveCodCap / 100) * 100;
+
+  // Auto-lock target outlet strictly to the selected assigned order's outlet (or rider hub)
+  const allowedDepositOutletId = useMemo(() => {
+    const firstOrd = selectedDepositOrders[0];
+    return firstOrd?.outletId || firstOrd?.dispatchDetails?.outletId || activeRider.outletId || outlets[0]?.id || 'out_hazratganj';
+  }, [selectedDepositOrders, activeRider.outletId, outlets]);
+
+  useEffect(() => {
+    setTargetOutletId(allowedDepositOutletId);
+  }, [allowedDepositOutletId]);
+
+  useEffect(() => {
+    if (depositSelectionMode === 'full') {
+      const targetDefault = depositMethod === 'cash_deposit' ? effectiveMaxCashDeposit : effectiveCodCap;
+      setDepositAmount(String(targetDefault));
+    }
+  }, [activeRider.id, effectiveCodCap, effectiveMaxCashDeposit, depositSelectionMode, depositMethod]);
 
   const totalDeliveredCodCollected = useMemo(() => {
     return deliveredCodOrders.reduce((sum, o) => {
@@ -298,9 +345,16 @@ export const DeliveryStaffPortal: React.FC = () => {
     e.preventDefault();
     const numericAmount = Math.round(Number(depositAmount));
 
-    if (codInHand <= 0) {
+    if (selectedDepositOrderIds.length === 0) {
       setToastVariant('error');
-      setToastMessage('You have ₹0 collected COD in hand. Riders can deposit only collected COD amounts.');
+      setToastMessage('Please select at least one of your assigned delivered COD orders. Riders can deposit COD only on their assigned orders.');
+      setTimeout(() => setToastMessage(null), 5000);
+      return;
+    }
+
+    if (codInHand <= 0 || effectiveCodCap <= 0) {
+      setToastVariant('error');
+      setToastMessage('You have ₹0 eligible collected COD on the selected assigned order(s).');
       setTimeout(() => setToastMessage(null), 4500);
       return;
     }
@@ -312,28 +366,28 @@ export const DeliveryStaffPortal: React.FC = () => {
       return;
     }
 
-    if (numericAmount > codInHand) {
+    if (numericAmount > effectiveCodCap) {
       setToastVariant('error');
       setToastMessage(
-        `Cannot deposit ${formatINR(numericAmount)}. Riders can deposit only collected COD amount in hand (${formatINR(codInHand)}).`
+        `Cannot deposit ${formatINR(numericAmount)}. Max allowed for selected assigned order(s) is ${formatINR(effectiveCodCap)}.`
       );
       setTimeout(() => setToastMessage(null), 4500);
       return;
     }
 
     if (depositMethod === 'cash_deposit') {
-      if (maxCashDeposit <= 0) {
+      if (effectiveMaxCashDeposit <= 0) {
         setToastVariant('error');
         setToastMessage(
-          `Remaining COD (${formatINR(codInHand)}) is under ₹100. Switch to Dynamic QR Code Payment to settle the exact ${formatINR(codInHand)}.`
+          `Eligible COD (${formatINR(effectiveCodCap)}) is under ₹100. Switch to Dynamic QR Code Payment to settle the exact ${formatINR(effectiveCodCap)}.`
         );
         setTimeout(() => setToastMessage(null), 5000);
         return;
       }
-      if (numericAmount % 100 !== 0 || numericAmount > maxCashDeposit) {
+      if (numericAmount % 100 !== 0 || numericAmount > effectiveMaxCashDeposit) {
         setToastVariant('error');
         setToastMessage(
-          `Cash Deposit accepts ₹100 note multiples only (max ${formatINR(maxCashDeposit)} for ${formatINR(codInHand)} COD). Use Dynamic QR Code to deposit exact rupee amounts.`
+          `Cash Deposit accepts ₹100 note multiples only (max ${formatINR(effectiveMaxCashDeposit)} for selected assigned orders). Use Dynamic QR Code to deposit exact rupee amounts.`
         );
         setTimeout(() => setToastMessage(null), 5000);
         return;
@@ -344,12 +398,8 @@ export const DeliveryStaffPortal: React.FC = () => {
     const finalEightDigitCode =
       cleanCode.length === 8 ? cleanCode : generateEightDigitCode();
 
-    const deliveredCodOrderIds = completedDeliveries
-      .filter((o) => o.paymentMethod === 'cod' || o.dispatchDetails?.isCod)
-      .map((o) => o.id);
-
     void confirmAction({
-      action: `submit rider COD ${depositMethod === 'upi_qr' ? 'UPI QR' : 'cash'} deposit of ${formatINR(numericAmount)}`,
+      action: `submit rider COD ${depositMethod === 'upi_qr' ? 'UPI QR' : 'cash'} deposit of ${formatINR(numericAmount)} for assigned order(s) ${selectedDepositOrderIds.join(', ')}`,
       module: 'rider_delivery',
       targetId: finalEightDigitCode,
       onConfirm: () => {
@@ -357,16 +407,16 @@ export const DeliveryStaffPortal: React.FC = () => {
           riderId: activeRider.id,
           amount: numericAmount,
           submissionMethod: depositMethod,
-          outletId: targetOutletId,
-          orderIds: deliveredCodOrderIds,
+          outletId: allowedDepositOutletId,
+          orderIds: selectedDepositOrderIds,
           qrDataUrl: qrCodeUrl,
           customCode: finalEightDigitCode,
           upiUtrRef: depositMethod === 'upi_qr' ? upiUtrRef.trim() || undefined : undefined,
           notes:
             depositNotes.trim() ||
             (depositMethod === 'upi_qr'
-              ? `Rider ${activeRider.name} paid exact COD ${formatINR(numericAmount)} via Dynamic UPI QR Code`
-              : `Rider ${activeRider.name} created 8-digit cash deposit code for ${formatINR(numericAmount)}`),
+              ? `Rider ${activeRider.name} paid exact COD ${formatINR(numericAmount)} via Dynamic UPI QR Code (${selectedDepositOrderIds.join(', ')})`
+              : `Rider ${activeRider.name} created 8-digit cash deposit code for ${formatINR(numericAmount)} (${selectedDepositOrderIds.join(', ')})`),
         });
 
         if (res.success && res.remittance) {
@@ -377,7 +427,7 @@ export const DeliveryStaffPortal: React.FC = () => {
           setToastVariant('success');
           setToastMessage(
             depositMethod === 'upi_qr'
-              ? `Dynamic QR payment of ${formatINR(res.remittance.amount)} submitted (Code ${formatEightDigitCode(res.remittance.remittanceCode)})! Live popup alert sent to Finance Dashboard.`
+              ? `Dynamic QR payment of ${formatINR(res.remittance.amount)} submitted for assigned order(s)! Live popup alert sent to Finance Dashboard.`
               : `8-Digit Cash Deposit Code ${formatEightDigitCode(res.remittance.remittanceCode)} created for ${formatINR(res.remittance.amount)}! Finance / Store Cashier notified.`
           );
           setTimeout(() => setToastMessage(null), 5500);
@@ -924,15 +974,47 @@ export const DeliveryStaffPortal: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {deliveredCodOrders.map((order) => {
                   const collectedAmt = order.deliveryProof?.collectedAmount ?? order.finalTotal;
+                  const isRemitted = order.dispatchDetails?.codCollectedStatus === 'remitted';
+                  const isPendingVerify = pendingRemittanceOrderIds.has(order.id);
+                  const isEligible = !isRemitted && !isPendingVerify;
+                  const isSelected = selectedDepositOrderIds.includes(order.id);
                   return (
                     <div
                       key={order.id}
-                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white hover:border-slate-300 transition-all text-xs space-y-2 flex flex-col justify-between"
+                      className={`p-3.5 rounded-xl border transition-all text-xs space-y-2 flex flex-col justify-between ${
+                        isSelected && isEligible
+                          ? 'border-indigo-500 bg-indigo-50/40'
+                          : 'border-slate-200 bg-slate-50/70'
+                      }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono font-bold text-slate-900">{order.id}</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300">
-                          COD Delivered
+                      <div className="flex items-center justify-between gap-2">
+                        <label className={`flex items-center gap-2 ${isEligible ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}>
+                          <input
+                            type="checkbox"
+                            disabled={!isEligible}
+                            checked={isSelected && isEligible}
+                            onChange={(e) => {
+                              if (!isEligible) return;
+                              setSelectedDepositOrderIds((prev) =>
+                                e.target.checked
+                                  ? Array.from(new Set([...prev, order.id]))
+                                  : prev.filter((id) => id !== order.id)
+                              );
+                            }}
+                            className="w-4 h-4 accent-indigo-600"
+                          />
+                          <span className="font-mono font-bold text-slate-900">{order.id}</span>
+                        </label>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${
+                            isRemitted
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : isPendingVerify
+                              ? 'bg-amber-100 text-amber-800 border-amber-300'
+                              : 'bg-blue-100 text-blue-800 border-blue-300'
+                          }`}
+                        >
+                          {isRemitted ? 'Remitted' : isPendingVerify ? 'Pending Verify' : 'Assigned COD'}
                         </span>
                       </div>
 
@@ -953,21 +1035,28 @@ export const DeliveryStaffPortal: React.FC = () => {
                           <span className="text-[10px] text-slate-500 uppercase block font-semibold">Cash Collected</span>
                           <span className="font-mono font-black text-sm text-emerald-700">{formatINR(collectedAmt)}</span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const capped = Math.min(collectedAmt, codInHand);
-                            if (capped % 100 !== 0) {
-                              setDepositMethod('upi_qr');
-                            }
-                            setDepositSelectionMode('custom');
-                            setDepositAmount(String(capped));
-                            window.scrollTo({ top: 400, behavior: 'smooth' });
-                          }}
-                          className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold cursor-pointer transition-colors shadow-2xs"
-                        >
-                          Deposit This ₹{collectedAmt} →
-                        </button>
+                        {isEligible ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDepositOrderIds([order.id]);
+                              const capped = Math.min(collectedAmt, codInHand);
+                              if (capped % 100 !== 0) {
+                                setDepositMethod('upi_qr');
+                              }
+                              setDepositSelectionMode('full');
+                              setDepositAmount(String(capped));
+                              window.scrollTo({ top: 400, behavior: 'smooth' });
+                            }}
+                            className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold cursor-pointer transition-colors shadow-2xs"
+                          >
+                            Deposit This Order Only →
+                          </button>
+                        ) : (
+                          <span className="text-[10px] font-bold text-slate-400">
+                            {isRemitted ? 'Already Settled' : 'Verification Pending'}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -1399,19 +1488,24 @@ export const DeliveryStaffPortal: React.FC = () => {
 
                 <div>
                   <label className="font-bold text-slate-800 block mb-1">
-                    Receiving Store / Branch Counter *
+                    Receiving Store / Hub (Locked to Assigned Order)
                   </label>
                   <select
-                    value={targetOutletId}
-                    onChange={(e) => setTargetOutletId(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-semibold"
+                    value={allowedDepositOutletId}
+                    disabled
+                    className="w-full p-2.5 bg-slate-100 border border-slate-300 rounded-xl text-slate-600 font-semibold cursor-not-allowed"
                   >
-                    {outlets.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name} ({o.city})
-                      </option>
-                    ))}
+                    {outlets
+                      .filter((o) => o.id === allowedDepositOutletId)
+                      .map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name} ({o.city}) — Assigned Store
+                        </option>
+                      ))}
                   </select>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    COD can only be deposited against your assigned order(s) ({selectedDepositOrderIds.length} selected · max {formatINR(effectiveCodCap)}) at its assigned store.
+                  </p>
                 </div>
               </div>
 
@@ -1435,7 +1529,7 @@ export const DeliveryStaffPortal: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={codInHand <= 0}
+                disabled={codInHand <= 0 || selectedDepositOrderIds.length === 0 || effectiveCodCap <= 0}
                 className={`w-full py-3 font-black text-xs sm:text-sm rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   depositMethod === 'upi_qr'
                     ? 'bg-indigo-600 hover:bg-indigo-700 text-white'

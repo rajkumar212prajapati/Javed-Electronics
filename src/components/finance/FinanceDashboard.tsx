@@ -5,7 +5,6 @@ import { OperationalFormConsentGuard } from '../common/OperationalFormConsentGua
 import { RiderRemittanceSubmission, Role } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { PayoutsLedgerManager } from '../admin/PayoutsLedgerManager';
-import { StorePayoutSettlementManager } from '../admin/StorePayoutSettlementManager';
 import { GstTaxationManager } from '../admin/GstTaxationManager';
 import {
   fetchPendingServerUpiIntents,
@@ -57,7 +56,7 @@ export const FinanceDashboard: React.FC = () => {
     approveRiderCashRemittance,
     rejectRiderCashRemittance,
     acknowledgeFinanceRemittancePopup,
-    createStoreStaffAccount,
+    setActiveModal,
     approveUpiPayment,
     rejectUpiPayment,
   } = useStore();
@@ -398,51 +397,6 @@ export const FinanceDashboard: React.FC = () => {
     }
     setActivePopupRemittance(found);
     setVerifyCodeInput('');
-  };
-
-  const handleCreateFinanceStaffRequest = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isFinanceAdmin) {
-      showNotice('error', 'Only Finance Admin can request new Finance Staff logins.');
-      return;
-    }
-    if (!staffName.trim() || !staffEmail.trim() || !staffPassword.trim()) {
-      showNotice('error', 'Please fill name, login email, and password.');
-      return;
-    }
-    if (staffPassword.trim().length < 6) {
-      showNotice('error', 'Password must be at least 6 characters.');
-      return;
-    }
-
-    void confirmAction({
-      action: `submit finance staff account request for ${staffName.trim()}`,
-      module: 'finance_accounting',
-      targetId: staffEmail.trim(),
-      onConfirm: () => {
-        const res = createStoreStaffAccount({
-          name: staffName.trim(),
-          email: staffEmail.trim(),
-          phone: staffPhone.trim(),
-          password: staffPassword.trim(),
-          role: staffRoleChoice,
-          department: 'finance',
-          outletName: 'Central Finance & Treasury Desk',
-          requireAdminApproval: currentUser.role !== 'super_admin',
-        });
-
-        if (res.success) {
-          showNotice('success', res.message);
-          setStaffName('');
-          setStaffEmail('');
-          setStaffPhone('+91 ');
-          setStaffPassword('');
-        } else {
-          showNotice('error', res.message);
-        }
-        return res;
-      },
-    });
   };
 
   return (
@@ -1224,13 +1178,8 @@ export const FinanceDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: STORE PAYOUTS & LEDGER */}
-      {activeTab === 'payouts' && (
-        <div className="space-y-6">
-          <StorePayoutSettlementManager />
-          <PayoutsLedgerManager />
-        </div>
-      )}
+      {/* TAB 3: STORE PAYOUTS & LEDGER (Unified Hub) */}
+      {activeTab === 'payouts' && <PayoutsLedgerManager />}
 
       {/* TAB 3: GST & STATUTORY TAXATION */}
       {activeTab === 'gst' && <GstTaxationManager />}
@@ -1253,91 +1202,19 @@ export const FinanceDashboard: React.FC = () => {
               </div>
             </div>
 
-            {!isFinanceAdmin ? (
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-start gap-2">
-                <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                <span>
-                  Only Finance Admin (or Super Admin) can submit new Finance Staff login requests.
-                </span>
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 leading-relaxed">
+                All internal operational staff registrations are centralized in the official <strong>Internal User Registration Form</strong>. After mobile verification and KYC submission, HR reviews the application and auto-assigns Employee ID, store, role, and finance access.
               </div>
-            ) : (
-              <form onSubmit={handleCreateFinanceStaffRequest} className="space-y-3 text-xs">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Full Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={staffName}
-                    onChange={(e) => setStaffName(e.target.value)}
-                    placeholder="e.g. Priya Nair"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Login Email ID *</label>
-                  <input
-                    type="email"
-                    required
-                    value={staffEmail}
-                    onChange={(e) => setStaffEmail(e.target.value)}
-                    placeholder="priya.finance@javed-electronics.in"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Mobile *</label>
-                    <input
-                      type="text"
-                      required
-                      value={staffPhone}
-                      onChange={(e) => setStaffPhone(e.target.value)}
-                      placeholder="+91 98..."
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Role *</label>
-                    <select
-                      value={staffRoleChoice}
-                      onChange={(e) => setStaffRoleChoice(e.target.value as Role)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                    >
-                      <option value="finance_staff">Finance Staff</option>
-                      <option value="finance_admin">Finance Admin</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Login Password *</label>
-                  <input
-                    type="text"
-                    required
-                    minLength={6}
-                    value={staffPassword}
-                    onChange={(e) => setStaffPassword(e.target.value)}
-                    placeholder="Min 6 characters"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                  />
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-start gap-2">
-                  <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <span>
-                    {currentUser.role === 'super_admin'
-                      ? 'Logged in as Super Admin: account will be approved immediately.'
-                      : 'Request stays locked in Pending Super Admin Approval until Super Admin approves it in Staff & Logins.'}
-                  </span>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer"
-                >
-                  Submit Finance Staff Request for Admin Approval
-                </button>
-              </form>
-            )}
+              <button
+                type="button"
+                onClick={() => setActiveModal('operational_register')}
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Open Internal User Registration Form</span>
+              </button>
+            </div>
           </div>
 
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">

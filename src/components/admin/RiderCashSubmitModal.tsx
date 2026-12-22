@@ -39,6 +39,7 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
   const {
     outlets,
     orders,
+    riderRemittances,
     submitRiderCashRemittance,
     approveRiderCashRemittance,
     currentUser,
@@ -46,15 +47,43 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
     settings,
   } = useStore();
 
-  const codInHand = Math.max(0, Math.round(rider.codCashInHand || 0));
+  // Strictly unremitted, non-pending delivered COD orders assigned to this exact rider
+  const pendingRemitOrderIds = new Set(
+    riderRemittances
+      .filter((r) => r.status === 'pending_approval')
+      .flatMap((r) => r.orderIds || [])
+  );
+  const riderCodOrders = orders.filter(
+    (o) =>
+      (o.assignedDeliveryStaffId === rider.id || o.dispatchDetails?.riderId === rider.id) &&
+      (o.dispatchDetails?.isCod || o.paymentMethod === 'cod') &&
+      o.orderStatus === 'delivered' &&
+      o.dispatchDetails?.codCollectedStatus !== 'remitted' &&
+      !pendingRemitOrderIds.has(o.id)
+  );
+
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>(() =>
+    riderCodOrders.map((o) => o.id)
+  );
+  const selectedAssignedOrders = riderCodOrders.filter((o) => selectedOrderIds.includes(o.id));
+  const selectedOrdersCodTotal = selectedAssignedOrders.reduce((sum, o) => {
+    const amt = o.deliveryProof?.collectedAmount ?? o.riderCodCollectedAmount ?? o.finalTotal;
+    return sum + Math.round(amt || 0);
+  }, 0);
+
+  const codInHand = Math.max(0, Math.min(Math.round(rider.codCashInHand || 0), selectedOrdersCodTotal));
   const maxCashDeposit = Math.floor(codInHand / 100) * 100;
   const looseChangeAmount = codInHand - maxCashDeposit;
+  const lockedOutletId =
+    selectedAssignedOrders[0]?.outletId ||
+    selectedAssignedOrders[0]?.dispatchDetails?.outletId ||
+    rider.outletId ||
+    'out_hazratganj';
 
   const [submissionMethod, setSubmissionMethod] = useState<'cash_deposit' | 'upi_qr'>(
     maxCashDeposit > 0 ? 'cash_deposit' : 'upi_qr'
   );
   const [amount, setAmount] = useState<number>(maxCashDeposit > 0 ? maxCashDeposit : codInHand);
-  const [selectedOutletId, setSelectedOutletId] = useState<string>(rider.outletId || 'out_hazratganj');
   const [notes, setNotes] = useState<string>('');
   const [upiUtrRef, setUpiUtrRef] = useState<string>('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -63,14 +92,6 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
   const [isCopiedCode, setIsCopiedCode] = useState(false);
   const [isInstantApproving, setIsInstantApproving] = useState(false);
   const [approvalSuccessMsg, setApprovalSuccessMsg] = useState<string | null>(null);
-
-  // Delivered COD orders for this rider
-  const riderCodOrders = orders.filter(
-    (o) =>
-      o.dispatchDetails?.riderId === rider.id &&
-      (o.dispatchDetails?.isCod || o.paymentMethod === 'cod') &&
-      o.orderStatus === 'delivered'
-  );
 
   // Generate QR Code when UPI or Submission is created
   useEffect(() => {
@@ -115,12 +136,17 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
       }
     }
 
+    if (selectedOrderIds.length === 0) {
+      setFormError('Select at least one assigned delivered COD order. Riders can only deposit COD on their assigned orders.');
+      return;
+    }
+
     const res = submitRiderCashRemittance({
       riderId: rider.id,
       amount,
       submissionMethod,
-      outletId: selectedOutletId,
-      orderIds: riderCodOrders.map((o) => o.id),
+      outletId: lockedOutletId,
+      orderIds: selectedOrderIds,
       qrDataUrl: qrCodeDataUrl,
       upiUtrRef: submissionMethod === 'upi_qr' ? upiUtrRef.trim() || undefined : undefined,
       notes,
@@ -475,42 +501,67 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
               </div>
             )}
 
-            {/* Deposit Outlet Counter */}
+            {/* Deposit Outlet Counter (Locked strictly to assigned order outlet) */}
             <div>
               <label className="font-bold text-slate-800 block mb-1">
-                Receiving Store Counter / Outlet *
+                Receiving Store Counter / Outlet (Locked to Assigned Order)
               </label>
               <select
-                value={selectedOutletId}
-                onChange={(e) => setSelectedOutletId(e.target.value)}
-                className="w-full p-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-semibold"
+                value={lockedOutletId}
+                disabled
+                className="w-full p-2 bg-slate-100 border border-slate-300 rounded-xl text-slate-600 font-semibold cursor-not-allowed"
               >
-                {outlets.map((outlet) => (
-                  <option key={outlet.id} value={outlet.id}>
-                    {outlet.name} ({outlet.city})
-                  </option>
-                ))}
+                {outlets
+                  .filter((outlet) => outlet.id === lockedOutletId)
+                  .map((outlet) => (
+                    <option key={outlet.id} value={outlet.id}>
+                      {outlet.name} ({outlet.city}) — Assigned Store
+                    </option>
+                  ))}
               </select>
             </div>
 
-            {/* Covered Orders Notice */}
-            {riderCodOrders.length > 0 && (
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block mb-1">
-                  Covered Delivered Orders ({riderCodOrders.length})
-                </span>
+            {/* Select Assigned Delivered COD Orders */}
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
+                Assigned Delivered COD Orders ({selectedOrderIds.length}/{riderCodOrders.length} Selected)
+              </span>
+              {riderCodOrders.length === 0 ? (
+                <p className="text-[11px] text-rose-700 font-semibold">
+                  No eligible unremitted assigned COD orders found for {rider.name}. Riders can only deposit COD on their own assigned orders.
+                </p>
+              ) : (
                 <div className="flex flex-wrap gap-1.5">
-                  {riderCodOrders.map((o) => (
-                    <span
-                      key={o.id}
-                      className="px-2 py-0.5 bg-white border border-slate-200 rounded font-mono text-[10px] font-bold text-slate-700"
-                    >
-                      {o.id}: {formatINR(o.finalTotal)}
-                    </span>
-                  ))}
+                  {riderCodOrders.map((o) => {
+                    const checked = selectedOrderIds.includes(o.id);
+                    const amt = o.deliveryProof?.collectedAmount ?? o.riderCodCollectedAmount ?? o.finalTotal;
+                    return (
+                      <label
+                        key={o.id}
+                        className={`px-2 py-1 rounded font-mono text-[10px] font-bold border cursor-pointer flex items-center gap-1.5 ${
+                          checked
+                            ? 'bg-indigo-50 border-indigo-400 text-indigo-900'
+                            : 'bg-white border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? Array.from(new Set([...selectedOrderIds, o.id]))
+                              : selectedOrderIds.filter((id) => id !== o.id);
+                            setSelectedOrderIds(next);
+                          }}
+                          className="w-3 h-3 accent-indigo-600"
+                        />
+                        <span>{o.id}: {formatINR(amt)}</span>
+                      </label>
+                    );
+                  })}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             {/* Notes */}
             <div>
@@ -538,7 +589,8 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
 
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold flex items-center gap-2 shadow-sm cursor-pointer"
+                disabled={selectedOrderIds.length === 0 || codInHand <= 0}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold flex items-center gap-2 shadow-sm cursor-pointer"
               >
                 <span>Generate Submission &amp; QR</span>
                 <ArrowRight className="w-4 h-4" />

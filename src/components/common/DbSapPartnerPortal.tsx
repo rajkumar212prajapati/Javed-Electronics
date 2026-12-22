@@ -22,7 +22,6 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { PackerOnboardingManager } from '../wms/PackerOnboardingManager';
-import { OperationalEmployeeRegistrationModal } from '../hr/OperationalEmployeeRegistrationModal';
 import { OutletOwnershipModelType, StoreType } from '../../types/multiOutlet';
 import { INDIAN_STATES_AND_UTS } from '../../utils/indiaStates';
 import { recordUserGranularConsent } from '../../services/complianceService';
@@ -72,7 +71,6 @@ export const DbSapPartnerPortal: React.FC = () => {
   } = useStore();
 
   const [showPackerOnboarding, setShowPackerOnboarding] = useState(false);
-  const [showEmployeeRegistration, setShowEmployeeRegistration] = useState(false);
   const [activeRegModal, setActiveRegModal] = useState<ActiveRegistrationModal>(null);
   const [regError, setRegError] = useState<string | null>(null);
   const [partnerConsentAccepted, setPartnerConsentAccepted] = useState(false);
@@ -842,7 +840,7 @@ export const DbSapPartnerPortal: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => setShowEmployeeRegistration(true)}
+            onClick={() => setActiveModal('operational_register')}
             className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
@@ -2359,11 +2357,6 @@ export const DbSapPartnerPortal: React.FC = () => {
           </div>
         </div>
       )}
-      <OperationalEmployeeRegistrationModal
-        isOpen={showEmployeeRegistration}
-        onClose={() => setShowEmployeeRegistration(false)}
-        stores={outlets.map((o) => ({ id: o.id, name: o.name, city: o.city }))}
-      />
     </div>
   );
 };

@@ -68,6 +68,7 @@ import type {
   UserGranularConsentRecord,
 } from '../../types/compliance';
 import { MyDevicesPanel } from './MyDevicesPanel';
+import { ShareOtpReveal } from '../common/ShareOtpReveal';
 import {
   doesOrderBelongToCustomer,
   isActiveOrderStatus,
@@ -826,19 +827,14 @@ export const CustomerAccountModal: React.FC = () => {
                                     </span>
                                   </div>
                                 ) : (
-                                  <>
-                                    <div>
-                                      <span className="text-[10px] font-extrabold uppercase text-emerald-800 block">
-                                        Your 8-Digit Store Counter Pickup Code
-                                      </span>
-                                      <span className="text-[10px] text-slate-500">
-                                        Show this 8-digit code at {order.pickupCounterNumber || 'Counter #1'} &amp; confirm payment to pick up order
-                                      </span>
-                                    </div>
-                                    <span className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-mono text-sm font-black tracking-widest self-start sm:self-center">
-                                      {order.customerPickupCode8Digit || '84920173'}
-                                    </span>
-                                  </>
+                                  <ShareOtpReveal
+                                    otp={order.customerPickupCode8Digit || '84920173'}
+                                    orderId={order.id}
+                                    role="customer"
+                                    otpType="store_pickup"
+                                    label="Your 8-Digit Store Counter Pickup Code"
+                                    description={`Tap Share OTP and confirm consent to reveal your code for ${order.pickupCounterNumber || 'Counter #1'}.`}
+                                  />
                                 )}
                               </div>
                             </div>
@@ -892,9 +888,13 @@ export const CustomerAccountModal: React.FC = () => {
                               </div>
 
                               {order.deliveryCode && order.orderStatus === 'out_for_delivery' && (
-                                <span className="text-[10px] font-mono font-black bg-amber-100 text-amber-950 px-2 py-0.5 rounded border border-amber-300">
-                                  PIN: {order.deliveryCode}
-                                </span>
+                                <ShareOtpReveal
+                                  otp={order.deliveryCode}
+                                  orderId={order.id}
+                                  role="customer"
+                                  otpType="delivery_handover"
+                                  variant="compact"
+                                />
                               )}
                             </div>
                           )}

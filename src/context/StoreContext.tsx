@@ -225,6 +225,9 @@ import {
   AbandonedCartTrackerState,
   StoreDiscountGuardrailConfig,
   StoreCatalogueCostOverride,
+  InternalStaffRegistrationApplication,
+  SubmitInternalStaffApplicationPayload,
+  INTERNAL_OPERATIONAL_ROLE_OPTIONS,
 } from '../types';
 import { generateAbandonedCartWhatsAppMessage } from '../utils/whatsapp';
 import {
@@ -515,6 +518,36 @@ interface StoreContextType {
   }) => { success: boolean; message: string; pendingApproval?: boolean };
   approveStaffAccountByAdmin: (accountId: string, note?: string) => { success: boolean; message: string };
   rejectStaffAccountByAdmin: (accountId: string, reason: string) => { success: boolean; message: string };
+  internalStaffApplications: InternalStaffRegistrationApplication[];
+  getNextAutoEmployeeId: () => string;
+  submitInternalStaffApplication: (
+    payload: SubmitInternalStaffApplicationPayload
+  ) => {
+    success: boolean;
+    message: string;
+    application?: InternalStaffRegistrationApplication;
+  };
+  approveInternalStaffApplication: (
+    applicationId: string,
+    assignment: {
+      storeId: string;
+      role: Role;
+      accessModules: string[];
+      remarks?: string;
+    }
+  ) => {
+    success: boolean;
+    message: string;
+    employeeId?: string;
+    application?: InternalStaffRegistrationApplication;
+  };
+  rejectInternalStaffApplication: (
+    applicationId: string,
+    remarks: string
+  ) => {
+    success: boolean;
+    message: string;
+  };
   updateStoreStaffAccount: (id: string, updates: Partial<UserAccount>) => { success: boolean; message: string };
   deleteStoreStaffAccount: (id: string) => { success: boolean; message: string };
   toggleMarketingStaffAccess: (staffId: string, enabled: boolean) => { success: boolean; message: string };
@@ -1101,7 +1134,11 @@ interface StoreContextType {
   ridersList: InHouseRider[];
   riderRemittances: RiderRemittanceSubmission[];
   carrierSettlements: CarrierCodSettlement[];
-  assignOrderDelivery: (orderId: string, dispatchDetails: ExpressShipmentDetails) => { success: boolean; message: string };
+  assignOrderDelivery: (
+    orderId: string,
+    dispatchDetails: ExpressShipmentDetails,
+    options?: { riderHandoverOtp?: string; actionMode?: 'assign_only' | 'dispatch' }
+  ) => { success: boolean; message: string };
   syncShiprocketOrderStatus: (orderId: string, customAwb?: string) => Promise<{ success: boolean; message: string; syncResult?: ShiprocketSyncResult }>;
   recordCodCollection: (
     orderId: string,
@@ -1759,6 +1796,7 @@ interface StoreContextType {
     last4Digits: string;
     riderName?: string;
   }) => { success: boolean; message: string };
+  syncOrdersFromStorage: () => { success: boolean; updatedCount: number };
   updateRiderOrderStep: (params: {
     orderId: string;
     nextStep: RiderFlowStep;
@@ -3074,6 +3112,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
     return INITIAL_ACCOUNTS;
+  });
+
+  // Internal Operational User Registration Applications (canonical single-source-of-truth for HR review)
+  const [internalStaffApplications, setInternalStaffApplications] = useState<
+    InternalStaffRegistrationApplication[]
+  >(() => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}internal_staff_applications`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+    return [];
   });
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
@@ -4824,6 +4878,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [accounts]);
 
   useEffect(() => {
+    safeLocalStorageSetItem(
+      `${STORAGE_KEY_PREFIX}internal_staff_applications`,
+      JSON.stringify(internalStaffApplications)
+    );
+  }, [internalStaffApplications]);
+
+  useEffect(() => {
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}isAuthenticated`, JSON.stringify(isAuthenticated));
   }, [isAuthenticated]);
 
@@ -5896,7 +5957,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    if (targetOrder && settings.strictStatusProgression !== false) {
+    if (targetOrder) {
+      // Once an order status is updated to a terminal or completed stage, lock it so it cannot be changed again
+      const permanentlyLockedStatuses: OrderStatus[] = ['cancelled', 'returned', 'refunded'];
+      if (permanentlyLockedStatuses.includes(targetOrder.orderStatus)) {
+        console.warn(
+          `[Strict Status Lock] Order #${orderId} is permanently locked at "${targetOrder.orderStatus}" and cannot be modified.`
+        );
+        return;
+      }
+
+      if (
+        targetOrder.orderStatus === 'delivered' &&
+        !['return_requested', 'returned', 'refund_pending', 'refunded'].includes(newStatus)
+      ) {
+        console.warn(
+          `[Strict Status Lock] Order #${orderId} is already delivered and locked. Cannot change to "${newStatus}".`
+        );
+        return;
+      }
+
+      if (newStatus === targetOrder.orderStatus) {
+        return;
+      }
+
       const currentRank = ORDER_STATUS_PROGRESSION_RANK[targetOrder.orderStatus] || 0;
       const targetRank = ORDER_STATUS_PROGRESSION_RANK[newStatus] || 0;
       if (
@@ -11578,6 +11662,335 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   };
 
+  const getNextAutoEmployeeId = (): string => {
+    const year = new Date().getFullYear();
+    const prefix = `JE-EMP-${year}-`;
+    let maxSeq = 0;
+
+    const scanCode = (code?: string) => {
+      if (!code || !code.startsWith(prefix)) return;
+      const num = parseInt(code.slice(prefix.length), 10);
+      if (Number.isFinite(num) && num > maxSeq) maxSeq = num;
+    };
+
+    for (const acc of accounts) scanCode(acc.employeeCode);
+    for (const app of internalStaffApplications) scanCode(app.assignedEmployeeId);
+
+    return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
+  };
+
+  const submitInternalStaffApplication = (
+    payload: SubmitInternalStaffApplicationPayload
+  ): {
+    success: boolean;
+    message: string;
+    application?: InternalStaffRegistrationApplication;
+  } => {
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const cleanMobileDigits = payload.mobileNumber.replace(/\D/g, '').slice(-10);
+    const cleanAltEmail = payload.alternateEmail.trim().toLowerCase();
+    const cleanConfirmMobileDigits = payload.confirmMobileNumber.replace(/\D/g, '').slice(-10);
+    const cleanAadhaar = payload.aadhaarNumber.replace(/\D/g, '');
+    const cleanPan = payload.panNumber.trim().toUpperCase();
+    const cleanPincode = payload.pincode.replace(/\D/g, '');
+
+    if (!payload.fullName.trim()) {
+      return { success: false, message: 'Full Name is required.' };
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { success: false, message: 'Please enter a valid primary Email ID.' };
+    }
+    if (cleanMobileDigits.length !== 10) {
+      return { success: false, message: 'Please enter a valid 10-digit mobile number.' };
+    }
+    if (!payload.mobileVerified) {
+      return { success: false, message: 'Please complete mobile number OTP verification before proceeding.' };
+    }
+    if (!payload.addressLine.trim() || !payload.city.trim() || !payload.state.trim()) {
+      return { success: false, message: 'Complete residential address, city, and state are required.' };
+    }
+    if (cleanPincode.length !== 6) {
+      return { success: false, message: 'Please enter a valid 6-digit pincode.' };
+    }
+    if (cleanAadhaar.length !== 12) {
+      return { success: false, message: 'Aadhaar number must be exactly 12 digits.' };
+    }
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
+      return { success: false, message: 'PAN number format must be 5 letters, 4 digits, 1 letter (e.g., ABCDE1234F).' };
+    }
+    if (!payload.dateOfBirth) {
+      return { success: false, message: 'Date of Birth is required.' };
+    }
+    if (cleanAltEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanAltEmail)) {
+      return { success: false, message: 'Please enter a valid Alternate Email ID.' };
+    }
+    if (cleanConfirmMobileDigits.length !== 10) {
+      return { success: false, message: 'Please enter a valid 10-digit mobile number in Step 2.' };
+    }
+    if (payload.password.trim().length < 6) {
+      return { success: false, message: 'Password must be at least 6 characters long.' };
+    }
+
+    // Check duplicate against existing accounts
+    const dup = findPlatformDuplicateIdentity({
+      phones: [{ value: cleanMobileDigits, label: 'mobile number' }],
+      emails: [{ value: cleanEmail, label: 'email ID' }],
+    });
+    if (dup.duplicate) {
+      return {
+        success: false,
+        message:
+          dup.message ||
+          'An account with this mobile number or email ID already exists on the platform.',
+      };
+    }
+
+    // Check duplicate against pending or approved internal applications
+    const existingApp = internalStaffApplications.find((a) => {
+      if (a.status === 'rejected') return false;
+      const appDigits = a.mobileNumber.replace(/\D/g, '').slice(-10);
+      return a.email === cleanEmail || appDigits === cleanMobileDigits;
+    });
+    if (existingApp) {
+      return {
+        success: false,
+        message: `An application (${existingApp.applicationRef}) with this email or mobile is already ${existingApp.status.replace(/_/g, ' ')}.`,
+      };
+    }
+
+    const year = new Date().getFullYear();
+    let maxRefSeq = 0;
+    const refPrefix = `APP-${year}-`;
+    for (const a of internalStaffApplications) {
+      if (a.applicationRef.startsWith(refPrefix)) {
+        const n = parseInt(a.applicationRef.slice(refPrefix.length), 10);
+        if (Number.isFinite(n) && n > maxRefSeq) maxRefSeq = n;
+      }
+    }
+    const applicationRef = `${refPrefix}${String(maxRefSeq + 1).padStart(4, '0')}`;
+    const nowIso = new Date().toISOString();
+
+    const newApplication: InternalStaffRegistrationApplication = {
+      id: `ireg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      applicationRef,
+      createdAt: nowIso,
+      status: 'pending_hr_approval',
+      fullName: payload.fullName.trim(),
+      email: cleanEmail,
+      mobileNumber: `+91 ${cleanMobileDigits}`,
+      mobileVerified: payload.mobileVerified,
+      mobileVerifiedE164: payload.mobileVerifiedE164 || `+91${cleanMobileDigits}`,
+      addressLine: payload.addressLine.trim(),
+      city: payload.city.trim(),
+      state: payload.state.trim(),
+      pincode: cleanPincode,
+      aadhaarNumber: cleanAadhaar,
+      aadhaarDocName: payload.aadhaarDocName,
+      aadhaarDocDataUrl: payload.aadhaarDocDataUrl,
+      panNumber: cleanPan,
+      panDocName: payload.panDocName,
+      panDocDataUrl: payload.panDocDataUrl,
+      gender: payload.gender,
+      dateOfBirth: payload.dateOfBirth,
+      maritalStatus: payload.maritalStatus,
+      alternateEmail: cleanAltEmail,
+      confirmMobileNumber: `+91 ${cleanConfirmMobileDigits}`,
+      passwordHash: hashAccountPassword(payload.password.trim()),
+      consentAcceptedAt: nowIso,
+      consentAcknowledgementText: payload.consentAcknowledgementText,
+    };
+
+    setInternalStaffApplications((prev) => [newApplication, ...prev]);
+
+    return {
+      success: true,
+      message: `Registration submitted (${applicationRef}). Your profile is now waiting for HR approval.`,
+      application: newApplication,
+    };
+  };
+
+  const approveInternalStaffApplication = (
+    applicationId: string,
+    assignment: {
+      storeId: string;
+      role: Role;
+      accessModules: string[];
+      remarks?: string;
+    }
+  ): {
+    success: boolean;
+    message: string;
+    employeeId?: string;
+    application?: InternalStaffRegistrationApplication;
+  } => {
+    const canApprove =
+      isAuthenticated &&
+      (currentUser.role === 'super_admin' || currentUser.role === 'hr_manager');
+    if (!canApprove) {
+      return {
+        success: false,
+        message: 'Forbidden: Only HR Manager or Super Admin can approve internal staff registrations.',
+      };
+    }
+
+    const app = internalStaffApplications.find((a) => a.id === applicationId);
+    if (!app) {
+      return { success: false, message: 'Registration application not found.' };
+    }
+    if (app.status !== 'pending_hr_approval') {
+      return {
+        success: false,
+        message: `This application is already ${app.status.replace(/_/g, ' ')} and cannot be modified.`,
+      };
+    }
+
+    const roleMeta = INTERNAL_OPERATIONAL_ROLE_OPTIONS.find((r) => r.role === assignment.role);
+    const targetOutlet = outlets.find((o) => o.id === assignment.storeId);
+    const resolvedStoreName = targetOutlet?.name || (assignment.storeId === 'ALL_STORES' ? 'All Stores / Central HQ' : assignment.storeId || 'Central HQ');
+    const resolvedOutletId = assignment.storeId === 'ALL_STORES' ? undefined : assignment.storeId || undefined;
+    const employeeId = getNextAutoEmployeeId();
+    const nowIso = new Date().toISOString();
+    const reviewerName = currentUser.name || 'HR Manager';
+
+    const accountId = `acc_emp_${Date.now()}`;
+    const isMarketingRole =
+      assignment.role === 'marketing_manager' || assignment.role === 'marketing_staff';
+    const hasModule = (m: string) => assignment.accessModules.includes(m);
+
+    const newAccount: UserAccount = {
+      id: accountId,
+      employeeCode: employeeId,
+      name: app.fullName,
+      email: app.email,
+      phone: app.mobileNumber,
+      password: app.passwordHash,
+      role: assignment.role,
+      department: roleMeta?.department || 'store',
+      outletId: resolvedOutletId,
+      outletName: resolvedStoreName,
+      state: app.state,
+      district: app.city,
+      createdAt: nowIso,
+      isActive: true,
+      accountStatus: 'active',
+      adminApprovalStatus: 'approved',
+      approvedByAdminName: reviewerName,
+      approvedByAdminAt: nowIso,
+      createdBy: `HR Approved (${reviewerName})`,
+      twoFactorEnabled: false,
+      allowedOutletIds: resolvedOutletId ? [resolvedOutletId] : outlets.map((o) => o.id),
+      ...(isMarketingRole
+        ? {
+            marketingPermissions: {
+              mahaSaleSlotsAndDeals: hasModule('marketing_studio'),
+              saleAndFestiveCampaigns: hasModule('marketing_studio'),
+              promotionSaleAndJeAssured: hasModule('marketing_studio'),
+              homepageBuilder: hasModule('marketing_studio'),
+              seoAndMarketing: hasModule('marketing_studio'),
+              brandingAndTheme: hasModule('marketing_studio'),
+              cashbackAndCoupons: hasModule('marketing_studio'),
+              bulkDiscounts: hasModule('marketing_studio'),
+              chatbotAndExecutiveChat: hasModule('crm_support') || hasModule('marketing_studio'),
+            },
+          }
+        : {}),
+    };
+
+    setAccounts((prev) => {
+      const exists = prev.some((a) => a.email.toLowerCase() === app.email.toLowerCase());
+      if (exists) {
+        return prev.map((a) =>
+          a.email.toLowerCase() === app.email.toLowerCase()
+            ? { ...a, ...newAccount, id: a.id }
+            : a
+        );
+      }
+      return [newAccount, ...prev];
+    });
+
+    const updatedApp: InternalStaffRegistrationApplication = {
+      ...app,
+      status: 'approved',
+      assignedEmployeeId: employeeId,
+      assignedStoreId: assignment.storeId,
+      assignedStoreName: resolvedStoreName,
+      assignedRole: assignment.role,
+      assignedDepartment: roleMeta?.department || 'store',
+      assignedAccessModules: assignment.accessModules,
+      linkedAccountId: accountId,
+      reviewedBy: reviewerName,
+      reviewedAt: nowIso,
+      reviewRemarks: assignment.remarks?.trim() || 'Approved by HR with auto-assigned Employee ID and role access.',
+    };
+
+    setInternalStaffApplications((prev) =>
+      prev.map((a) => (a.id === applicationId ? updatedApp : a))
+    );
+
+    return {
+      success: true,
+      employeeId,
+      application: updatedApp,
+      message: `Approved ${app.fullName}. Employee ID ${employeeId} assigned with ${roleMeta?.label || assignment.role} access at ${resolvedStoreName}.`,
+    };
+  };
+
+  const rejectInternalStaffApplication = (
+    applicationId: string,
+    remarks: string
+  ): { success: boolean; message: string } => {
+    const canReject =
+      isAuthenticated &&
+      (currentUser.role === 'super_admin' || currentUser.role === 'hr_manager');
+    if (!canReject) {
+      return {
+        success: false,
+        message: 'Forbidden: Only HR Manager or Super Admin can reject internal staff registrations.',
+      };
+    }
+
+    const cleanRemarks = remarks.trim();
+    if (cleanRemarks.length < 3) {
+      return {
+        success: false,
+        message: 'Please provide a rejection reason before rejecting the application.',
+      };
+    }
+
+    const app = internalStaffApplications.find((a) => a.id === applicationId);
+    if (!app) {
+      return { success: false, message: 'Registration application not found.' };
+    }
+    if (app.status !== 'pending_hr_approval') {
+      return {
+        success: false,
+        message: `This application is already ${app.status.replace(/_/g, ' ')}.`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const reviewerName = currentUser.name || 'HR Manager';
+
+    setInternalStaffApplications((prev) =>
+      prev.map((a) =>
+        a.id === applicationId
+          ? {
+              ...a,
+              status: 'rejected',
+              reviewedBy: reviewerName,
+              reviewedAt: nowIso,
+              reviewRemarks: cleanRemarks,
+            }
+          : a
+      )
+    );
+
+    return {
+      success: true,
+      message: `Rejected registration application ${app.applicationRef} for ${app.fullName}.`,
+    };
+  };
+
   const rejectStaffAccountByAdmin = (
     accountId: string,
     reason: string
@@ -14628,25 +15041,141 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {}
   }, [riderPayouts]);
 
-  const assignOrderDelivery = (orderId: string, dispatchDetails: ExpressShipmentDetails) => {
-    let orderFound = false;
+  const assignOrderDelivery = (
+    orderId: string,
+    dispatchDetails: ExpressShipmentDetails,
+    options?: { riderHandoverOtp?: string; actionMode?: 'assign_only' | 'dispatch' }
+  ) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (!targetOrder) return { success: false, message: 'Order not found.' };
 
+    // Lock already dispatched or terminal orders so Admin/Store cannot overwrite status once updated
+    if (
+      ['out_for_delivery', 'delivered', 'cancelled', 'returned', 'refunded'].includes(
+        targetOrder.orderStatus
+      )
+    ) {
+      return {
+        success: false,
+        message: `Order ${orderId} is already "${targetOrder.orderStatus.replace(/_/g, ' ')}" and locked. Status cannot be changed again.`,
+      };
+    }
+
+    const isAssignOnly =
+      dispatchDetails.fulfillmentType === 'rider' && options?.actionMode === 'assign_only';
+
+    // Respect Dispatch Management's Manual Assign toggle when manually assigning a rider
+    if (isAssignOnly && settings.manualAssignRiderEnabled === false) {
+      return {
+        success: false,
+        message:
+          'Manual Rider Assignment is currently DISABLED in Dispatch Management. Enable Manual Assign or use Auto-Assign.',
+      };
+    }
+
+    // Strict In-House Rider Dispatch OTP Verification ONLY during Dispatch handover (AFTER rider is assigned)
+    let verifiedRiderOtp: string | undefined;
+    if (dispatchDetails.fulfillmentType === 'rider' && !isAssignOnly) {
+      const enteredOtp = String(options?.riderHandoverOtp || '').replace(/\D/g, '').trim();
+      const expected8Digit = targetOrder.riderPickupCode8Digit?.replace(/\D/g, '').trim();
+      const expected4Digit = targetOrder.dispatchDetails?.riderOtp?.replace(/\D/g, '').trim();
+
+      if (!enteredOtp) {
+        return {
+          success: false,
+          message: 'Rider OTP is required to mark an in-house rider order as dispatched. Ask the assigned rider for their OTP.',
+        };
+      }
+
+      if (expected8Digit) {
+        if (enteredOtp !== expected8Digit) {
+          return {
+            success: false,
+            message: 'Invalid Rider Dispatch OTP! Please enter the exact 8-digit OTP shown in the rider\'s Delivery Portal.',
+          };
+        }
+        verifiedRiderOtp = expected8Digit;
+      } else if (expected4Digit && enteredOtp !== expected4Digit) {
+        return {
+          success: false,
+          message: 'Invalid Rider OTP! Please enter the exact OTP assigned to this rider order.',
+        };
+      } else if (!expected8Digit && !expected4Digit && enteredOtp.length < 4) {
+        return {
+          success: false,
+          message: 'Please enter a valid Rider OTP (at least 4 digits).',
+        };
+      } else {
+        verifiedRiderOtp = enteredOtp;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const actorLabel = `${currentUser.name} (${currentRole})`;
+
+    // STEP 1: Assign order to rider WITHOUT requiring OTP yet (generates 8-digit OTP for rider's portal)
+    if (isAssignOnly) {
+      const generated8DigitOtp =
+        targetOrder.riderPickupCode8Digit ||
+        Math.floor(10000000 + Math.random() * 90000000).toString();
+
+      setOrders((prev) =>
+        prev.map((o) => {
+          if (o.id !== orderId) return o;
+          const isCodOrder = o.paymentMethod === 'cod';
+
+          const newHistoryItem: OrderStatusHistoryItem = {
+            status: 'assigned_to_delivery',
+            timestamp: nowIso,
+            note: `Assigned to In-House Rider: ${dispatchDetails.riderName || 'Store Courier'} (${dispatchDetails.riderPhone || 'N/A'}). Vehicle: ${dispatchDetails.riderVehicleNo || 'N/A'} • Awaiting Rider Dispatch OTP verification at handover.`,
+            updatedBy: actorLabel,
+          };
+
+          const assignedDispatch: ExpressShipmentDetails = {
+            ...dispatchDetails,
+            isCod: isCodOrder,
+            codAmountToCollect: isCodOrder ? o.finalTotal : 0,
+            codCollectedStatus: isCodOrder ? (o.paymentStatus === 'verified_paid' ? 'collected' : 'pending') : 'collected',
+            assignedAt: nowIso,
+            dispatchedAt: undefined,
+          };
+
+          return {
+            ...o,
+            orderStatus: 'assigned_to_delivery' as OrderStatus,
+            assignedDeliveryStaffId: dispatchDetails.riderId || o.assignedDeliveryStaffId,
+            deliveryStaffName: dispatchDetails.riderName || o.deliveryStaffName,
+            assignedRiderAt: nowIso,
+            riderPickupCode8Digit: o.riderPickupCode8Digit || generated8DigitOtp,
+            riderFlowStep: 'assigned',
+            dispatchDetails: assignedDispatch,
+            statusHistory: [...o.statusHistory, newHistoryItem],
+          };
+        })
+      );
+
+      return {
+        success: true,
+        message: `Order ${orderId} assigned to rider ${dispatchDetails.riderName || 'Store Courier'}. The 8-digit Dispatch OTP is now sent to the rider's Delivery Portal — ask for it when marking Dispatched.`,
+      };
+    }
+
+    // STEP 2: Dispatch (OTP verified for in-house rider, or Express Partner AWB confirmed)
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== orderId) return o;
-        orderFound = true;
         const isCodOrder = o.paymentMethod === 'cod';
 
         const newStatus: OrderStatus = 'out_for_delivery';
         const note = dispatchDetails.fulfillmentType === 'express_partner'
           ? `Dispatched via ${dispatchDetails.carrier} Express. AWB: ${dispatchDetails.awbNumber || 'Pending'}. Tracking: ${dispatchDetails.trackingUrl || 'N/A'}`
-          : `Assigned to In-House Rider: ${dispatchDetails.riderName || 'Store Courier'} (${dispatchDetails.riderPhone || ''}). Vehicle: ${dispatchDetails.riderVehicleNo || 'N/A'}`;
+          : `Assigned to In-House Rider: ${dispatchDetails.riderName || o.deliveryStaffName || 'Store Courier'} (${dispatchDetails.riderPhone || ''}). Vehicle: ${dispatchDetails.riderVehicleNo || 'N/A'} • Rider OTP (${verifiedRiderOtp || 'Verified'}) Verified & Dispatched.`;
 
         const newHistoryItem: OrderStatusHistoryItem = {
           status: newStatus,
-          timestamp: new Date().toISOString(),
+          timestamp: nowIso,
           note,
-          updatedBy: `${currentUser.name} (${currentRole})`,
+          updatedBy: actorLabel,
         };
 
         const enrichedDispatch: ExpressShipmentDetails = {
@@ -14654,17 +15183,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           isCod: isCodOrder,
           codAmountToCollect: isCodOrder ? o.finalTotal : 0,
           codCollectedStatus: isCodOrder ? (o.paymentStatus === 'verified_paid' ? 'collected' : 'pending') : 'collected',
-          assignedAt: dispatchDetails.assignedAt || new Date().toISOString(),
-          dispatchedAt: new Date().toISOString(),
+          assignedAt: o.dispatchDetails?.assignedAt || dispatchDetails.assignedAt || nowIso,
+          dispatchedAt: nowIso,
         };
 
         return {
           ...o,
           orderStatus: newStatus,
-          assignedDeliveryStaffId: dispatchDetails.riderId || (dispatchDetails.fulfillmentType === 'express_partner' ? 'carrier-partner' : undefined),
+          assignedDeliveryStaffId: dispatchDetails.riderId || o.assignedDeliveryStaffId || (dispatchDetails.fulfillmentType === 'express_partner' ? 'carrier-partner' : undefined),
           deliveryStaffName: dispatchDetails.fulfillmentType === 'express_partner'
             ? `${dispatchDetails.carrier} (${dispatchDetails.awbNumber || 'Express'})`
-            : dispatchDetails.riderName,
+            : dispatchDetails.riderName || o.deliveryStaffName,
+          counterDispatchedToRiderAt:
+            dispatchDetails.fulfillmentType === 'rider'
+              ? nowIso
+              : o.counterDispatchedToRiderAt,
+          counterDispatchedBy:
+            dispatchDetails.fulfillmentType === 'rider'
+              ? actorLabel
+              : o.counterDispatchedBy,
           dispatchDetails: enrichedDispatch,
           statusHistory: [...o.statusHistory, newHistoryItem],
         };
@@ -14682,13 +15219,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
     }
 
-    if (!orderFound) return { success: false, message: 'Order not found.' };
-
     return {
       success: true,
       message: dispatchDetails.fulfillmentType === 'express_partner'
         ? `Order ${orderId} dispatched with ${dispatchDetails.carrier}! AWB: ${dispatchDetails.awbNumber || 'Assigned'}. Customer can now track it.`
-        : `Order ${orderId} assigned to local rider ${dispatchDetails.riderName || 'Courier'} for doorstep delivery!`,
+        : `Rider OTP verified! Order ${orderId} assigned & dispatched to ${dispatchDetails.riderName || 'Courier'}.`,
     };
   };
 
@@ -14850,7 +15385,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     upiUtrRef?: string;
     notes?: string;
   }) => {
-    const rider = ridersList.find((r) => r.id === payload.riderId) || ridersList[0];
+    const rider = ridersList.find((r) => r.id === payload.riderId);
     if (!rider) return { success: false, message: 'Rider not found.' };
 
     // Strict Rider COD Ownership Isolation: riders can ONLY submit remittances for their own COD wallet
@@ -14871,6 +15406,81 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { success: false, message: depositPerm.reason };
     }
 
+    // Strict Assigned-Order-Only COD Deposit Rule: rider can ONLY deposit against their own assigned delivered COD order(s)
+    const uniqueOrderIds = Array.from(new Set((payload.orderIds || []).filter(Boolean)));
+    if (uniqueOrderIds.length === 0) {
+      return {
+        success: false,
+        message: 'Please select at least one of your assigned delivered COD orders. Riders can only deposit COD against their assigned orders.',
+      };
+    }
+
+    const pendingOrderIdsSet = new Set(
+      riderRemittances
+        .filter((r) => r.status === 'pending_approval')
+        .flatMap((r) => r.orderIds || [])
+    );
+
+    const validatedAssignedOrders: Order[] = [];
+    for (const ordId of uniqueOrderIds) {
+      const ord = orders.find((o) => o.id === ordId);
+      if (!ord) {
+        return { success: false, message: `Order ${ordId} was not found.` };
+      }
+      const isAssignedToThisRider =
+        ord.assignedDeliveryStaffId === rider.id || ord.dispatchDetails?.riderId === rider.id;
+      if (!isAssignedToThisRider) {
+        return {
+          success: false,
+          message: `Blocked: Order ${ord.id} is not assigned to ${rider.name}. Riders can deposit COD only on their own assigned orders.`,
+        };
+      }
+      const isCodOrder = ord.paymentMethod === 'cod' || ord.dispatchDetails?.isCod;
+      if (!isCodOrder) {
+        return {
+          success: false,
+          message: `Blocked: Order ${ord.id} is not a Cash on Delivery order.`,
+        };
+      }
+      if (ord.orderStatus !== 'delivered') {
+        return {
+          success: false,
+          message: `Blocked: Order ${ord.id} is not delivered yet.`,
+        };
+      }
+      if (ord.dispatchDetails?.codCollectedStatus === 'remitted') {
+        return {
+          success: false,
+          message: `Blocked: COD for assigned order ${ord.id} has already been remitted.`,
+        };
+      }
+      if (pendingOrderIdsSet.has(ord.id)) {
+        return {
+          success: false,
+          message: `Blocked: A pending COD deposit request already exists for order ${ord.id}.`,
+        };
+      }
+      validatedAssignedOrders.push(ord);
+    }
+
+    const selectedOrdersCodTotal = validatedAssignedOrders.reduce((sum, ord) => {
+      const amt = ord.deliveryProof?.collectedAmount ?? ord.riderCodCollectedAmount ?? ord.finalTotal;
+      return sum + Math.round(amt || 0);
+    }, 0);
+
+    // Restrict receiving outlet strictly to the outlet(s) of the assigned order(s) (or rider's assigned hub if order has none)
+    const allowedOutletIds = new Set(
+      validatedAssignedOrders
+        .map((o) => o.outletId || o.dispatchDetails?.outletId || rider.outletId)
+        .filter(Boolean)
+    );
+    if (allowedOutletIds.size > 0 && !allowedOutletIds.has(payload.outletId)) {
+      return {
+        success: false,
+        message: 'Blocked: COD can only be deposited at the store/hub of your assigned order(s).',
+      };
+    }
+
     const currentCash = Math.max(0, Math.round(rider.codCashInHand || 0));
     const depositedAmount = Math.round(Number(payload.amount) || 0);
 
@@ -14888,6 +15498,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
     }
 
+    if (depositedAmount > selectedOrdersCodTotal) {
+      return {
+        success: false,
+        message: `Deposit blocked: Requested ${formatINR(depositedAmount)} exceeds the selected assigned order(s) COD total of ${formatINR(selectedOrdersCodTotal)}.`,
+      };
+    }
+
     // Strict COD-only cap: never allow depositing more than collected COD in hand
     if (depositedAmount > currentCash) {
       return {
@@ -14898,28 +15515,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // Strict Physical Cash Deposit rule: ₹100 currency note multiples only (e.g. ₹1,258 COD -> max ₹1,200 Cash; ₹58 via Dynamic QR)
     if (payload.submissionMethod === 'cash_deposit') {
-      const maxCashDeposit = Math.floor(currentCash / 100) * 100;
+      const maxCashDeposit = Math.floor(Math.min(currentCash, selectedOrdersCodTotal) / 100) * 100;
       if (maxCashDeposit < 100) {
         return {
           success: false,
-          message: `COD balance (${formatINR(currentCash)}) is below ₹100. Please use Dynamic QR Code Payment to settle the exact ${formatINR(currentCash)} COD amount.`,
+          message: `Eligible COD balance (${formatINR(Math.min(currentCash, selectedOrdersCodTotal))}) is below ₹100. Please use Dynamic QR Code Payment to settle the exact COD amount.`,
         };
       }
       if (depositedAmount % 100 !== 0) {
         return {
           success: false,
-          message: `Cash Deposit accepts ₹100 note multiples only (max ${formatINR(maxCashDeposit)} for your ${formatINR(currentCash)} COD balance). Pay the remaining ${formatINR(currentCash - maxCashDeposit)} or full ${formatINR(currentCash)} using Dynamic QR Code!`,
+          message: `Cash Deposit accepts ₹100 note multiples only (max ${formatINR(maxCashDeposit)}). Pay the remaining amount using Dynamic QR Code!`,
         };
       }
       if (depositedAmount > maxCashDeposit) {
         return {
           success: false,
-          message: `Maximum Cash Deposit allowed for ${formatINR(currentCash)} COD is ${formatINR(maxCashDeposit)}. Use Dynamic QR Code to pay the remaining ${formatINR(currentCash - maxCashDeposit)}!`,
+          message: `Maximum Cash Deposit allowed is ${formatINR(maxCashDeposit)}. Use Dynamic QR Code to pay the remaining balance!`,
         };
       }
     }
 
-    const targetOutlet = outlets.find((o) => o.id === payload.outletId) || outlets[0];
+    const targetOutlet =
+      outlets.find((o) => o.id === payload.outletId) ||
+      outlets.find((o) => allowedOutletIds.has(o.id)) ||
+      outlets[0];
     const remittanceId = `REMIT-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
     const cleanCustomCode = payload.customCode?.replace(/\D/g, '');
     const remittanceCode =
@@ -15044,14 +15664,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const remittedAmount = targetSubmission.amount;
     const targetRiderId = targetSubmission.riderId;
 
-    // Update covered orders to 'remitted'
+    // Update strictly the covered assigned orders belonging to this rider to 'remitted'
     const coveredOrderIds = targetSubmission.orderIds || [];
     setOrders((prev) =>
       prev.map((o) => {
-        if (
-          coveredOrderIds.includes(o.id) ||
-          (o.dispatchDetails?.riderId === targetRiderId && o.dispatchDetails.codCollectedStatus === 'collected')
-        ) {
+        const isAssignedToRider =
+          o.assignedDeliveryStaffId === targetRiderId || o.dispatchDetails?.riderId === targetRiderId;
+        if (coveredOrderIds.includes(o.id) && isAssignedToRider) {
           if (o.dispatchDetails) {
             return {
               ...o,
@@ -15453,10 +16072,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const autoAssignOrdersToRiders = () => {
-    const unassignedOrders = orders.filter(
+    if (settings.autoAssignLocalToRider === false) {
+      return {
+        success: false,
+        message: 'Auto-Assign is currently DISABLED in Dispatch Management. Enable Auto-Assign or use Manual Assign.',
+        count: 0,
+      };
+    }
+
+    const eligibleOrders = orders.filter(
       (o) =>
-        (o.orderStatus === 'confirmed' || o.orderStatus === 'processing') &&
-        (!o.dispatchDetails?.riderId || o.dispatchDetails.serviceType === 'same_day_hyperlocal')
+        o.deliveryType !== 'store_pickup' &&
+        ['confirmed', 'processing', 'packed', 'ready_for_pickup'].includes(o.orderStatus) &&
+        !o.assignedDeliveryStaffId &&
+        !o.dispatchDetails?.riderId
     );
 
     const onlineRiders = ridersList.filter((r) => r.isOnline && r.status !== 'off_duty');
@@ -15469,71 +16098,80 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
     }
 
-    if (unassignedOrders.length === 0) {
+    if (eligibleOrders.length === 0) {
       return {
         success: true,
-        message: 'All confirmed orders are currently assigned or already out for delivery.',
+        message: 'All ready orders are already assigned to riders or dispatched.',
         count: 0,
       };
     }
 
-    let assignedCount = 0;
     const nowIso = new Date().toISOString();
+    const assignmentMap = new Map<string, (typeof onlineRiders)[number]>();
+    const assignedRiderIds = new Map<string, number>();
 
-    setOrders((prevOrders) => {
-      let riderIdx = 0;
-      return prevOrders.map((ord) => {
-        if (
-          (ord.orderStatus === 'confirmed' || ord.orderStatus === 'processing') &&
-          (!ord.dispatchDetails?.riderId || ord.dispatchDetails.serviceType === 'same_day_hyperlocal')
-        ) {
-          const selectedRider = onlineRiders[riderIdx % onlineRiders.length];
-          riderIdx++;
-          assignedCount++;
-
-          const updatedDispatch: ExpressShipmentDetails = {
-            fulfillmentType: 'rider',
-            carrier: 'Other',
-            awbNumber: `JE-LOCAL-${Date.now().toString().slice(-6)}-${assignedCount}`,
-            trackingUrl: `/delivery`,
-            assignedAt: nowIso,
-            dispatchedAt: nowIso,
-            serviceType: 'same_day_hyperlocal',
-            riderId: selectedRider.id,
-            riderName: selectedRider.name,
-            riderPhone: selectedRider.phone,
-            riderVehicleNo: selectedRider.vehicleNo,
-            riderOtp: Math.floor(1000 + Math.random() * 9000).toString(),
-            isCod: ord.paymentMethod === 'cod',
-            codAmountToCollect: ord.paymentMethod === 'cod' ? ord.finalTotal : 0,
-            codCollectedStatus: 'pending',
-          };
-
-          return {
-            ...ord,
-            orderStatus: 'out_for_delivery' as OrderStatus,
-            dispatchDetails: updatedDispatch,
-            statusHistory: [
-              ...(ord.statusHistory || []),
-              {
-                status: 'out_for_delivery' as OrderStatus,
-                timestamp: nowIso,
-                note: `Order auto-assigned to rider ${selectedRider.name} (${selectedRider.vehicleNo}).`,
-                updatedBy: 'Auto-Assignment Dispatch Engine',
-              },
-            ],
-          };
-        }
-        return ord;
-      });
+    eligibleOrders.forEach((ord, idx) => {
+      const selectedRider = onlineRiders[idx % onlineRiders.length];
+      assignmentMap.set(ord.id, selectedRider);
+      assignedRiderIds.set(selectedRider.id, (assignedRiderIds.get(selectedRider.id) || 0) + 1);
     });
+
+    setOrders((prevOrders) =>
+      prevOrders.map((ord, idx) => {
+        const selectedRider = assignmentMap.get(ord.id);
+        if (!selectedRider) return ord;
+
+        const generated8DigitOtp =
+          ord.riderPickupCode8Digit ||
+          Math.floor(10000000 + Math.random() * 90000000).toString();
+
+        const updatedDispatch: ExpressShipmentDetails = {
+          fulfillmentType: 'rider',
+          carrier: 'Other',
+          awbNumber: `JE-LOCAL-${Date.now().toString().slice(-6)}-${idx + 1}`,
+          trackingUrl: `/delivery`,
+          assignedAt: nowIso,
+          dispatchedAt: undefined,
+          serviceType: 'same_day_hyperlocal',
+          riderId: selectedRider.id,
+          riderName: selectedRider.name,
+          riderPhone: selectedRider.phone,
+          riderVehicleNo: selectedRider.vehicleNo,
+          riderOtp: ord.dispatchDetails?.riderOtp || Math.floor(1000 + Math.random() * 9000).toString(),
+          isCod: ord.paymentMethod === 'cod',
+          codAmountToCollect: ord.paymentMethod === 'cod' ? ord.finalTotal : 0,
+          codCollectedStatus: ord.paymentMethod === 'cod' ? 'pending' : 'collected',
+        };
+
+        return {
+          ...ord,
+          orderStatus: 'assigned_to_delivery' as OrderStatus,
+          assignedDeliveryStaffId: selectedRider.id,
+          deliveryStaffName: selectedRider.name,
+          assignedRiderAt: nowIso,
+          riderPickupCode8Digit: generated8DigitOtp,
+          riderFlowStep: 'assigned',
+          dispatchDetails: updatedDispatch,
+          statusHistory: [
+            ...(ord.statusHistory || []),
+            {
+              status: 'assigned_to_delivery' as OrderStatus,
+              timestamp: nowIso,
+              note: `Order auto-assigned to rider ${selectedRider.name} (${selectedRider.vehicleNo}). Awaiting Rider Dispatch OTP verification at handover.`,
+              updatedBy: 'Auto-Assignment Dispatch Engine',
+            },
+          ],
+        };
+      })
+    );
 
     setRidersList((prev) =>
       prev.map((r) => {
-        if (!r.isOnline) return r;
+        const added = assignedRiderIds.get(r.id) || 0;
+        if (added === 0) return r;
         return {
           ...r,
-          activeDeliveriesCount: r.activeDeliveriesCount + 1,
+          activeDeliveriesCount: r.activeDeliveriesCount + added,
           status: 'on_delivery',
         };
       })
@@ -15541,8 +16179,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     return {
       success: true,
-      message: `Auto-assigned ${assignedCount} order(s) one-by-one to online riders!`,
-      count: assignedCount,
+      message: `Auto-assigned ${eligibleOrders.length} order(s) to online riders. Ask riders for their 8-digit OTP to mark Dispatched.`,
+      count: eligibleOrders.length,
     };
   };
 
@@ -22752,6 +23390,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   };
 
+  const syncOrdersFromStorage = () => {
+    try {
+      const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}orders`);
+      if (!saved) return { success: true, updatedCount: 0 };
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return { success: false, updatedCount: 0 };
+      setOrders(parsed);
+      return { success: true, updatedCount: parsed.length };
+    } catch {
+      return { success: false, updatedCount: 0 };
+    }
+  };
+
   const updateRiderOrderStep = (params: {
     orderId: string;
     nextStep: RiderFlowStep;
@@ -22766,6 +23417,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const targetOrder = orders.find((o) => o.id === params.orderId);
     if (!targetOrder) {
       return { success: false, message: 'Order not found.' };
+    }
+
+    // Strictly block rider from starting delivery or advancing past counter pickup until Store Counter enters Rider OTP & marks Dispatched
+    const isAdvancingPastCounter =
+      params.nextStep !== 'assigned' && params.nextStep !== 'pickup_counter';
+    const isCounterDispatchVerified = Boolean(
+      targetOrder.counterDispatchedToRiderAt ||
+        targetOrder.orderStatus === 'out_for_delivery' ||
+        targetOrder.orderStatus === 'delivered'
+    );
+    if (isAdvancingPastCounter && !isCounterDispatchVerified) {
+      return {
+        success: false,
+        message:
+          'Waiting for Store Counter to enter your 8-digit OTP and mark this order Dispatched. Tap Refresh Status once the store confirms.',
+      };
     }
 
     const nowIso = new Date().toISOString();
@@ -22813,10 +23480,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               ? 'verified_paid'
               : o.paymentStatus,
           packetId: ensuredPacketId,
-          counterDispatchedToRiderAt:
-            params.nextStep !== 'assigned' && params.nextStep !== 'pickup_counter'
-              ? o.counterDispatchedToRiderAt || nowIso
-              : o.counterDispatchedToRiderAt,
+          counterDispatchedToRiderAt: o.counterDispatchedToRiderAt,
           riderDispatchedAt: hasDispatched ? o.riderDispatchedAt || nowIso : o.riderDispatchedAt,
           riderVerifiedPacketLast4: hasDispatched ? true : o.riderVerifiedPacketLast4,
           riderVerifiedPacketAt: hasDispatched
@@ -26090,6 +26754,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createStoreStaffAccount,
         approveStaffAccountByAdmin,
         rejectStaffAccountByAdmin,
+        internalStaffApplications,
+        getNextAutoEmployeeId,
+        submitInternalStaffApplication,
+        approveInternalStaffApplication,
+        rejectInternalStaffApplication,
         updateStoreStaffAccount,
         deleteStoreStaffAccount,
         toggleMarketingStaffAccess,
@@ -26618,6 +27287,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         completeCustomerCounterPickup,
         dispatchOrderToRiderAtCounter,
         verifyRiderPacketLast4AndStartDelivery,
+        syncOrdersFromStorage,
         updateRiderOrderStep,
         customerChatSessions,
         escalateChatToExecutive,

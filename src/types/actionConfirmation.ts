@@ -66,6 +66,8 @@ export interface ConfirmActionOptions<T = unknown> {
   errorMessage?: string;
   /** Suppress success toast if the caller already renders an inline banner (errors still surface) */
   silentSuccess?: boolean;
+  /** Optional mandatory acknowledgement checkbox text shown before YES can be clicked */
+  acknowledgementText?: string;
   /** Async or sync mutation handler executed ONLY after YES is clicked */
   onConfirm: () => Promise<T> | T;
   /** Optional callback executed immediately when user clicks NO / Escape / backdrop */

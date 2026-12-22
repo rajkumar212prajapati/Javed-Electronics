@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { ShareOtpReveal } from '../common/ShareOtpReveal';
 import { formatINR } from '../../utils/currency';
 import { generateWhatsAppOrderMessage, getWhatsAppClickToChatUrl } from '../../utils/whatsapp';
 import { getSafeExternalUrl, openSafeExternalUrl } from '../../utils/safeUrl';
@@ -888,9 +889,13 @@ export const OrderTrackingModal: React.FC = () => {
                     {activeOrder.deliveryType !== 'store_pickup' &&
                       activeOrder.orderStatus !== 'delivered' &&
                       (activeOrder.deliveryCode || activeOrder.dispatchDetails?.riderOtp) && (
-                        <span className="text-xs font-mono font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
-                          PIN: {activeOrder.deliveryCode || activeOrder.dispatchDetails?.riderOtp}
-                        </span>
+                        <ShareOtpReveal
+                          otp={activeOrder.deliveryCode || activeOrder.dispatchDetails?.riderOtp || ''}
+                          orderId={activeOrder.id}
+                          role="customer"
+                          otpType="delivery_handover"
+                          variant="compact"
+                        />
                       )}
                   </div>
                 </div>
@@ -1123,19 +1128,14 @@ export const OrderTrackingModal: React.FC = () => {
                           </span>
                         </div>
                       ) : (
-                        <>
-                          <div>
-                            <span className="text-[10px] font-extrabold uppercase text-emerald-800 block">
-                              Your 8-Digit Store Counter Pickup Code
-                            </span>
-                            <span className="text-[11px] text-slate-600">
-                              Give this 8-digit code to the Store Team at {activeOrder.pickupCounterNumber || 'Counter #1'}, complete payment, and pick up your order.
-                            </span>
-                          </div>
-                          <span className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-mono text-base font-black tracking-widest self-start sm:self-center">
-                            {activeOrder.customerPickupCode8Digit || '84920173'}
-                          </span>
-                        </>
+                        <ShareOtpReveal
+                          otp={activeOrder.customerPickupCode8Digit || '84920173'}
+                          orderId={activeOrder.id}
+                          role="customer"
+                          otpType="store_pickup"
+                          label="Your 8-Digit Store Counter Pickup Code"
+                          description={`Tap Share OTP and confirm consent to reveal your pickup code for ${activeOrder.pickupCounterNumber || 'Counter #1'}.`}
+                        />
                       )}
                     </div>
                   </div>

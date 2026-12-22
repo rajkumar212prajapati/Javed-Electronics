@@ -8,11 +8,13 @@ import {
   Flame,
   FolderTree,
   Globe,
+  Headphones,
   KeyRound,
   Layers,
   LayoutDashboard,
   LogOut,
   MapPin,
+  Megaphone,
   Menu,
   MessageSquare,
   Package,
@@ -28,6 +30,7 @@ import {
   Store,
   Tag,
   Truck,
+  Users,
   X,
 } from 'lucide-react';
 import { Order, Outlet, Product } from '../../types';
@@ -87,8 +90,8 @@ interface ResolvedMainMenu {
  */
 const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
   {
-    id: 'control_tower',
-    label: 'Control tower',
+    id: 'command_orders',
+    label: 'Command & Orders',
     subMenus: [
       {
         id: 'sub_overview',
@@ -102,12 +105,17 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
         icon: Package,
         miniMenus: [
           { id: 'orders', label: 'All orders', keywords: ['orders', 'sales', 'invoices', 'customer', 'dispatch'] },
+          {
+            id: 'store_order_view_panel',
+            label: 'Order View Panel (Read-Only)',
+            keywords: ['order panel', 'view only', 'read only', 'store order', 'search order', 'picker', 'rider', 'timestamp'],
+          },
           { id: 'returns_refunds', label: 'Returns & refunds', keywords: ['returns', 'refunds', 'rto', 'exchange'] },
         ],
       },
       {
-        id: 'sub_store_ops',
-        label: 'Store operations',
+        id: 'sub_store_counter',
+        label: 'Store counter & services',
         icon: Store,
         miniMenus: [
           { id: 'pos', label: 'POS checkout', keywords: ['pos', 'register', 'billing', 'walk-in', 'counter'] },
@@ -115,9 +123,53 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
           { id: 'service_store_hub', label: 'Service store & desk', keywords: ['service', 'repair', 'technician', 'tickets', 'quotation'] },
         ],
       },
+    ],
+  },
+  {
+    id: 'catalogue_pricing',
+    label: 'Catalogue & Pricing',
+    subMenus: [
       {
-        id: 'sub_fulfillment_sla',
-        label: 'Fulfillment & SLA',
+        id: 'sub_products_costing',
+        label: 'Products & costing',
+        icon: Tag,
+        miniMenus: [
+          { id: 'products', label: 'Products', keywords: ['products', 'sku', 'ean', 'catalogue', 'items'] },
+          { id: 'cost_manage_engine', label: 'Cost & P&L engine', keywords: ['cost', 'pnl', 'margin', 'profit', 'pricing'] },
+          { id: 'sku_bundles_suggestions', label: 'SKU bundles & combos', keywords: ['bundle', 'combo', 'relisting'] },
+        ],
+      },
+      {
+        id: 'sub_categories_commissions',
+        label: 'Categories & commissions',
+        icon: FolderTree,
+        miniMenus: [
+          {
+            id: 'categories_master',
+            label: 'Categories & formats',
+            keywords: ['categories', 'taxonomy', 'department', 'format', 'attributes', 'listing', 'approval'],
+          },
+          { id: 'service_categories_master', label: 'Service commissions', keywords: ['service', 'commission', 'rates'] },
+        ],
+      },
+      {
+        id: 'sub_studio_approvals',
+        label: 'Studio & approvals',
+        icon: Sparkles,
+        miniMenus: [
+          { id: 'ai_assistant', label: 'Catalogue uploader', keywords: ['uploader', 'bulk', 'assistant', 'studio'] },
+          { id: 'approvals_queue', label: 'Approvals queue', keywords: ['approval', 'pending', 'moderation', 'review'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'warehouse_logistics',
+    label: 'Warehouse & Logistics',
+    subMenus: [
+      {
+        id: 'sub_fulfillment_wms',
+        label: 'Fulfillment & WMS',
         icon: Activity,
         miniMenus: [
           { id: 'wms_coco', label: 'FullfilmentOS (WMS)', keywords: ['wms', 'pick', 'pack', 'bin', 'dark store', 'coco'] },
@@ -126,61 +178,9 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
           { id: 'sop_sla', label: 'SOP & SLA matrix', keywords: ['sop', 'sla', 'delivery', 'breach', 'matrix'] },
         ],
       },
-    ],
-  },
-  {
-    id: 'catalog_merchandising',
-    label: 'Catalog & stock',
-    subMenus: [
       {
-        id: 'sub_products_pricing',
-        label: 'Products & pricing',
-        icon: Tag,
-        miniMenus: [
-          { id: 'products', label: 'Products', keywords: ['products', 'sku', 'ean', 'catalogue', 'items'] },
-          { id: 'cost_manage_engine', label: 'Cost & P&L engine', keywords: ['cost', 'pnl', 'margin', 'profit', 'pricing'] },
-          { id: 'sku_bundles_suggestions', label: 'SKU bundles & combos', keywords: ['bundle', 'combo', 'relisting'] },
-          { id: 'volumetric_calc', label: 'Volumetric calculator', keywords: ['volumetric', 'weight', 'dimensions', 'shipping'] },
-        ],
-      },
-      {
-        id: 'sub_categories_formats',
-        label: 'Categories & formats',
-        icon: FolderTree,
-        miniMenus: [
-          { id: 'categories_master', label: 'Categories', keywords: ['categories', 'taxonomy', 'department'] },
-          { id: 'categories_mgmt', label: 'Category formats', keywords: ['format', 'attributes', 'listing'] },
-          { id: 'service_categories_master', label: 'Service commissions', keywords: ['service', 'commission', 'rates'] },
-        ],
-      },
-      {
-        id: 'sub_studio_approvals',
-        label: 'Catalogue studio',
-        icon: Sparkles,
-        miniMenus: [
-          { id: 'ai_assistant', label: 'Catalogue uploader', keywords: ['uploader', 'bulk', 'assistant', 'studio'] },
-          { id: 'approvals_queue', label: 'Approvals queue', keywords: ['approval', 'pending', 'moderation', 'review'] },
-        ],
-      },
-      {
-        id: 'sub_deals_promos',
-        label: 'Deals & sales',
-        icon: Flame,
-        miniMenus: [
-          { id: 'hero_banners_playlists', label: 'Hero banners & playlists', keywords: ['hero', 'banner', 'slider', 'playlist', 'product list', 'upload'] },
-          { id: 'maha_sale_campaigns', label: 'Maha sale slots', keywords: ['maha', 'sale', 'deals', 'flash'] },
-          { id: 'promotional_pages', label: 'Promotion sale', keywords: ['promo', 'banners', 'je assured', 'video'] },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'warehouse_logistics',
-    label: 'Warehouse & logistics',
-    subMenus: [
-      {
-        id: 'sub_inventory_transfers',
-        label: 'Inventory & transfers',
+        id: 'sub_inventory_barcodes',
+        label: 'Inventory & barcodes',
         icon: Layers,
         miniMenus: [
           { id: 'inventory', label: 'Inventory & stock', keywords: ['inventory', 'stock', 'quantity', 'adjust'] },
@@ -189,7 +189,7 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
         ],
       },
       {
-        id: 'sub_supply_hub',
+        id: 'sub_supply_hubs',
         label: 'Supply chain & hubs',
         icon: Boxes,
         miniMenus: [
@@ -198,23 +198,93 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
         ],
       },
       {
-        id: 'sub_delivery_coverage',
-        label: 'Delivery & coverage',
+        id: 'sub_shipping_geofencing',
+        label: 'Shipping & geofencing',
         icon: Truck,
         miniMenus: [
           { id: 'express_delivery', label: 'Express delivery', keywords: ['shiprocket', 'courier', 'express', 'awb'] },
           { id: 'delivery', label: 'Boundaries & pincodes', keywords: ['pincode', 'zone', 'radius', 'geofence', 'map'] },
+          { id: 'volumetric_calc', label: 'Volumetric calculator', keywords: ['volumetric', 'weight', 'dimensions', 'shipping'] },
         ],
       },
     ],
   },
   {
-    id: 'finance_expansion',
-    label: 'Finance & expansion',
+    id: 'marketing_storefront',
+    label: 'Marketing & Storefront',
     subMenus: [
       {
-        id: 'sub_accounting_tax',
-        label: 'Accounting & tax',
+        id: 'sub_sales_promotions',
+        label: 'Sales & promotions',
+        icon: Flame,
+        miniMenus: [
+          { id: 'hero_banners_playlists', label: 'Hero banners & playlists', keywords: ['hero', 'banner', 'slider', 'playlist', 'product list', 'upload'] },
+          { id: 'maha_sale_campaigns', label: 'Maha sale slots', keywords: ['maha', 'sale', 'deals', 'flash'] },
+          { id: 'promotional_pages', label: 'Promotion sale', keywords: ['promo', 'banners', 'je assured', 'video'] },
+          { id: 'campaigns', label: 'Festive campaigns', keywords: ['festive', 'campaign', 'diwali', 'holiday'] },
+        ],
+      },
+      {
+        id: 'sub_discounts_offers',
+        label: 'Discounts & offers',
+        icon: Percent,
+        miniMenus: [
+          { id: 'bulk_discounts', label: 'Bulk discounts', keywords: ['bulk', 'tier', 'wholesale', 'discount'] },
+          { id: 'coupons_referrals', label: 'Coupons & referrals', keywords: ['coupon', 'cashback', 'referral', 'je cash'] },
+        ],
+      },
+      {
+        id: 'sub_growth_affiliate',
+        label: 'Growth & affiliate',
+        icon: Megaphone,
+        miniMenus: [
+          { id: 'influencer_affiliate', label: 'Influencer & affiliate', keywords: ['influencer', 'affiliate', 'referral', 'commission', 'payout', 'creator', 'links', 'leaderboard'] },
+          { id: 'seo_marketing', label: 'SEO & crawler', keywords: ['seo', 'backlink', 'sitemap', 'meta'] },
+        ],
+      },
+      {
+        id: 'sub_storefront_app',
+        label: 'Storefront & app',
+        icon: Globe,
+        miniMenus: [
+          { id: 'homepage_builder', label: 'Homepage builder', keywords: ['homepage', 'cms', 'layout', 'sections'] },
+          { id: 'branding', label: 'Branding & theme', keywords: ['brand', 'logo', 'theme', 'colors'] },
+          { id: 'pwa_twa_app', label: 'Play Store app (PWA)', keywords: ['pwa', 'twa', 'android', 'play store', 'app'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'crm_support',
+    label: 'CRM & Support',
+    subMenus: [
+      {
+        id: 'sub_whatsapp_crm',
+        label: 'WhatsApp CRM',
+        icon: MessageSquare,
+        directTabId: 'whatsapp_crm',
+      },
+      {
+        id: 'sub_chat_ai_support',
+        label: 'Chat & AI support',
+        icon: Headphones,
+        directTabId: 'studio_live_chat',
+      },
+      {
+        id: 'sub_team_permissions',
+        label: 'StudioOS team permissions',
+        icon: KeyRound,
+        directTabId: 'marketing_staff',
+      },
+    ],
+  },
+  {
+    id: 'finance_expansion',
+    label: 'Finance & Expansion',
+    subMenus: [
+      {
+        id: 'sub_accounting_payments',
+        label: 'Accounting & payments',
         icon: Receipt,
         miniMenus: [
           { id: 'payouts', label: 'Payouts & ledger', keywords: ['payout', 'ledger', 'settlement', 'd+7'] },
@@ -223,75 +293,55 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
         ],
       },
       {
-        id: 'sub_offers_discounts',
-        label: 'Discounts & coupons',
-        icon: Percent,
-        miniMenus: [
-          { id: 'bulk_discounts', label: 'Bulk discounts', keywords: ['bulk', 'tier', 'wholesale', 'discount'] },
-          { id: 'coupons_referrals', label: 'Coupons & referrals', keywords: ['coupon', 'cashback', 'referral', 'je cash'] },
-        ],
-      },
-      {
-        id: 'sub_franchise_expansion',
-        label: 'Franchise & expansion',
+        id: 'sub_expansion_franchise',
+        label: 'Expansion & franchise',
         icon: Building2,
         miniMenus: [
           { id: 'business_expansion', label: 'Dark store planning', keywords: ['dark store', 'expansion', 'investment', 'capex', 'roi', 'fofo', 'foco', 'coco'] },
-          { id: 'franchise', label: 'Franchise contracts', keywords: ['franchise', 'agreement', 'contract'] },
-          { id: 'ownership_models', label: 'Ownership models', keywords: ['ownership', 'coco', 'fofo', 'foco', 'model'] },
+          {
+            id: 'franchise',
+            label: 'Franchise & ownership',
+            keywords: ['franchise', 'agreement', 'contract', 'ownership', 'coco', 'fofo', 'foco', 'model'],
+          },
         ],
       },
     ],
   },
   {
-    id: 'growth_crm',
-    label: 'Growth & CRM',
+    id: 'hr_people',
+    label: 'HR & People',
     subMenus: [
       {
-        id: 'sub_crm_support',
-        label: 'CRM & live support',
-        icon: MessageSquare,
-        miniMenus: [
-          { id: 'whatsapp_crm', label: 'WhatsApp CRM', keywords: ['whatsapp', 'crm', 'campaigns', 'templates', 'inbox'] },
-          { id: 'studio_live_chat', label: 'Executive live chat', keywords: ['chat', 'live', 'support', 'executive'] },
-          { id: 'chatbot_ai', label: 'Chatbot AI & training', keywords: ['chatbot', 'bot', 'ai', 'training'] },
-          { id: 'marketing_staff', label: 'StudioOS executives', keywords: ['staff', 'marketing', 'executives', 'team'] },
-        ],
+        id: 'sub_hr_onboarding',
+        label: 'HR onboarding & KYC',
+        icon: Users,
+        directTabId: 'hr_onboarding_transfers',
       },
       {
-        id: 'sub_storefront_marketing',
-        label: 'Storefront & marketing',
-        icon: Globe,
-        miniMenus: [
-          { id: 'influencer_affiliate', label: 'Influencer & affiliate', keywords: ['influencer', 'affiliate', 'referral', 'commission', 'payout', 'creator', 'links', 'leaderboard'] },
-          { id: 'campaigns', label: 'Festive campaigns', keywords: ['festive', 'campaign', 'diwali', 'holiday'] },
-          { id: 'homepage_builder', label: 'Homepage builder', keywords: ['homepage', 'cms', 'layout', 'sections'] },
-          { id: 'seo_marketing', label: 'SEO & crawler', keywords: ['seo', 'backlink', 'sitemap', 'meta'] },
-          { id: 'branding', label: 'Branding & theme', keywords: ['brand', 'logo', 'theme', 'colors'] },
-          { id: 'pwa_twa_app', label: 'Play Store app (PWA)', keywords: ['pwa', 'twa', 'android', 'play store', 'app'] },
-        ],
+        id: 'sub_store_logins',
+        label: 'User & staff logins',
+        icon: KeyRound,
+        directTabId: 'store_logins',
       },
     ],
   },
   {
-    id: 'security_settings',
-    label: 'Security & settings',
+    id: 'security_system',
+    label: 'Security & System',
     subMenus: [
       {
-        id: 'sub_access_governance',
+        id: 'sub_access_risk',
         label: 'Access & risk',
         icon: ShieldCheck,
         miniMenus: [
-          { id: 'store_logins', label: 'User & staff logins', keywords: ['users', 'staff', 'logins', 'accounts'] },
-          { id: 'hr_onboarding_transfers', label: 'HR onboarding, KYC & transfers', keywords: ['hr', 'employee', 'kyc', 'bank', 'payout', 'transfer', 'onboarding', 'approval', 'role'] },
           { id: 'rbac_security', label: 'Role & access RBAC', keywords: ['rbac', 'roles', 'permissions', 'security'] },
           { id: 'authenticator_qr', label: 'Authenticator QR (2FA)', keywords: ['2fa', 'totp', 'authenticator', 'qr'] },
           { id: 'fraud_shield', label: 'Fraud shield & risk', keywords: ['fraud', 'risk', 'incidents', 'block'] },
         ],
       },
       {
-        id: 'sub_system_compliance',
-        label: 'System & compliance',
+        id: 'sub_store_system',
+        label: 'Store & system setup',
         icon: Settings,
         miniMenus: [
           { id: 'my_store', label: 'My store profile', keywords: ['store', 'profile', 'details', 'hours'] },
@@ -642,6 +692,28 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
     setOpenSubIds((prev) => ({ ...prev, [subId]: !prev[subId] }));
   };
 
+  const handleExpandAll = () => {
+    const nextMain: Record<string, boolean> = {};
+    const nextSub: Record<string, boolean> = {};
+    for (const main of menuTree) {
+      nextMain[main.id] = true;
+      for (const sub of main.subMenus) {
+        if (!sub.directTabId) nextSub[sub.id] = true;
+      }
+    }
+    setOpenMainIds(nextMain);
+    setOpenSubIds(nextSub);
+  };
+
+  const handleCollapseAll = () => {
+    const nextMain: Record<string, boolean> = {};
+    for (const main of menuTree) {
+      nextMain[main.id] = false;
+    }
+    setOpenMainIds(nextMain);
+    setOpenSubIds({});
+  };
+
   const handleSelectLeaf = (tabId: string) => {
     onSelectTab(tabId);
     setMobileOpen(false);
@@ -779,6 +851,30 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
                 </button>
               )}
             </div>
+            {!effectiveMenuQuery && menuTree.length > 0 && (
+              <div className="mt-2 flex items-center justify-between px-0.5 text-[10.5px] text-[#758A82]">
+                <span className="tabular-nums">
+                  {menuTree.length} {menuTree.length === 1 ? 'category' : 'categories'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExpandAll}
+                    className="hover:text-[#D5E1DC] transition-colors cursor-pointer"
+                  >
+                    Expand all
+                  </button>
+                  <span className="opacity-30">|</span>
+                  <button
+                    type="button"
+                    onClick={handleCollapseAll}
+                    className="hover:text-[#D5E1DC] transition-colors cursor-pointer"
+                  >
+                    Collapse all
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -794,29 +890,41 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
               </div>
             )
           ) : (
-            filteredMenuTree.map((main) => {
+            filteredMenuTree.map((main, mainIndex) => {
               const isSearching = Boolean(effectiveMenuQuery);
               const isMainOpen = isSearching || Boolean(openMainIds[main.id]);
               const mainHasActive = activePath?.main.id === main.id;
+              const categoryModuleCount = main.subMenus.reduce(
+                (total, sub) => total + (sub.directTabId ? 1 : sub.miniMenus.length),
+                0
+              );
 
               return (
-                <div key={main.id} className="space-y-0.5">
-                  {/* Level 1: Main Menu Dropdown Header */}
+                <div
+                  key={main.id}
+                  className={`space-y-0.5 ${mainIndex > 0 ? 'pt-2.5 border-t border-white/[0.07]' : ''}`}
+                >
+                  {/* Level 1: Main Menu Category Header */}
                   {!collapsed ? (
                     <button
                       type="button"
                       onClick={() => toggleMainMenu(main.id)}
                       aria-expanded={isMainOpen}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[11.5px] font-medium transition-colors cursor-pointer ${
-                        mainHasActive ? 'text-[#B5C6BF]' : 'text-[#73877F] hover:text-[#AEBDB7]'
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-[11px] font-semibold uppercase tracking-[0.06em] transition-colors cursor-pointer ${
+                        mainHasActive ? 'text-[#C8DBD3]' : 'text-[#73877F] hover:text-[#AEBDB7]'
                       }`}
                     >
                       <span className="truncate">{main.label}</span>
-                      {isMainOpen ? (
-                        <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                      )}
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-white/[0.05] text-[#8DA39B]">
+                          {categoryModuleCount}
+                        </span>
+                        {isMainOpen ? (
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                        )}
+                      </span>
                     </button>
                   ) : (
                     <div className="h-px bg-white/[0.07] my-2 mx-1" />

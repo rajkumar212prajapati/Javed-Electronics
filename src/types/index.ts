@@ -12,6 +12,7 @@ export * from './serviceStore';
 export * from './smartBundle';
 export * from './rbac';
 export * from './influencerAffiliate';
+export * from './internalRegistration';
 
 export type Role = 
   | 'customer'
@@ -225,6 +226,7 @@ export interface UserProfile {
   whatsappNumber?: string;
   email: string;
   role: Role;
+  employeeCode?: string;
   storeId?: string;
   posCounterCode?: string;
   referralCode: string;
@@ -289,6 +291,7 @@ export interface UserAccount {
   whatsappNumber?: string;
   password?: string;
   role: Role;
+  employeeCode?: string;
   outletId?: string;
   outletName?: string;
   posCounterCode?: string;
@@ -1336,6 +1339,7 @@ export interface StoreSettings {
   packerAssignmentTimeoutMinutes?: number;
   onlyAssignOnDutyPackers?: boolean;
   autoAssignLocalToRider?: boolean;
+  manualAssignRiderEnabled?: boolean;
   riderAssignmentTimeoutMinutes?: number;
   onlyAssignOnDutyRiders?: boolean;
   expressShipmentPopupEnabled?: boolean;

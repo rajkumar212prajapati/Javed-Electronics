@@ -3,6 +3,8 @@ import { Order, RiderFlowStep } from '../../types';
 import { InHouseRider as Rider } from '../../data/mockDeliveryPartners';
 import { formatINR } from '../../utils/currency';
 import { useStore } from '../../context/StoreContext';
+import { useActionConfirmation } from '../../context/ActionConfirmationContext';
+import { ShareOtpReveal } from '../common/ShareOtpReveal';
 import { cleanCustomerName } from '../../utils/cleaners';
 import { isOrderEligibleForOpenBox } from '../../utils/openBoxDelivery';
 import { RiderOrderRouteMap } from './RiderOrderRouteMap';
@@ -27,6 +29,8 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  RefreshCw,
+  Clock,
 } from 'lucide-react';
 
 interface RiderAssignedOrderFullScreenProps {
@@ -72,13 +76,22 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
   const {
     settings,
     products,
-    dispatchOrderToRiderAtCounter,
+    syncOrdersFromStorage,
     updateRiderOrderStep,
     completeDelivery,
     requestDeliveryApprovalWithoutOtp,
     requestOrderRto,
     outlets,
   } = useStore();
+  const { confirmAction } = useActionConfirmation();
+  const [refreshMessage, setRefreshMessage] = useState<{ type: 'info' | 'success'; text: string } | null>(null);
+  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
+
+  const isCounterDispatchAccepted = Boolean(
+    order.counterDispatchedToRiderAt ||
+      order.orderStatus === 'out_for_delivery' ||
+      order.orderStatus === 'delivered'
+  );
 
   const resolveOrderItemImage = (item: Order['items'][number]) => {
     if (item.image && item.image.trim()) return item.image;
@@ -205,47 +218,93 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
   const isOtpApprovalPending =
     order.otpBypassRequest?.status === 'pending_approval' || otpRequestSubmitted;
 
-  // Handlers for strict one-by-one progression
+  // Handlers for strict one-by-one progression (every step requires consent & acknowledgement)
   const handleStep1Accept = () => {
     setStepError(null);
-    updateRiderOrderStep({
-      orderId: order.id,
-      nextStep: 'pickup_counter',
-      riderName: rider.name,
+    void confirmAction({
+      action: `accept order ${order.id} and proceed to store counter pickup`,
+      module: 'delivery_dispatch',
+      targetId: order.id,
+      acknowledgementText:
+        'I consent and acknowledge accepting this assigned order and heading to the store counter to verify handover.',
+      onConfirm: () => {
+        const res = updateRiderOrderStep({
+          orderId: order.id,
+          nextStep: 'pickup_counter',
+          riderName: rider.name,
+        });
+        return res;
+      },
     });
   };
 
-  const handleStep2ConfirmCounterPickup = () => {
+  const handleRefreshCounterStatus = () => {
+    setIsRefreshingStatus(true);
     setStepError(null);
-    if (!order.counterDispatchedToRiderAt) {
-      dispatchOrderToRiderAtCounter({
-        orderId: order.id,
-        code8Digit: order.riderPickupCode8Digit || '63819204',
-        staffName: 'Store Counter',
-      });
+    syncOrdersFromStorage();
+    window.setTimeout(() => {
+      setIsRefreshingStatus(false);
+      if (isCounterDispatchAccepted) {
+        setRefreshMessage({
+          type: 'success',
+          text: 'OTP accepted by store counter! Order is Dispatched — you can now start delivery.',
+        });
+      } else {
+        setRefreshMessage({
+          type: 'info',
+          text: 'Still waiting for store counter to enter your 8-digit OTP and mark this order Dispatched.',
+        });
+      }
+    }, 300);
+  };
+
+  const handleStep2StartDelivery = () => {
+    setStepError(null);
+    if (!isCounterDispatchAccepted) {
+      setStepError(
+        'Cannot start delivery yet. Share your 8-digit OTP with the store counter and wait for them to mark Dispatched, then tap Refresh Status.'
+      );
+      return;
     }
-    updateRiderOrderStep({
-      orderId: order.id,
-      nextStep: 'mark_dispatched',
-      riderName: rider.name,
+    void confirmAction({
+      action: `start delivery for dispatched order ${order.id}`,
+      module: 'delivery_dispatch',
+      targetId: order.id,
+      acknowledgementText:
+        'I confirm the store counter has accepted my OTP, handed over the sealed parcel, and I acknowledge starting delivery now.',
+      onConfirm: () => {
+        const res = updateRiderOrderStep({
+          orderId: order.id,
+          nextStep: 'arrived_customer',
+          riderName: rider.name,
+        });
+        if (!res.success) setStepError(res.message);
+        return res;
+      },
     });
   };
 
   const handleStep2bMarkDispatched = () => {
-    setStepError(null);
-    updateRiderOrderStep({
-      orderId: order.id,
-      nextStep: 'arrived_customer',
-      riderName: rider.name,
-    });
+    handleStep2StartDelivery();
   };
 
   const handleStep3ArrivedAtCustomer = () => {
     setStepError(null);
-    updateRiderOrderStep({
-      orderId: order.id,
-      nextStep: isCodOrder ? 'cod_collected' : 'product_pod',
-      riderName: rider.name,
+    void confirmAction({
+      action: `confirm arrival at customer address for order ${order.id}`,
+      module: 'delivery_dispatch',
+      targetId: order.id,
+      acknowledgementText:
+        'I confirm I have arrived at the customer delivery address for this order.',
+      onConfirm: () => {
+        const res = updateRiderOrderStep({
+          orderId: order.id,
+          nextStep: isCodOrder ? 'cod_collected' : 'product_pod',
+          riderName: rider.name,
+        });
+        if (!res.success) setStepError(res.message);
+        return res;
+      },
     });
   };
 
@@ -285,13 +344,24 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
       return;
     }
     setStepError(null);
-    updateRiderOrderStep({
-      orderId: order.id,
-      nextStep: 'product_pod',
-      riderName: rider.name,
-      collectedAmount: Number(collectedAmount),
-      paymentMethodCollected,
-      paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
+    void confirmAction({
+      action: `record COD payment (${formatINR(Number(collectedAmount))} via ${paymentMethodCollected === 'doorstep_upi_qr' ? 'UPI QR' : 'Cash'}) for order ${order.id}`,
+      module: 'delivery_dispatch',
+      targetId: order.id,
+      acknowledgementText:
+        'I confirm I have collected the exact COD amount from the customer and am responsible for depositing it against this assigned order.',
+      onConfirm: () => {
+        const res = updateRiderOrderStep({
+          orderId: order.id,
+          nextStep: 'product_pod',
+          riderName: rider.name,
+          collectedAmount: Number(collectedAmount),
+          paymentMethodCollected,
+          paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
+        });
+        if (!res.success) setStepError(res.message);
+        return res;
+      },
     });
   };
 
@@ -320,13 +390,24 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
       return;
     }
     setStepError(null);
-    updateRiderOrderStep({
-      orderId: order.id,
-      nextStep: 'final_action',
-      riderName: rider.name,
-      podImageUrl,
-      receiverName: receiverName.trim() || cleanCustomerName(order.customer.name),
-      note: podNote.trim() || 'Product POD captured',
+    void confirmAction({
+      action: `save Product POD photo for order ${order.id}`,
+      module: 'delivery_dispatch',
+      targetId: order.id,
+      acknowledgementText:
+        'I confirm this Product POD photo clearly shows the handed-over order package.',
+      onConfirm: () => {
+        const res = updateRiderOrderStep({
+          orderId: order.id,
+          nextStep: 'final_action',
+          riderName: rider.name,
+          podImageUrl,
+          receiverName: receiverName.trim() || cleanCustomerName(order.customer.name),
+          note: podNote.trim() || 'Product POD captured',
+        });
+        if (!res.success) setStepError(res.message);
+        return res;
+      },
     });
   };
 
@@ -370,24 +451,34 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
       setStepError('Product POD photo is compulsory when customer denies OTP.');
       return;
     }
-    const res = requestDeliveryApprovalWithoutOtp({
-      orderId: order.id,
-      riderId: rider.id,
-      riderName: rider.name,
-      riderPhone: rider.phone,
-      podImageUrl: resolvedPod,
-      note: podNote || 'Customer denied OTP. Compulsory POD attached.',
-      collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
-      paymentMethodCollected,
+    void confirmAction({
+      action: `request store approval without customer OTP for order ${order.id}`,
+      module: 'delivery_dispatch',
+      targetId: order.id,
+      acknowledgementText:
+        'I confirm the customer denied sharing the OTP and the attached POD photo is genuine.',
+      onConfirm: () => {
+        const res = requestDeliveryApprovalWithoutOtp({
+          orderId: order.id,
+          riderId: rider.id,
+          riderName: rider.name,
+          riderPhone: rider.phone,
+          podImageUrl: resolvedPod,
+          note: podNote || 'Customer denied OTP. Compulsory POD attached.',
+          collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
+          paymentMethodCollected,
+        });
+        if (!res.success) {
+          setStepError(res.message);
+          return res;
+        }
+        setStepError(null);
+        setOtpError(null);
+        setCustomerDeniedOtp(true);
+        setOtpRequestSubmitted(true);
+        return res;
+      },
     });
-    if (!res.success) {
-      setStepError(res.message);
-      return;
-    }
-    setStepError(null);
-    setOtpError(null);
-    setCustomerDeniedOtp(true);
-    setOtpRequestSubmitted(true);
   };
 
   const handleFinalMarkDelivered = () => {
@@ -396,22 +487,32 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
         setStepError('Product POD photo is compulsory when customer denies OTP.');
         return;
       }
-      const res = requestDeliveryApprovalWithoutOtp({
-        orderId: order.id,
-        riderId: rider.id,
-        riderName: rider.name,
-        riderPhone: rider.phone,
-        podImageUrl,
-        note: podNote || 'Customer denied OTP. Compulsory POD attached.',
-        collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
-        paymentMethodCollected,
+      void confirmAction({
+        action: `submit store approval request (customer denied OTP) for order ${order.id}`,
+        module: 'delivery_dispatch',
+        targetId: order.id,
+        acknowledgementText:
+          'I confirm the customer denied sharing the OTP and the attached POD photo is genuine.',
+        onConfirm: () => {
+          const res = requestDeliveryApprovalWithoutOtp({
+            orderId: order.id,
+            riderId: rider.id,
+            riderName: rider.name,
+            riderPhone: rider.phone,
+            podImageUrl,
+            note: podNote || 'Customer denied OTP. Compulsory POD attached.',
+            collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
+            paymentMethodCollected,
+          });
+          if (!res.success) {
+            setStepError(res.message);
+            return res;
+          }
+          setStepError(null);
+          setOtpRequestSubmitted(true);
+          return res;
+        },
       });
-      if (!res.success) {
-        setStepError(res.message);
-        return;
-      }
-      setStepError(null);
-      setOtpRequestSubmitted(true);
       return;
     }
 
@@ -420,39 +521,60 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
       return;
     }
 
-    completeDelivery(order.id, {
-      collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
-      paymentMethodCollected,
-      paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
-      receiverName: receiverName.trim() || cleanCustomerName(order.customer.name),
-      note: podNote.trim() || 'Delivered with OTP & Product POD',
-      podImageUrl,
-      deliveryPinEntered: otpDigits.join(''),
-      verifiedOtp: true,
+    void confirmAction({
+      action: `mark order ${order.id} as Delivered`,
+      module: 'delivery_dispatch',
+      targetId: order.id,
+      acknowledgementText:
+        'I confirm the customer OTP is verified and the order is physically delivered. Once marked Delivered, this status will be locked.',
+      onConfirm: () => {
+        completeDelivery(order.id, {
+          collectedAmount: isCodOrder ? Number(collectedAmount) : 0,
+          paymentMethodCollected,
+          paymentPodImageUrl: paymentMethodCollected === 'doorstep_upi_qr' ? paymentPodImageUrl : undefined,
+          receiverName: receiverName.trim() || cleanCustomerName(order.customer.name),
+          note: podNote.trim() || 'Delivered with OTP & Product POD',
+          podImageUrl,
+          deliveryPinEntered: otpDigits.join(''),
+          verifiedOtp: true,
+        });
+        onOrderCompleted(`Order ${order.id} marked delivered.`);
+        return { success: true, message: `Order ${order.id} marked delivered.` };
+      },
     });
-    onOrderCompleted(`Order ${order.id} marked delivered.`);
   };
 
   const handleFinalMarkRto = (e: React.FormEvent) => {
     e.preventDefault();
     const matchedReason = RTO_REASONS.find((r) => r.id === rtoReason);
-    const res = requestOrderRto(order.id, {
-      reason: rtoReason,
-      reasonText: matchedReason?.label || rtoReason,
-      notes: rtoNotes.trim(),
-      riderNotes: rtoNotes.trim() || matchedReason?.label || 'Returned by rider',
-      requestedAt: new Date().toISOString(),
-      requestedByRiderId: rider.id,
-      requestedByRiderName: rider.name,
-      riderId: rider.id,
-      riderName: rider.name,
-      status: 'pending_store_approval',
+    void confirmAction({
+      action: `submit RTO return request for order ${order.id}`,
+      module: 'delivery_dispatch',
+      targetId: order.id,
+      variant: 'danger',
+      acknowledgementText:
+        'I confirm the delivery could not be completed and I am returning the sealed parcel to the store counter.',
+      onConfirm: () => {
+        const res = requestOrderRto(order.id, {
+          reason: rtoReason,
+          reasonText: matchedReason?.label || rtoReason,
+          notes: rtoNotes.trim(),
+          riderNotes: rtoNotes.trim() || matchedReason?.label || 'Returned by rider',
+          requestedAt: new Date().toISOString(),
+          requestedByRiderId: rider.id,
+          requestedByRiderName: rider.name,
+          riderId: rider.id,
+          riderName: rider.name,
+          status: 'pending_store_approval',
+        });
+        if (res.success) {
+          onOrderCompleted(`RTO submitted for Order ${order.id}.`);
+        } else {
+          setStepError(res.message);
+        }
+        return res;
+      },
     });
-    if (res.success) {
-      onOrderCompleted(`RTO submitted for Order ${order.id}.`);
-    } else {
-      setStepError(res.message);
-    }
   };
 
   return (
@@ -617,7 +739,7 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
                 </div>
               )}
 
-              {/* STEP 2: PICKUP FOR COUNTER (SHOW ONLY COUNTER ID AND OTP CODE) */}
+              {/* STEP 2: PICKUP FOR COUNTER (MASKED OTP BEHIND SHARE OTP + WAIT FOR COUNTER DISPATCH) */}
               {currentStep === 'pickup_counter' && (
                 <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 text-center">
                   <div className="space-y-1.5 pb-4 border-b border-slate-100">
@@ -629,14 +751,49 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
                     </div>
                   </div>
 
-                  <div className="space-y-2 pt-1">
-                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-                      OTP Code
-                    </span>
-                    <div className="text-3xl font-black font-mono tracking-widest text-slate-900 bg-slate-50 py-4 px-5 rounded-xl border border-slate-200 inline-block">
-                      {order.riderPickupCode8Digit || '63819204'}
+                  <ShareOtpReveal
+                    otp={order.riderPickupCode8Digit || '63819204'}
+                    orderId={order.id}
+                    role="rider"
+                    otpType="dispatch_handover"
+                    variant="hero"
+                    label="Rider Dispatch Handover OTP"
+                    description="Tap Share OTP and confirm consent to reveal your 8-digit OTP. Give it to the store counter so they can mark this order Dispatched."
+                  />
+
+                  {isCounterDispatchAccepted ? (
+                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs flex items-start gap-2.5 text-left">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="block font-bold">OTP Accepted — Order Dispatched!</strong>
+                        <span>
+                          Store counter has verified your OTP and marked this order Dispatched. You can now tap &quot;Start Delivery&quot; below.
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2.5 text-left">
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="block font-bold">Waiting for Store Counter Dispatch</strong>
+                        <span>
+                          After you share your OTP at the counter, the store team will enter it and mark Dispatched. Tap <strong>Refresh Status</strong> below until OTP is accepted.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {refreshMessage && (
+                    <div
+                      className={`p-2.5 rounded-lg text-[11px] font-semibold border ${
+                        refreshMessage.type === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {refreshMessage.text}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1237,25 +1394,49 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
             )}
 
             {currentStep === 'pickup_counter' && (
-              <button
-                type="button"
-                onClick={handleStep2ConfirmCounterPickup}
-                className="w-full py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Confirm Counter Pickup</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
+              isCounterDispatchAccepted ? (
+                <button
+                  type="button"
+                  onClick={handleStep2StartDelivery}
+                  className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>Start Delivery</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isRefreshingStatus}
+                  onClick={handleRefreshCounterStatus}
+                  className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-70 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isRefreshingStatus ? 'animate-spin' : ''}`} />
+                  <span>{isRefreshingStatus ? 'Checking Dispatch Status...' : 'Refresh Status (Waiting for Store OTP)'}</span>
+                </button>
+              )
             )}
 
             {currentStep === 'mark_dispatched' && (
-              <button
-                type="button"
-                onClick={handleStep2bMarkDispatched}
-                className="w-full py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Mark Dispatched</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
+              isCounterDispatchAccepted ? (
+                <button
+                  type="button"
+                  onClick={handleStep2bMarkDispatched}
+                  className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>Start Delivery</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isRefreshingStatus}
+                  onClick={handleRefreshCounterStatus}
+                  className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-70 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isRefreshingStatus ? 'animate-spin' : ''}`} />
+                  <span>{isRefreshingStatus ? 'Checking Dispatch Status...' : 'Refresh Status (Waiting for Store OTP)'}</span>
+                </button>
+              )
             )}
 
             {currentStep === 'arrived_customer' && (

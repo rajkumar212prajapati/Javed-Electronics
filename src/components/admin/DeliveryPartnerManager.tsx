@@ -1548,7 +1548,7 @@ export const DeliveryPartnerManager: React.FC = () => {
                           )}
                         </td>
                         <td className="py-3 px-3 font-mono text-[11px] text-slate-600">
-                          {dispatch?.awbNumber || (dispatch?.riderOtp ? `OTP: ${dispatch.riderOtp}` : '—')}
+                          {dispatch?.awbNumber || (dispatch?.riderOtp ? 'OTP Protected' : '—')}
                         </td>
                         <td className="py-3 px-3 text-center">
                           <span
