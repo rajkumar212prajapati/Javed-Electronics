@@ -222,6 +222,14 @@ const AppContent: React.FC = () => {
     return extractPlaylistSlugFromUrl(`${window.location.pathname}${window.location.hash}`);
   });
 
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = React.useState(false);
+
+  React.useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   React.useEffect(() => {
     void testConnection();
     const unsub = subscribeFirebaseAuthState(() => {
@@ -599,14 +607,6 @@ const AppContent: React.FC = () => {
         currentRole !== 'finance_staff' &&
         currentRole !== 'influencer' &&
         currentRole !== 'influencer_manager');
-
-  const [gmpQuotaExceeded, setGmpQuotaExceeded] = React.useState(false);
-
-  React.useEffect(() => {
-    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
-  }, []);
 
   return (
     <div className={`min-h-screen flex flex-col bg-white text-slate-900 font-sans w-full max-w-full overflow-x-clip ${isDashboardView || isPartnerPortalOpen ? 'pb-0' : 'pb-16 md:pb-0'}`}>
