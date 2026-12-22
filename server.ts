@@ -80,6 +80,7 @@ import {
   extractIndian10Digits,
 } from './src/server/firebasePhoneVerifyService.ts';
 import { verifyFirebaseEmailIdToken } from './src/server/firebaseEmailVerifyService.ts';
+import { verificationPolicyService } from './src/server/verificationPolicyService.ts';
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -9251,6 +9252,85 @@ app.post('/api/auth/firebase-email/verify', orderLookupLimiter, async (req, res)
     expiresAt: result.expiresAt,
   });
 });
+
+// ============================================================================
+// ADMIN-CONTROLLED EMAIL & MOBILE VERIFICATION BYPASS POLICY
+// ============================================================================
+
+app.get('/api/auth/verification-policy', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const policy = verificationPolicyService.getVerificationPolicy();
+  return res.json({
+    ok: true,
+    requireEmailVerification: policy.requireEmailVerification,
+    requireMobileVerification: policy.requireMobileVerification,
+    updatedAt: policy.updatedAt,
+  });
+});
+
+app.get(
+  '/api/admin/verification-policy',
+  requireRbacPermission('system_settings', 'view'),
+  (_req: RequestWithDomain, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const policy = verificationPolicyService.getVerificationPolicy();
+    return res.json({ ok: true, ...policy });
+  }
+);
+
+app.patch(
+  '/api/admin/verification-policy',
+  requireRbacPermission('system_settings', 'configure'),
+  (req: RequestWithDomain, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const patch: {
+      requireEmailVerification?: boolean;
+      requireMobileVerification?: boolean;
+    } = {};
+
+    if (typeof body.requireEmailVerification === 'boolean') {
+      patch.requireEmailVerification = body.requireEmailVerification;
+    }
+    if (typeof body.requireMobileVerification === 'boolean') {
+      patch.requireMobileVerification = body.requireMobileVerification;
+    }
+    if (
+      patch.requireEmailVerification === undefined &&
+      patch.requireMobileVerification === undefined
+    ) {
+      return res.status(400).json({
+        ok: false,
+        error:
+          'Provide at least one boolean flag: requireEmailVerification or requireMobileVerification.',
+      });
+    }
+
+    const updated = verificationPolicyService.updateVerificationPolicy(
+      patch,
+      req.rbacSubject?.name || req.rbacSubject?.role || 'Super Admin'
+    );
+
+    appendServerAuditLog({
+      userId: req.rbacSubject?.id || 'server-super-admin',
+      userName: req.rbacSubject?.name || 'Super Admin',
+      role: req.rbacSubject?.role || 'super_admin',
+      eventType: 'config_change',
+      action: 'verification_policy_updated',
+      module: 'system_settings',
+      recordRef: `email=${updated.requireEmailVerification},mobile=${updated.requireMobileVerification}`,
+      ipAddress: getClientIp(req),
+      status: 'success',
+      detail: `Updated verification policy: email verification ${
+        updated.requireEmailVerification ? 'ENABLED' : 'BYPASSED'
+      }, mobile verification ${
+        updated.requireMobileVerification ? 'ENABLED' : 'BYPASSED'
+      }.`,
+    });
+
+    return res.json({ ok: true, ...updated });
+  }
+);
 
 app.post('/api/auth/firebase-phone/customer-login', adminAuthLimiter, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

@@ -93,6 +93,7 @@ const ServiceProviderHub = lazyWithRetry(() => import('./ServiceProviderHub').th
 const WebsiteBackupManager = lazyWithRetry(() => import('./WebsiteBackupManager').then((m) => ({ default: m.WebsiteBackupManager })));
 const FraudShieldPanel = lazyWithRetry(() => import('./FraudShieldPanel').then((m) => ({ default: m.FraudShieldPanel })));
 const RbacSecurityManager = lazyWithRetry(() => import('./RbacSecurityManager').then((m) => ({ default: m.RbacSecurityManager })));
+const VerificationPolicyCard = lazyWithRetry(() => import('./VerificationPolicyCard').then((m) => ({ default: m.VerificationPolicyCard })));
 const DomainRoutingManager = lazyWithRetry(() => import('./DomainRoutingManager').then((m) => ({ default: m.DomainRoutingManager })));
 const CatalogueXlsxModal = lazyWithRetry(() => import('./CatalogueXlsxModal').then((m) => ({ default: m.CatalogueXlsxModal })));
 const AdminDashboardMatrix = lazyWithRetry(() => import('./AdminDashboardMatrix').then((m) => ({ default: m.AdminDashboardMatrix })));
@@ -4017,7 +4018,10 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB: CENTRALIZED ROLE & ACCESS MANAGEMENT (RBAC & SECURITY CONTROL) */}
       {activeTab === 'rbac_security' && (
         checkPermission('rbac_security', 'view').allowed ? (
-          <RbacSecurityManager />
+          <>
+            <VerificationPolicyCard />
+            <RbacSecurityManager />
+          </>
         ) : (
           <AccessDeniedView
             compact

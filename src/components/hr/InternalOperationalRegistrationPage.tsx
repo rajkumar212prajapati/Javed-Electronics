@@ -28,6 +28,7 @@ import {
 } from '../../types/internalRegistration';
 import { FirebaseMobileVerificationBox } from '../common/FirebaseMobileVerificationBox';
 import { FirebaseEmailVerificationBox } from '../common/FirebaseEmailVerificationBox';
+import { useVerificationPolicy } from '../../services/verificationPolicyService';
 import type { VerifiedFirebasePhoneResult } from '../../services/firebasePhoneAuth';
 import type { VerifiedFirebaseEmailResult } from '../../services/firebaseEmailAuth';
 
@@ -63,6 +64,7 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
     isAuthenticated,
   } = useStore();
   const { confirmAction } = useActionConfirmation();
+  const { policy: verificationPolicy } = useVerificationPolicy();
 
   const isOpen = activeModal === 'operational_register';
 
@@ -205,7 +207,7 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
       setErrorMsg('Please enter a valid primary Email ID.');
       return false;
     }
-    if (!emailVerified) {
+    if (verificationPolicy.requireEmailVerification && !emailVerified) {
       setErrorMsg('Please verify your primary Email ID using the verification link before continuing to Step 2.');
       return false;
     }
@@ -213,7 +215,7 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
       setErrorMsg('Please enter a valid 10-digit mobile number.');
       return false;
     }
-    if (!mobileVerified) {
+    if (verificationPolicy.requireMobileVerification && !mobileVerified) {
       setErrorMsg('Please verify your mobile number via SMS OTP before continuing to Step 2.');
       return false;
     }
@@ -464,47 +466,71 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <Mail className="w-3.5 h-3.5 text-slate-700" />
-                    <span>Primary Email ID &amp; Verification *</span>
+                    <span>
+                      {verificationPolicy.requireEmailVerification
+                        ? 'Primary Email ID & Verification *'
+                        : 'Primary Email ID *'}
+                    </span>
                   </label>
-                  {emailVerified && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Verified
+                  {verificationPolicy.requireEmailVerification ? (
+                    emailVerified && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Verified
+                      </span>
+                    )
+                  ) : (
+                    <span className="text-[11px] font-medium text-amber-700">
+                      Verification bypassed by Admin
                     </span>
                   )}
                 </div>
 
-                <FirebaseEmailVerificationBox
-                  purpose="employee_registration"
-                  email={email}
-                  onEmailChange={(val) => {
-                    setEmail(val);
-                    if (emailVerified) {
+                {verificationPolicy.requireEmailVerification ? (
+                  <FirebaseEmailVerificationBox
+                    purpose="employee_registration"
+                    email={email}
+                    onEmailChange={(val) => {
+                      setEmail(val);
+                      if (emailVerified) {
+                        setEmailVerified(false);
+                        setEmailVerifiedLabel(null);
+                        setEmailProofToken(null);
+                      }
+                    }}
+                    password={password}
+                    onPasswordChange={(val) => {
+                      setPassword(val);
+                      if (!confirmPassword) setConfirmPassword('');
+                    }}
+                    showInlinePasswordIfEmpty={true}
+                    isVerified={emailVerified}
+                    verifiedEmailLabel={emailVerifiedLabel}
+                    onVerified={handleEmailVerified}
+                    onInvalidateVerification={() => {
                       setEmailVerified(false);
                       setEmailVerifiedLabel(null);
                       setEmailProofToken(null);
-                    }
-                  }}
-                  password={password}
-                  onPasswordChange={(val) => {
-                    setPassword(val);
-                    if (!confirmPassword) setConfirmPassword('');
-                  }}
-                  showInlinePasswordIfEmpty={true}
-                  isVerified={emailVerified}
-                  verifiedEmailLabel={emailVerifiedLabel}
-                  onVerified={handleEmailVerified}
-                  onInvalidateVerification={() => {
-                    setEmailVerified(false);
-                    setEmailVerifiedLabel(null);
-                    setEmailProofToken(null);
-                  }}
-                  onError={(msg) => setErrorMsg(msg)}
-                  label="Verify email via Firebase verification link"
-                  placeholder="name@example.com"
-                />
+                    }}
+                    onError={(msg) => setErrorMsg(msg)}
+                    label="Verify email via Firebase verification link"
+                    placeholder="name@example.com"
+                  />
+                ) : (
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    />
+                  </div>
+                )}
                 <p className="text-[11px] text-slate-500">
-                  This verified email will be used as your operational login ID once approved by HR.
+                  This email will be used as your operational login ID once approved by HR.
                 </p>
               </div>
             </div>
@@ -514,40 +540,64 @@ export const InternalOperationalRegistrationPage: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                   <Phone className="w-3.5 h-3.5 text-slate-700" />
-                  <span>Mobile Number &amp; OTP Verification *</span>
+                  <span>
+                    {verificationPolicy.requireMobileVerification
+                      ? 'Mobile Number & OTP Verification *'
+                      : 'Mobile Number *'}
+                  </span>
                 </label>
-                {mobileVerified && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Verified
+                {verificationPolicy.requireMobileVerification ? (
+                  mobileVerified && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Verified
+                    </span>
+                  )
+                ) : (
+                  <span className="text-[11px] font-medium text-amber-700">
+                    OTP bypassed by Admin
                   </span>
                 )}
               </div>
 
-              <FirebaseMobileVerificationBox
-                purpose="employee_registration"
-                role="applicant"
-                mobileNumber={mobileNumber}
-                onMobileNumberChange={(val) => {
-                  setMobileNumber(val);
-                  if (mobileVerified) {
+              {verificationPolicy.requireMobileVerification ? (
+                <FirebaseMobileVerificationBox
+                  purpose="employee_registration"
+                  role="applicant"
+                  mobileNumber={mobileNumber}
+                  onMobileNumberChange={(val) => {
+                    setMobileNumber(val);
+                    if (mobileVerified) {
+                      setMobileVerified(false);
+                      setMobileVerifiedE164(null);
+                    }
+                  }}
+                  displayName={fullName || undefined}
+                  email={email || undefined}
+                  isVerified={mobileVerified}
+                  verifiedPhoneLabel={mobileVerifiedE164}
+                  onVerified={handleMobileVerified}
+                  onInvalidateVerification={() => {
                     setMobileVerified(false);
                     setMobileVerifiedE164(null);
-                  }
-                }}
-                displayName={fullName || undefined}
-                email={email || undefined}
-                isVerified={mobileVerified}
-                verifiedPhoneLabel={mobileVerifiedE164}
-                onVerified={handleMobileVerified}
-                onInvalidateVerification={() => {
-                  setMobileVerified(false);
-                  setMobileVerifiedE164(null);
-                }}
-                onError={(msg) => setErrorMsg(msg)}
-                label="Enter 10-digit mobile number and verify via SMS OTP"
-                actionButtonText="Send OTP & Verify Mobile"
-              />
+                  }}
+                  onError={(msg) => setErrorMsg(msg)}
+                  label="Enter 10-digit mobile number and verify via SMS OTP"
+                  actionButtonText="Send OTP & Verify Mobile"
+                />
+              ) : (
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    required
+                    value={mobileNumber}
+                    onChange={(e) => setMobileNumber(e.target.value)}
+                    placeholder="10-digit mobile number"
+                    className="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm font-mono border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Address including Pincode */}

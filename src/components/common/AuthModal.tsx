@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { FirebaseMobileVerificationBox } from './FirebaseMobileVerificationBox';
 import { FirebaseEmailVerificationBox } from './FirebaseEmailVerificationBox';
+import { useVerificationPolicy } from '../../services/verificationPolicyService';
 import type { VerifiedFirebasePhoneResult } from '../../services/firebasePhoneAuth';
 import type { VerifiedFirebaseEmailResult } from '../../services/firebaseEmailAuth';
 
@@ -50,6 +51,7 @@ export const AuthModal: React.FC = () => {
   const [authMode, setAuthMode] = useState<'customer_login' | 'customer_register'>(
     authInitialMode === 'customer_register' ? 'customer_register' : 'customer_login'
   );
+  const { policy: verificationPolicy } = useVerificationPolicy();
   const [loginMethod, setLoginMethod] = useState<'password' | 'firebase_mobile'>('password');
   const [mobileLoginPhone, setMobileLoginPhone] = useState('');
   const [mobileLoginVerified, setMobileLoginVerified] = useState(false);
@@ -258,7 +260,7 @@ export const AuthModal: React.FC = () => {
       return;
     }
 
-    if (!regEmailVerified) {
+    if (verificationPolicy.requireEmailVerification && !regEmailVerified) {
       setStatusMessage({
         type: 'error',
         text: 'Please verify your email address via Firebase Email Verification before registering.',
@@ -266,7 +268,7 @@ export const AuthModal: React.FC = () => {
       return;
     }
 
-    if (!regPhoneVerified) {
+    if (verificationPolicy.requireMobileVerification && !regPhoneVerified) {
       setStatusMessage({
         type: 'error',
         text: 'Please verify your mobile number via Firebase SMS OTP before continuing.',
@@ -562,71 +564,119 @@ export const AuthModal: React.FC = () => {
                   </div>
 
                   <div className="space-y-3">
-                    <FirebaseEmailVerificationBox
-                      purpose="customer_registration"
-                      label="Email Address Verification *"
-                      email={regEmail}
-                      onEmailChange={(val) => {
-                        setRegEmail(val);
-                        setRegEmailVerified(false);
-                        setRegEmailVerifiedLabel(null);
-                        setRegEmailProofToken(null);
-                      }}
-                      password={regPassword}
-                      onPasswordChange={setRegPassword}
-                      showInlinePasswordIfEmpty={true}
-                      isVerified={regEmailVerified}
-                      verifiedEmailLabel={regEmailVerifiedLabel}
-                      onVerified={(res: VerifiedFirebaseEmailResult) => {
-                        setRegEmailVerified(true);
-                        setRegEmailVerifiedLabel(res.email);
-                        setRegEmail(res.email);
-                        setRegEmailProofToken(res.emailVerificationProofToken);
-                        setStatusMessage({
-                          type: 'success',
-                          text: `Email ${res.email} verified via Firebase Auth.`,
-                        });
-                      }}
-                      onInvalidateVerification={() => {
-                        setRegEmailVerified(false);
-                        setRegEmailVerifiedLabel(null);
-                        setRegEmailProofToken(null);
-                      }}
-                      onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
-                    />
+                    {verificationPolicy.requireEmailVerification ? (
+                      <FirebaseEmailVerificationBox
+                        purpose="customer_registration"
+                        label="Email Address Verification *"
+                        email={regEmail}
+                        onEmailChange={(val) => {
+                          setRegEmail(val);
+                          setRegEmailVerified(false);
+                          setRegEmailVerifiedLabel(null);
+                          setRegEmailProofToken(null);
+                        }}
+                        password={regPassword}
+                        onPasswordChange={setRegPassword}
+                        showInlinePasswordIfEmpty={true}
+                        isVerified={regEmailVerified}
+                        verifiedEmailLabel={regEmailVerifiedLabel}
+                        onVerified={(res: VerifiedFirebaseEmailResult) => {
+                          setRegEmailVerified(true);
+                          setRegEmailVerifiedLabel(res.email);
+                          setRegEmail(res.email);
+                          setRegEmailProofToken(res.emailVerificationProofToken);
+                          setStatusMessage({
+                            type: 'success',
+                            text: `Email ${res.email} verified via Firebase Auth.`,
+                          });
+                        }}
+                        onInvalidateVerification={() => {
+                          setRegEmailVerified(false);
+                          setRegEmailVerifiedLabel(null);
+                          setRegEmailProofToken(null);
+                        }}
+                        onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
+                      />
+                    ) : (
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Email Address <span className="text-rose-500">*</span>
+                          </label>
+                          <span className="text-[10.5px] font-medium text-amber-700">
+                            Verification bypassed by Admin
+                          </span>
+                        </div>
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="email"
+                            value={regEmail}
+                            onChange={(e) => setRegEmail(e.target.value)}
+                            placeholder="name@example.com"
+                            className="w-full text-xs pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            required
+                          />
+                        </div>
+                      </div>
+                    )}
 
-                    <FirebaseMobileVerificationBox
-                      purpose="customer_registration"
-                      role="customer"
-                      displayName={regName}
-                      email={regEmail}
-                      label="Mobile Phone Verification *"
-                      actionButtonText="Verify Mobile OTP"
-                      mobileNumber={regPhone}
-                      onMobileNumberChange={(val) => {
-                        setRegPhone(val);
-                        setRegPhoneVerified(false);
-                        setRegPhoneE164(null);
-                        setRegPhoneProofToken(null);
-                      }}
-                      isVerified={regPhoneVerified}
-                      verifiedPhoneLabel={regPhoneE164}
-                      onVerified={(res) => {
-                        setRegPhoneVerified(true);
-                        setRegPhoneE164(res.phoneNumberE164);
-                        setRegPhoneProofToken(res.phoneVerificationProofToken);
-                        setStatusMessage({
-                          type: 'success',
-                          text: `Mobile ${res.phoneNumberE164} verified via Firebase Phone Auth.`,
-                        });
-                      }}
-                      onInvalidateVerification={() => {
-                        setRegPhoneVerified(false);
-                        setRegPhoneE164(null);
-                        setRegPhoneProofToken(null);
-                      }}
-                      onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
-                    />
+                    {verificationPolicy.requireMobileVerification ? (
+                      <FirebaseMobileVerificationBox
+                        purpose="customer_registration"
+                        role="customer"
+                        displayName={regName}
+                        email={regEmail}
+                        label="Mobile Phone Verification *"
+                        actionButtonText="Verify Mobile OTP"
+                        mobileNumber={regPhone}
+                        onMobileNumberChange={(val) => {
+                          setRegPhone(val);
+                          setRegPhoneVerified(false);
+                          setRegPhoneE164(null);
+                          setRegPhoneProofToken(null);
+                        }}
+                        isVerified={regPhoneVerified}
+                        verifiedPhoneLabel={regPhoneE164}
+                        onVerified={(res) => {
+                          setRegPhoneVerified(true);
+                          setRegPhoneE164(res.phoneNumberE164);
+                          setRegPhoneProofToken(res.phoneVerificationProofToken);
+                          setStatusMessage({
+                            type: 'success',
+                            text: `Mobile ${res.phoneNumberE164} verified via Firebase Phone Auth.`,
+                          });
+                        }}
+                        onInvalidateVerification={() => {
+                          setRegPhoneVerified(false);
+                          setRegPhoneE164(null);
+                          setRegPhoneProofToken(null);
+                        }}
+                        onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
+                      />
+                    ) : (
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="block text-xs font-semibold text-slate-700">
+                            Mobile Number <span className="text-rose-500">*</span>
+                          </label>
+                          <span className="text-[10.5px] font-medium text-amber-700">
+                            OTP bypassed by Admin
+                          </span>
+                        </div>
+                        <div className="relative">
+                          <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="tel"
+                            value={regPhone}
+                            onChange={(e) => setRegPhone(e.target.value)}
+                            placeholder="+91 98390 12345"
+                            className="w-full text-xs pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            required
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* WhatsApp Number Availability Checkbox + Optional Separate WhatsApp Number */}
@@ -839,10 +889,19 @@ export const AuthModal: React.FC = () => {
 
                   <button
                     type="submit"
-                    disabled={!acceptedMandatoryTerms || !regEmailVerified || !regPhoneVerified}
+                    disabled={
+                      !acceptedMandatoryTerms ||
+                      (verificationPolicy.requireEmailVerification && !regEmailVerified) ||
+                      (verificationPolicy.requireMobileVerification && !regPhoneVerified)
+                    }
                     className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 mt-2"
                   >
-                    <span>Create Verified Account</span>
+                    <span>
+                      {verificationPolicy.requireEmailVerification ||
+                      verificationPolicy.requireMobileVerification
+                        ? 'Create Verified Account'
+                        : 'Create Account'}
+                    </span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
