@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Globe,
   Plus,
@@ -117,7 +117,9 @@ export const DomainRoutingManager: React.FC = () => {
     return ordered;
   };
 
-  const loadAdminConfig = useCallback(async () => {
+  const unlockRetryCountRef = useRef(0);
+
+  const loadAdminConfig = useCallback(async (fromUnlock = false) => {
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -125,10 +127,21 @@ export const DomainRoutingManager: React.FC = () => {
       setServerMappings(data.config.mappings);
       setDnsBlueprint(data.dnsBlueprint);
       setNeedsServerUnlock(false);
+      unlockRetryCountRef.current = 0;
     } catch (err: any) {
+      const status = Number(err?.status || 0);
       const msg = String(err?.message || '');
-      if (msg.toLowerCase().includes('authentication') || msg.includes('401') || msg.includes('403')) {
-        setNeedsServerUnlock(true);
+      if (status === 403) {
+        setNeedsServerUnlock(false);
+        setErrorMsg(msg || 'Your current server session does not have permission to view domain settings.');
+      } else if (status === 401 || (!status && msg.toLowerCase().includes('authentication'))) {
+        if (fromUnlock && unlockRetryCountRef.current >= 2) {
+          setNeedsServerUnlock(false);
+          setErrorMsg(msg || 'Server admin session could not be verified. Please refresh and sign in again.');
+        } else {
+          if (fromUnlock) unlockRetryCountRef.current += 1;
+          setNeedsServerUnlock(true);
+        }
       } else {
         setErrorMsg(msg || 'Failed to load server domain routing configuration.');
       }
@@ -481,7 +494,7 @@ export const DomainRoutingManager: React.FC = () => {
           title="Domain Routing"
           onUnlocked={() => {
             setNeedsServerUnlock(false);
-            void loadAdminConfig();
+            void loadAdminConfig(true);
           }}
         />
       )}

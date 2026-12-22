@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Mail,
@@ -23,22 +23,30 @@ export const VerificationPolicyCard: React.FC = () => {
   const [needsServerUnlock, setNeedsServerUnlock] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const unlockRetryCountRef = useRef(0);
 
-  const loadPolicy = useCallback(async () => {
+  const loadPolicy = useCallback(async (fromUnlock = false) => {
     setLoading(true);
     setErrorMsg(null);
     try {
       const data = await fetchAdminVerificationPolicy();
       setPolicy(data);
       setNeedsServerUnlock(false);
+      unlockRetryCountRef.current = 0;
     } catch (err: any) {
+      const status = Number(err?.status || 0);
       const msg = String(err?.message || '');
-      if (
-        msg.toLowerCase().includes('authentication') ||
-        msg.includes('401') ||
-        msg.includes('403')
-      ) {
-        setNeedsServerUnlock(true);
+      if (status === 403) {
+        setNeedsServerUnlock(false);
+        setErrorMsg(msg || 'Your current server session does not have permission to view verification settings.');
+      } else if (status === 401 || (!status && msg.toLowerCase().includes('authentication'))) {
+        if (fromUnlock && unlockRetryCountRef.current >= 2) {
+          setNeedsServerUnlock(false);
+          setErrorMsg(msg || 'Server admin session could not be verified. Please refresh and sign in again.');
+        } else {
+          if (fromUnlock) unlockRetryCountRef.current += 1;
+          setNeedsServerUnlock(true);
+        }
       } else {
         setErrorMsg(msg || 'Failed to load verification policy settings.');
       }
@@ -48,7 +56,7 @@ export const VerificationPolicyCard: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void loadPolicy();
+    void loadPolicy(false);
   }, [loadPolicy]);
 
   const handleToggle = (channel: 'email' | 'mobile') => {
@@ -80,7 +88,9 @@ export const VerificationPolicyCard: React.FC = () => {
           );
           setPolicy(updated);
           setSuccessMsg(
-            `${channelLabel} is now ${nextValue ? 'ENABLED (required)' : 'BYPASSED (temporarily disabled)'}.`
+            updated.persistenceMode === 'ephemeral'
+              ? `${channelLabel} is now ${nextValue ? 'ENABLED' : 'BYPASSED'} in temporary memory only. Connect Supabase on Vercel (SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY) so changes persist after refresh.`
+              : `${channelLabel} is now ${nextValue ? 'ENABLED (required)' : 'BYPASSED (temporarily disabled)'} and saved.`
           );
           return {
             success: true,
@@ -115,7 +125,7 @@ export const VerificationPolicyCard: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => void loadPolicy()}
+          onClick={() => void loadPolicy(false)}
           disabled={loading}
           className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
         >
@@ -129,9 +139,25 @@ export const VerificationPolicyCard: React.FC = () => {
           title="Verification Bypass Controls"
           onUnlocked={() => {
             setNeedsServerUnlock(false);
-            void loadPolicy();
+            void loadPolicy(true);
           }}
         />
+      )}
+
+      {policy.persistenceMode === 'ephemeral' && (
+        <div className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-900 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            <strong>Not permanently saved on this server.</strong> Your deployment is running in
+            temporary serverless memory without a connected database, so toggling these switches
+            resets to ON after a refresh or new server instance. Add{' '}
+            <code className="font-mono text-[11px]">SUPABASE_URL</code> and{' '}
+            <code className="font-mono text-[11px]">SUPABASE_SERVICE_ROLE_KEY</code> in your
+            Vercel project settings and run the{' '}
+            <code className="font-mono text-[11px]">verification_policy_settings</code> SQL
+            migration to persist changes permanently.
+          </span>
+        </div>
       )}
 
       {anyBypassActive && (
@@ -259,6 +285,13 @@ export const VerificationPolicyCard: React.FC = () => {
         <div className="text-[11px] text-slate-400">
           Last updated: {new Date(policy.updatedAt).toLocaleString()}
           {policy.updatedBy ? ` by ${policy.updatedBy}` : ''}
+          {policy.persistenceMode === 'supabase'
+            ? ' · Saved in Supabase'
+            : policy.persistenceMode === 'disk'
+            ? ' · Saved on server disk'
+            : policy.persistenceMode === 'ephemeral'
+            ? ' · Temporary memory only (not persistent)'
+            : ''}
         </div>
       )}
     </div>

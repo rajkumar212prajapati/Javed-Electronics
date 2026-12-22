@@ -41,8 +41,9 @@
             var msg = e && (e.message || (e.error && e.error.message) || String(e) || '');
             if (
               msg.indexOf('WebSocket') !== -1 ||
-              msg.indexOf('vite') !== -1 ||
-              msg.indexOf('ws') !== -1
+              msg.indexOf('vite-hmr') !== -1 ||
+              msg.indexOf('ws://') !== -1 ||
+              msg.indexOf('wss://') !== -1
             ) {
               if (e.stopImmediatePropagation) e.stopImmediatePropagation();
               if (e.preventDefault) e.preventDefault();

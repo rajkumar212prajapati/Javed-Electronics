@@ -67,9 +67,14 @@ export async function fetchAdminDomainConfig(): Promise<DomainAdminConfigRespons
     credentials: 'include',
     headers: buildDomainRequestHeaders(true),
   });
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
   if (!res.ok || !data?.ok) {
-    throw new Error(data?.error || `Failed to load domain configuration (${res.status}).`);
+    const err = new Error(
+      data?.error || `Failed to load domain configuration (${res.status}).`
+    ) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
   return data as DomainAdminConfigResponse;
 }

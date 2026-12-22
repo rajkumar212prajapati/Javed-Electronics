@@ -9,6 +9,7 @@ import {
   FolderTree,
   Globe,
   Headphones,
+  History,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -21,6 +22,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Percent,
+  Pin,
+  PinOff,
   Plus,
   Receipt,
   Search,
@@ -372,6 +375,7 @@ function extractCountSuffix(label: string): { cleanLabel: string; countText?: st
 export interface AdminSidebarNavProps {
   brandName: string;
   portalSubtitle: string;
+  userId?: string;
   userName: string;
   userRoleLabel: string;
   authorizedMenuTabs: AuthorizedTabMeta[];
@@ -396,9 +400,43 @@ export interface AdminSidebarNavProps {
   children: React.ReactNode;
 }
 
+const MAX_PINNED_MODULES = 10;
+const MAX_RECENT_MODULES = 8;
+
+function readStoredModuleIds(storageKey: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const clean: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === 'string' && item.trim() && !seen.has(item)) {
+        seen.add(item);
+        clean.push(item);
+      }
+    }
+    return clean;
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredModuleIds(storageKey: string, ids: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota or private-browsing errors
+  }
+}
+
 export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
   brandName,
   portalSubtitle,
+  userId,
   userName,
   userRoleLabel,
   authorizedMenuTabs,
@@ -545,6 +583,113 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
     }
     return null;
   }, [menuTree, activeTab]);
+
+  // Flat lookup map of all authorized modules for Pinned & Recent bar
+  const moduleLookup = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; label: string; category: string; icon: React.ComponentType<{ className?: string }> }
+    >();
+    for (const main of menuTree) {
+      for (const sub of main.subMenus) {
+        if (sub.directTabId) {
+          map.set(sub.directTabId, {
+            id: sub.directTabId,
+            label: sub.label,
+            category: main.label,
+            icon: sub.icon,
+          });
+        } else {
+          for (const mini of sub.miniMenus) {
+            map.set(mini.id, {
+              id: mini.id,
+              label: mini.label,
+              category: main.label,
+              icon: sub.icon,
+            });
+          }
+        }
+      }
+    }
+    return map;
+  }, [menuTree]);
+
+  // User-scoped localStorage keys for pinned favorites & recently used modules
+  const storageScope = useMemo(() => {
+    const base = (userId || userRoleLabel || userName || 'admin').toLowerCase().trim();
+    return base.replace(/[^a-z0-9_-]/g, '_') || 'admin';
+  }, [userId, userRoleLabel, userName]);
+
+  const pinnedStorageKey = `je_admin_pinned_modules_v1_${storageScope}`;
+  const recentStorageKey = `je_admin_recent_modules_v1_${storageScope}`;
+
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() =>
+    readStoredModuleIds(`je_admin_pinned_modules_v1_${storageScope}`)
+  );
+  const [recentIds, setRecentIds] = useState<string[]>(() =>
+    readStoredModuleIds(`je_admin_recent_modules_v1_${storageScope}`)
+  );
+  const prevScopeRef = useRef(storageScope);
+
+  // Reload stored pins & history when switching user/role
+  useEffect(() => {
+    if (prevScopeRef.current !== storageScope) {
+      prevScopeRef.current = storageScope;
+      setPinnedIds(readStoredModuleIds(pinnedStorageKey));
+      setRecentIds(readStoredModuleIds(recentStorageKey));
+    }
+  }, [storageScope, pinnedStorageKey, recentStorageKey]);
+
+  // Automatically record activeTab into recently used module history
+  useEffect(() => {
+    if (!activeTab || !authorizedMap.has(activeTab)) return;
+    setRecentIds((prev) => {
+      if (prev[0] === activeTab) return prev;
+      const next = [activeTab, ...prev.filter((id) => id !== activeTab)].slice(0, MAX_RECENT_MODULES);
+      writeStoredModuleIds(recentStorageKey, next);
+      return next;
+    });
+  }, [activeTab, authorizedMap, recentStorageKey]);
+
+  const togglePinModule = (tabId: string) => {
+    if (!tabId || !authorizedMap.has(tabId)) return;
+    setPinnedIds((prev) => {
+      const exists = prev.includes(tabId);
+      const next = exists
+        ? prev.filter((id) => id !== tabId)
+        : [tabId, ...prev].slice(0, MAX_PINNED_MODULES);
+      writeStoredModuleIds(pinnedStorageKey, next);
+      return next;
+    });
+  };
+
+  const clearRecentModules = () => {
+    const keepCurrent = activeTab && authorizedMap.has(activeTab) ? [activeTab] : [];
+    setRecentIds(keepCurrent);
+    writeStoredModuleIds(recentStorageKey, keepCurrent);
+  };
+
+  // RBAC-filtered pinned & recent items for display
+  const pinnedModules = useMemo(
+    () =>
+      pinnedIds
+        .filter((id) => authorizedMap.has(id) && moduleLookup.has(id))
+        .map((id) => moduleLookup.get(id)!),
+    [pinnedIds, authorizedMap, moduleLookup]
+  );
+
+  const pinnedIdSet = useMemo(() => new Set(pinnedModules.map((m) => m.id)), [pinnedModules]);
+
+  const recentModules = useMemo(
+    () =>
+      recentIds
+        .filter((id) => !pinnedIdSet.has(id) && authorizedMap.has(id) && moduleLookup.has(id))
+        .map((id) => moduleLookup.get(id)!),
+    [recentIds, pinnedIdSet, authorizedMap, moduleLookup]
+  );
+
+  const isActiveModulePinned = Boolean(activeTab && pinnedIdSet.has(activeTab));
+  const hasClearableHistory = recentModules.some((m) => m.id !== activeTab);
 
   // Expanded state for Level 1 (Main Menu dropdowns) and Level 2 (Sub Menu dropdowns)
   const [openMainIds, setOpenMainIds] = useState<Record<string, boolean>>(() => {
@@ -1411,24 +1556,163 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
         {/* Main Content Area with Clean Breadcrumb */}
         <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-5 min-w-0 box-border">
           {activePath && (
-            <nav
-              aria-label="Breadcrumb"
-              className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 mb-3.5 no-print"
-            >
-              <span>{portalSubtitle}</span>
-              <ChevronRight className="w-3 h-3 text-slate-300" />
-              <span>{activePath.main.label}</span>
-              <ChevronRight className="w-3 h-3 text-slate-300" />
-              <span className={activePath.mini ? 'text-slate-500' : 'text-slate-900 font-medium'}>
-                {activePath.sub.label}
-              </span>
-              {activePath.mini && (
-                <>
-                  <ChevronRight className="w-3 h-3 text-slate-300" />
-                  <span className="text-slate-900 font-medium">{activePath.mini.label}</span>
-                </>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 no-print">
+              <nav
+                aria-label="Breadcrumb"
+                className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 min-w-0"
+              >
+                <span>{portalSubtitle}</span>
+                <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
+                <span>{activePath.main.label}</span>
+                <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
+                <span className={activePath.mini ? 'text-slate-500' : 'text-slate-900 font-medium'}>
+                  {activePath.sub.label}
+                </span>
+                {activePath.mini && (
+                  <>
+                    <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
+                    <span className="text-slate-900 font-medium">{activePath.mini.label}</span>
+                  </>
+                )}
+              </nav>
+
+              {authorizedMap.has(activeTab) && (
+                <button
+                  type="button"
+                  onClick={() => togglePinModule(activeTab)}
+                  aria-pressed={isActiveModulePinned}
+                  title={isActiveModulePinned ? 'Unpin this module from favorites' : 'Pin this module as favorite'}
+                  className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-[11.5px] font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                    isActiveModulePinned
+                      ? 'bg-[#E6EFEA] border-[#0F7652]/35 text-[#0F5A3F] hover:bg-[#DAE7E0]'
+                      : 'bg-white border-slate-200/90 text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  {isActiveModulePinned ? (
+                    <>
+                      <PinOff className="w-3.5 h-3.5 shrink-0" />
+                      <span>Pinned</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pin className="w-3.5 h-3.5 shrink-0" />
+                      <span>Pin module</span>
+                    </>
+                  )}
+                </button>
               )}
-            </nav>
+            </div>
+          )}
+
+          {/* Pinned Favorites & Recently Used Module History Bar */}
+          {(pinnedModules.length > 0 || recentModules.length > 0) && (
+            <div
+              aria-label="Pinned and recently used modules"
+              className="mb-3.5 px-3 py-2 rounded-lg bg-white border border-slate-200/90 flex flex-wrap items-center gap-x-4 gap-y-2 no-print"
+            >
+              {pinnedModules.length > 0 && (
+                <div className="flex items-center gap-1.5 min-w-0 max-w-full overflow-x-auto">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 mr-0.5 shrink-0">
+                    <Pin className="w-3 h-3 text-[#0F7652]" />
+                    <span>Pinned</span>
+                  </span>
+                  {pinnedModules.map((mod) => {
+                    const ModIcon = mod.icon;
+                    const isCurrent = mod.id === activeTab;
+                    return (
+                      <div
+                        key={mod.id}
+                        className={`inline-flex items-center rounded-md border transition-colors shrink-0 ${
+                          isCurrent
+                            ? 'bg-[#E6EFEA] border-[#0F7652]/40 text-[#0F5A3F]'
+                            : 'bg-slate-50/80 border-slate-200/90 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectLeaf(mod.id)}
+                          title={`${mod.category} › ${mod.label}`}
+                          className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
+                        >
+                          <ModIcon className="w-3 h-3 shrink-0 opacity-75" />
+                          <span>{mod.label}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePinModule(mod.id)}
+                          aria-label={`Unpin ${mod.label}`}
+                          title={`Unpin ${mod.label}`}
+                          className="pr-1.5 pl-0.5 py-1 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {pinnedModules.length > 0 && recentModules.length > 0 && (
+                <div className="hidden sm:block h-4 w-px bg-slate-200 shrink-0" />
+              )}
+
+              {recentModules.length > 0 && (
+                <div className="flex items-center gap-1.5 min-w-0 max-w-full flex-1 overflow-x-auto">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 mr-0.5 shrink-0">
+                    <History className="w-3 h-3 text-slate-400" />
+                    <span>Recent</span>
+                  </span>
+                  {recentModules.map((mod) => {
+                    const ModIcon = mod.icon;
+                    const isCurrent = mod.id === activeTab;
+                    return (
+                      <div
+                        key={mod.id}
+                        className={`inline-flex items-center rounded-md border transition-colors shrink-0 ${
+                          isCurrent
+                            ? 'bg-slate-900 border-slate-900 text-white'
+                            : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectLeaf(mod.id)}
+                          title={`${mod.category} › ${mod.label}`}
+                          className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
+                        >
+                          <ModIcon className="w-3 h-3 shrink-0 opacity-70" />
+                          <span>{mod.label}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePinModule(mod.id)}
+                          aria-label={`Pin ${mod.label} as favorite`}
+                          title={`Pin ${mod.label} as favorite`}
+                          className={`pr-1.5 pl-0.5 py-1 transition-colors cursor-pointer ${
+                            isCurrent
+                              ? 'text-slate-300 hover:text-white'
+                              : 'text-slate-400 hover:text-[#0F7652]'
+                          }`}
+                        >
+                          <Pin className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {hasClearableHistory && (
+                    <button
+                      type="button"
+                      onClick={clearRecentModules}
+                      title="Clear recent module history"
+                      className="ml-auto pl-2 text-[11px] font-medium text-slate-400 hover:text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {children}

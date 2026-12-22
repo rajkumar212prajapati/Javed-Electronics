@@ -9257,9 +9257,9 @@ app.post('/api/auth/firebase-email/verify', orderLookupLimiter, async (req, res)
 // ADMIN-CONTROLLED EMAIL & MOBILE VERIFICATION BYPASS POLICY
 // ============================================================================
 
-app.get('/api/auth/verification-policy', (_req, res) => {
+app.get('/api/auth/verification-policy', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const policy = verificationPolicyService.getVerificationPolicy();
+  const policy = await verificationPolicyService.getVerificationPolicyAsync();
   return res.json({
     ok: true,
     requireEmailVerification: policy.requireEmailVerification,
@@ -9271,17 +9271,21 @@ app.get('/api/auth/verification-policy', (_req, res) => {
 app.get(
   '/api/admin/verification-policy',
   requireRbacPermission('system_settings', 'view'),
-  (_req: RequestWithDomain, res) => {
+  async (_req: RequestWithDomain, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const policy = verificationPolicyService.getVerificationPolicy();
-    return res.json({ ok: true, ...policy });
+    const policy = await verificationPolicyService.getVerificationPolicyAsync(true);
+    return res.json({
+      ok: true,
+      ...policy,
+      persistedDurably: policy.persistenceMode !== 'ephemeral',
+    });
   }
 );
 
 app.patch(
   '/api/admin/verification-policy',
   requireRbacPermission('system_settings', 'configure'),
-  (req: RequestWithDomain, res) => {
+  async (req: RequestWithDomain, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = req.body || {};
     const patch: {
@@ -9306,7 +9310,7 @@ app.patch(
       });
     }
 
-    const updated = verificationPolicyService.updateVerificationPolicy(
+    const updated = await verificationPolicyService.updateVerificationPolicyAsync(
       patch,
       req.rbacSubject?.name || req.rbacSubject?.role || 'Super Admin'
     );
@@ -9321,14 +9325,18 @@ app.patch(
       recordRef: `email=${updated.requireEmailVerification},mobile=${updated.requireMobileVerification}`,
       ipAddress: getClientIp(req),
       status: 'success',
-      detail: `Updated verification policy: email verification ${
+      detail: `Updated verification policy (${updated.persistenceMode}): email verification ${
         updated.requireEmailVerification ? 'ENABLED' : 'BYPASSED'
       }, mobile verification ${
         updated.requireMobileVerification ? 'ENABLED' : 'BYPASSED'
       }.`,
     });
 
-    return res.json({ ok: true, ...updated });
+    return res.json({
+      ok: true,
+      ...updated,
+      persistedDurably: updated.persistenceMode !== 'ephemeral',
+    });
   }
 );
 

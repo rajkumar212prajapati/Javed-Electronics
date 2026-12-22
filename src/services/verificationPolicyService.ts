@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { getAdminAuthHeaders } from '../utils/adminServerAuth';
 
+export type VerificationPolicyPersistenceMode = 'supabase' | 'disk' | 'ephemeral';
+
 export interface VerificationPolicy {
   requireEmailVerification: boolean;
   requireMobileVerification: boolean;
   updatedAt?: string;
   updatedBy?: string;
+  persistenceMode?: VerificationPolicyPersistenceMode;
+  persistedDurably?: boolean;
 }
 
 export const DEFAULT_VERIFICATION_POLICY: VerificationPolicy = {
@@ -39,6 +43,12 @@ export async function fetchVerificationPolicy(): Promise<VerificationPolicy> {
   }
 }
 
+function createPolicyApiError(message: string, status: number): Error & { status: number } {
+  const err = new Error(message) as Error & { status: number };
+  err.status = status;
+  return err;
+}
+
 export async function fetchAdminVerificationPolicy(): Promise<VerificationPolicy> {
   const res = await fetch('/api/admin/verification-policy', {
     cache: 'no-store',
@@ -48,15 +58,21 @@ export async function fetchAdminVerificationPolicy(): Promise<VerificationPolicy
       ...getAdminAuthHeaders(),
     },
   });
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
   if (!res.ok || !data?.ok) {
-    throw new Error(data?.error || `Failed to load verification policy (${res.status}).`);
+    throw createPolicyApiError(
+      data?.error || `Failed to load verification policy (${res.status}).`,
+      res.status
+    );
   }
   return {
     requireEmailVerification: data.requireEmailVerification !== false,
     requireMobileVerification: data.requireMobileVerification !== false,
     updatedAt: data.updatedAt,
     updatedBy: data.updatedBy,
+    persistenceMode: data.persistenceMode,
+    persistedDurably: typeof data.persistedDurably === 'boolean' ? data.persistedDurably : undefined,
   };
 }
 
@@ -74,15 +90,21 @@ export async function updateAdminVerificationPolicy(patch: {
     },
     body: JSON.stringify(patch),
   });
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
   if (!res.ok || !data?.ok) {
-    throw new Error(data?.error || `Failed to update verification policy (${res.status}).`);
+    throw createPolicyApiError(
+      data?.error || `Failed to update verification policy (${res.status}).`,
+      res.status
+    );
   }
   const updated: VerificationPolicy = {
     requireEmailVerification: data.requireEmailVerification !== false,
     requireMobileVerification: data.requireMobileVerification !== false,
     updatedAt: data.updatedAt,
     updatedBy: data.updatedBy,
+    persistenceMode: data.persistenceMode,
+    persistedDurably: typeof data.persistedDurably === 'boolean' ? data.persistedDurably : undefined,
   };
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(VERIFICATION_POLICY_EVENT, { detail: updated }));

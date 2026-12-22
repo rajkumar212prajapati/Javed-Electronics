@@ -1427,6 +1427,7 @@ export const AdminDashboard: React.FC = () => {
     <AdminSidebarNav
       brandName={brandingSettings?.brandName || 'Javed Electronics'}
       portalSubtitle={adminPortalSubtitle}
+      userId={currentUser?.id || currentRole || 'admin'}
       userName={currentUser?.name || 'Admin'}
       userRoleLabel={(currentRole || 'admin').replace(/_/g, ' ')}
       authorizedMenuTabs={authorizedMenuTabs}
