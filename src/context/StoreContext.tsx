@@ -48,11 +48,28 @@ import {
   verifyAccountPassword,
 } from '../utils/passwordHash';
 import {
+  OPERATIONAL_PROFILE_EVENT,
+  type OperationalProfileTab,
+  type SelfServiceProfilePatch,
+} from '../services/employeeOnboardingApi';
+import {
   checkOrRefreshDeviceSession,
   recordDeviceFailedLogin,
   recordDeviceLogout,
   registerDeviceLoginSession,
 } from '../services/deviceService';
+import {
+  OPERATIONAL_MPIN_EVENT,
+  OPERATIONAL_POLICY_EVENT,
+  fetchMyMpinStatus,
+  fetchOperationalSessionPolicy,
+  getCachedOperationalSessionPolicy,
+  readOperationalLockMeta,
+  saveCachedOperationalSessionPolicy,
+  writeOperationalLockMeta,
+  type MpinGateMode,
+  type OperationalSessionPolicyClient,
+} from '../services/operationalSessionService';
 import { triggerWhatsAppAutomationEvent } from '../services/whatsappCrmService';
 import {
   recordStorefrontAffiliateConversion,
@@ -571,6 +588,28 @@ interface StoreContextType {
   logoutUser: () => void;
   sessionRevocationNotice: string | null;
   dismissSessionRevocationNotice: () => void;
+  operationalMpinGate: {
+    mode: MpinGateMode;
+    reason: 'initial_setup' | 'second_device' | 'returned' | 'idle' | 'manual' | null;
+    expectedPinLength: 4 | 6;
+  } | null;
+  operationalSessionPolicy: OperationalSessionPolicyClient;
+  lockOperationalSession: (reason?: 'returned' | 'idle' | 'manual') => void;
+  unlockOperationalSession: () => void;
+  completeOperationalMpinSetup: (pinLength: 4 | 6) => void;
+  updateOperationalSessionPolicyLocal: (policy: OperationalSessionPolicyClient) => void;
+  openOperationalMpinSettings: boolean;
+  setOpenOperationalMpinSettings: (open: boolean) => void;
+  openOperationalProfile: boolean;
+  setOpenOperationalProfile: (open: boolean) => void;
+  operationalProfileTab: OperationalProfileTab;
+  setOperationalProfileTab: (tab: OperationalProfileTab) => void;
+  updateMyOperationalProfile: (patch: SelfServiceProfilePatch) => { success: boolean; message: string };
+  changeMyOperationalPassword: (
+    currentPassword: string,
+    newPassword: string,
+    options?: { skipLocalCurrentCheck?: boolean }
+  ) => { success: boolean; message: string };
 
   // Multi-Outlet Management
   outlets: Outlet[];
@@ -10776,13 +10815,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       },
     });
 
-    void registerDeviceLoginSession({
-      userId: account.id,
-      userName: account.name,
-      userEmail: account.email,
-      userRole: account.role,
-      eventKind: 'login',
-    });
+    if (account.role !== 'customer') {
+      void startOperationalDeviceSession({
+        userId: account.id,
+        userName: account.name,
+        userEmail: account.email,
+        userRole: account.role,
+      });
+    } else {
+      void registerDeviceLoginSession({
+        userId: account.id,
+        userName: account.name,
+        userEmail: account.email,
+        userRole: account.role,
+        eventKind: 'login',
+      });
+    }
 
     return {
       success: true,
@@ -11003,12 +11051,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       },
     });
 
-    void registerDeviceLoginSession({
+    void startOperationalDeviceSession({
       userId: account.id,
       userName: account.name,
       userEmail: account.email,
       userRole: account.role,
-      eventKind: 'login',
     });
 
     return {
@@ -11102,6 +11149,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsOperationalView(true);
     setIsPartnerPortalOpen(false);
 
+    if (resolvedRole !== 'customer') {
+      void startOperationalDeviceSession({
+        userId: profile.id,
+        userName: profile.name,
+        userEmail: profile.email,
+        userRole: resolvedRole,
+      });
+    }
+
     return {
       success: true,
       message: `Signed in as ${profile.name}.`,
@@ -11162,13 +11218,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsPartnerPortalOpen(false);
     }
 
-    void registerDeviceLoginSession({
-      userId: account.id,
-      userName: account.name,
-      userEmail: account.email,
-      userRole: account.role,
-      eventKind: 'login',
-    });
+    if (account.role !== 'customer') {
+      void startOperationalDeviceSession({
+        userId: account.id,
+        userName: account.name,
+        userEmail: account.email,
+        userRole: account.role,
+      });
+    } else {
+      void registerDeviceLoginSession({
+        userId: account.id,
+        userName: account.name,
+        userEmail: account.email,
+        userRole: account.role,
+        eventKind: 'login',
+      });
+    }
 
     return {
       success: true,
@@ -12358,6 +12423,143 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [sessionRevocationNotice, setSessionRevocationNotice] = useState<string | null>(null);
   const dismissSessionRevocationNotice = () => setSessionRevocationNotice(null);
 
+  const [operationalSessionPolicy, setOperationalSessionPolicy] =
+    useState<OperationalSessionPolicyClient>(() => getCachedOperationalSessionPolicy());
+  const [openOperationalMpinSettings, setOpenOperationalMpinSettings] = useState(false);
+  const [openOperationalProfile, setOpenOperationalProfile] = useState(false);
+  const [operationalProfileTab, setOperationalProfileTab] = useState<OperationalProfileTab>('profile');
+  const [operationalMpinGate, setOperationalMpinGate] = useState<{
+    mode: MpinGateMode;
+    reason: 'initial_setup' | 'second_device' | 'returned' | 'idle' | 'manual' | null;
+    expectedPinLength: 4 | 6;
+  } | null>(() => {
+    const meta = readOperationalLockMeta();
+    if (meta && meta.isLocked && meta.gateMode !== 'none') {
+      return {
+        mode: meta.gateMode,
+        reason: meta.reason,
+        expectedPinLength: 4,
+      };
+    }
+    return null;
+  });
+
+  const lastActivityWriteRef = useRef<number>(0);
+
+  const updateOperationalSessionPolicyLocal = (policy: OperationalSessionPolicyClient) => {
+    setOperationalSessionPolicy(policy);
+    saveCachedOperationalSessionPolicy(policy);
+  };
+
+  const lockOperationalSession = (reason: 'returned' | 'idle' | 'manual' = 'manual') => {
+    if (!isAuthenticated || currentRole === 'customer' || !currentUser?.id || currentUser.id === 'guest') {
+      return;
+    }
+    const existing = readOperationalLockMeta();
+    const now = Date.now();
+    writeOperationalLockMeta({
+      userId: currentUser.id,
+      isLocked: true,
+      gateMode: 'verify',
+      reason,
+      lastActiveAt: existing?.lastActiveAt || now,
+      leftAt: existing?.leftAt || now,
+      loginAt: existing?.loginAt || now,
+    });
+    setOperationalMpinGate((prev) => ({
+      mode: prev?.mode === 'setup' ? 'setup' : 'verify',
+      reason: prev?.mode === 'setup' ? 'initial_setup' : reason,
+      expectedPinLength: prev?.expectedPinLength || 4,
+    }));
+  };
+
+  const unlockOperationalSession = () => {
+    const now = Date.now();
+    const existing = readOperationalLockMeta();
+    if (currentUser?.id && currentUser.id !== 'guest') {
+      writeOperationalLockMeta({
+        userId: currentUser.id,
+        isLocked: false,
+        gateMode: 'none',
+        reason: null,
+        lastActiveAt: now,
+        leftAt: null,
+        loginAt: existing?.loginAt || now,
+      });
+    }
+    lastActivityWriteRef.current = now;
+    setOperationalMpinGate(null);
+  };
+
+  const completeOperationalMpinSetup = (pinLength: 4 | 6) => {
+    const now = Date.now();
+    const existing = readOperationalLockMeta();
+    if (currentUser?.id && currentUser.id !== 'guest') {
+      writeOperationalLockMeta({
+        userId: currentUser.id,
+        isLocked: false,
+        gateMode: 'none',
+        reason: null,
+        lastActiveAt: now,
+        leftAt: null,
+        loginAt: existing?.loginAt || now,
+      });
+    }
+    lastActivityWriteRef.current = now;
+    setOperationalMpinGate((prev) => (prev ? null : null));
+    void pinLength;
+  };
+
+  const startOperationalDeviceSession = async (params: {
+    userId: string;
+    userName: string;
+    userEmail: string;
+    userRole: string;
+  }) => {
+    const now = Date.now();
+    writeOperationalLockMeta({
+      userId: params.userId,
+      isLocked: false,
+      gateMode: 'none',
+      reason: null,
+      lastActiveAt: now,
+      leftAt: null,
+      loginAt: now,
+    });
+    setOperationalMpinGate(null);
+
+    const res = await registerDeviceLoginSession({
+      ...params,
+      eventKind: 'login',
+    });
+    if (!res) return;
+
+    if (res.sessionPolicy) {
+      setOperationalSessionPolicy(res.sessionPolicy);
+      saveCachedOperationalSessionPolicy(res.sessionPolicy);
+    }
+
+    const expectedPinLength: 4 | 6 = res.mpinStatus?.pinLength === 6 ? 6 : 4;
+    if (res.mustVerifyMpinAfterLogin) {
+      const nextMode: MpinGateMode = !res.mpinStatus?.hasMpin ? 'setup' : 'verify';
+      const nextReason = !res.mpinStatus?.hasMpin ? 'initial_setup' : 'second_device';
+      writeOperationalLockMeta({
+        userId: params.userId,
+        isLocked: true,
+        gateMode: nextMode,
+        reason: nextReason,
+        lastActiveAt: now,
+        leftAt: null,
+        loginAt: now,
+      });
+      setOperationalMpinGate({
+        mode: nextMode,
+        reason: nextReason,
+        expectedPinLength,
+      });
+    }
+  };
+
   const logoutUser = () => {
     if (isAuthenticated) {
       logRbacAudit({
@@ -12372,6 +12574,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     // Clear all cached order/customer PII, opaque tokens, and active modals immediately
     clearSensitiveOrderCaches();
+    writeOperationalLockMeta(null);
+    setOperationalMpinGate(null);
+    setOpenOperationalMpinSettings(false);
     setSelectedOrderForModal(null);
     setPostLoginRedirectTarget(null);
     setOrderSecurityNotice(null);
@@ -12396,18 +12601,501 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentUser(GUEST_USER_PROFILE);
   };
 
-  // Throttled server device session heartbeat & revocation monitor (never runs on mouse move)
+  // Sync operational session policy from server and listen for Lock / Manage M-PIN menu actions
+  useEffect(() => {
+    if (!isAuthenticated || currentRole === 'customer') return;
+    let active = true;
+    void fetchOperationalSessionPolicy().then((policy) => {
+      if (active) setOperationalSessionPolicy(policy);
+    });
+    const onPolicyChanged = (e: Event) => {
+      const detail = (e as CustomEvent<OperationalSessionPolicyClient>).detail;
+      if (detail) setOperationalSessionPolicy(detail);
+    };
+    const onMpinAction = (e: Event) => {
+      const action = (e as CustomEvent<{ action?: string }>).detail?.action;
+      if (action === 'lock') {
+        lockOperationalSession('manual');
+      } else if (action === 'manage') {
+        setOpenOperationalMpinSettings(true);
+      }
+    };
+    const onProfileAction = (e: Event) => {
+      const tab = (e as CustomEvent<{ tab?: OperationalProfileTab }>).detail?.tab;
+      if (tab === 'password' || tab === 'mpin' || tab === 'profile') {
+        setOperationalProfileTab(tab);
+      } else {
+        setOperationalProfileTab('profile');
+      }
+      setOpenOperationalProfile(true);
+    };
+    window.addEventListener(OPERATIONAL_POLICY_EVENT, onPolicyChanged);
+    window.addEventListener(OPERATIONAL_MPIN_EVENT, onMpinAction);
+    window.addEventListener(OPERATIONAL_PROFILE_EVENT, onProfileAction);
+    return () => {
+      active = false;
+      window.removeEventListener(OPERATIONAL_POLICY_EVENT, onPolicyChanged);
+      window.removeEventListener(OPERATIONAL_MPIN_EVENT, onMpinAction);
+      window.removeEventListener(OPERATIONAL_PROFILE_EVENT, onProfileAction);
+    };
+  }, [isAuthenticated, currentRole, currentUser?.id]);
+
+  const updateMyOperationalProfile = (
+    patch: SelfServiceProfilePatch
+  ): { success: boolean; message: string } => {
+    if (!isAuthenticated || currentRole === 'customer' || !currentUser?.id || currentUser.id === 'guest') {
+      return { success: false, message: 'Sign in as an internal operational user first.' };
+    }
+
+    const ALLOWED_BLOOD = new Set(['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
+    const updatesProfile: Partial<UserProfile> = {};
+    const updatesAccount: Partial<UserAccount> = {};
+
+    if (patch.avatarUrl !== undefined) {
+      if (patch.avatarUrl === null || patch.avatarUrl === '') {
+        updatesProfile.avatarUrl = undefined;
+        updatesAccount.avatarUrl = undefined;
+      } else if (
+        typeof patch.avatarUrl === 'string' &&
+        patch.avatarUrl.length <= 260_000 &&
+        /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(patch.avatarUrl.trim())
+      ) {
+        const cleanAvatar = patch.avatarUrl.trim();
+        updatesProfile.avatarUrl = cleanAvatar;
+        updatesAccount.avatarUrl = cleanAvatar;
+      } else {
+        return { success: false, message: 'Only PNG, JPEG, or WebP profile photos under 190 KB are allowed.' };
+      }
+    }
+
+    if (typeof patch.fullName === 'string') {
+      const cleanName = patch.fullName.trim().slice(0, 100);
+      if (cleanName.length < 2) {
+        return { success: false, message: 'Full name must be at least 2 characters.' };
+      }
+      updatesProfile.name = cleanName;
+      updatesAccount.name = cleanName;
+    }
+
+    if (typeof patch.mobileNumber === 'string' && patch.mobileNumber.trim()) {
+      const digits = patch.mobileNumber.replace(/\D/g, '').slice(-10);
+      if (digits.length !== 10) {
+        return { success: false, message: 'Mobile number must be a valid 10-digit number.' };
+      }
+      updatesProfile.phone = digits;
+      updatesAccount.phone = digits;
+    }
+
+    if (patch.alternatePhone !== undefined) {
+      const raw = String(patch.alternatePhone || '').trim();
+      if (!raw) {
+        updatesProfile.alternatePhone = undefined;
+        updatesAccount.alternatePhone = undefined;
+      } else {
+        const digits = raw.replace(/\D/g, '').slice(-10);
+        if (digits.length !== 10) {
+          return { success: false, message: 'Alternate phone must be a valid 10-digit number.' };
+        }
+        updatesProfile.alternatePhone = digits;
+        updatesAccount.alternatePhone = digits;
+      }
+    }
+
+    if (typeof patch.isMobileOnWhatsapp === 'boolean') {
+      updatesProfile.isMobileOnWhatsapp = patch.isMobileOnWhatsapp;
+      updatesAccount.isMobileOnWhatsapp = patch.isMobileOnWhatsapp;
+    }
+
+    if (patch.whatsappNumber !== undefined) {
+      const raw = String(patch.whatsappNumber || '').trim();
+      if (!raw) {
+        updatesProfile.whatsappNumber = undefined;
+        updatesAccount.whatsappNumber = undefined;
+      } else {
+        const digits = raw.replace(/\D/g, '').slice(-10);
+        if (digits.length !== 10) {
+          return { success: false, message: 'WhatsApp number must be a valid 10-digit number.' };
+        }
+        updatesProfile.whatsappNumber = digits;
+        updatesAccount.whatsappNumber = digits;
+      }
+    }
+
+    if (patch.dateOfBirth !== undefined) {
+      const dob = String(patch.dateOfBirth || '').trim().slice(0, 10);
+      if (dob && !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+        return { success: false, message: 'Date of birth must use YYYY-MM-DD format.' };
+      }
+      updatesProfile.dateOfBirth = dob || undefined;
+      updatesAccount.dateOfBirth = dob || undefined;
+    }
+
+    if (patch.residentialAddress !== undefined) {
+      const addr = String(patch.residentialAddress || '').trim().slice(0, 300) || undefined;
+      updatesProfile.residentialAddress = addr;
+      updatesAccount.residentialAddress = addr;
+    }
+    if (patch.state !== undefined) {
+      const st = String(patch.state || '').trim().slice(0, 80) || undefined;
+      updatesProfile.state = st;
+      updatesAccount.state = st;
+    }
+    if (patch.district !== undefined) {
+      const dist = String(patch.district || '').trim().slice(0, 80) || undefined;
+      updatesProfile.district = dist;
+      updatesAccount.district = dist;
+    }
+    if (patch.emergencyContactName !== undefined) {
+      const emName = String(patch.emergencyContactName || '').trim().slice(0, 100) || undefined;
+      updatesProfile.emergencyContactName = emName;
+      updatesAccount.emergencyContactName = emName;
+    }
+    if (patch.emergencyContactPhone !== undefined) {
+      const raw = String(patch.emergencyContactPhone || '').trim();
+      if (!raw) {
+        updatesProfile.emergencyContactPhone = undefined;
+        updatesAccount.emergencyContactPhone = undefined;
+      } else {
+        const digits = raw.replace(/\D/g, '').slice(-10);
+        if (digits.length !== 10) {
+          return { success: false, message: 'Emergency contact phone must be 10 digits.' };
+        }
+        updatesProfile.emergencyContactPhone = digits;
+        updatesAccount.emergencyContactPhone = digits;
+      }
+    }
+    if (patch.bloodGroup !== undefined) {
+      const bg = String(patch.bloodGroup || '').trim().toUpperCase();
+      if (!ALLOWED_BLOOD.has(bg)) {
+        return { success: false, message: 'Invalid blood group selection.' };
+      }
+      updatesProfile.bloodGroup = bg || undefined;
+      updatesAccount.bloodGroup = bg || undefined;
+    }
+    if (patch.bio !== undefined) {
+      const bio = String(patch.bio || '').trim().slice(0, 300) || undefined;
+      updatesProfile.bio = bio;
+      updatesAccount.bio = bio;
+    }
+
+    setCurrentUser((prev) => ({
+      ...prev,
+      ...updatesProfile,
+    }));
+    setAccounts((prev) =>
+      prev.map((acc) => {
+        const isMatch =
+          acc.id === currentUser.id ||
+          (currentUser.email && acc.email.toLowerCase() === currentUser.email.toLowerCase() && acc.role === currentRole);
+        if (!isMatch) return acc;
+        return {
+          ...acc,
+          ...updatesAccount,
+        };
+      })
+    );
+
+    return { success: true, message: 'Profile updated successfully.' };
+  };
+
+  const changeMyOperationalPassword = (
+    currentPassword: string,
+    newPassword: string,
+    options?: { skipLocalCurrentCheck?: boolean }
+  ): { success: boolean; message: string } => {
+    if (!isAuthenticated || currentRole === 'customer' || !currentUser?.id || currentUser.id === 'guest') {
+      return { success: false, message: 'Sign in as an internal operational user first.' };
+    }
+    const cleanNew = String(newPassword || '');
+    const cleanCurrent = String(currentPassword || '');
+    if (cleanNew.length < 8) {
+      return { success: false, message: 'New password must be at least 8 characters long.' };
+    }
+    if (cleanNew.length > 128) {
+      return { success: false, message: 'New password must be 128 characters or fewer.' };
+    }
+    if (cleanCurrent && cleanNew === cleanCurrent) {
+      return { success: false, message: 'New password must be different from your current password.' };
+    }
+
+    const matchingAccount = accounts.find(
+      (acc) =>
+        acc.id === currentUser.id ||
+        (currentUser.email && acc.email.toLowerCase() === currentUser.email.toLowerCase() && acc.role === currentRole)
+    );
+
+    if (!matchingAccount && !options?.skipLocalCurrentCheck) {
+      return {
+        success: false,
+        message: 'Could not verify your local account record. Please contact Admin.',
+      };
+    }
+
+    if (matchingAccount && !options?.skipLocalCurrentCheck) {
+      if (!cleanCurrent) {
+        return { success: false, message: 'Please enter your current password.' };
+      }
+      if (matchingAccount.password && !verifyAccountPassword(cleanCurrent, matchingAccount.password)) {
+        return { success: false, message: 'Current password is incorrect.' };
+      }
+    }
+
+    if (matchingAccount) {
+      const hashed = hashAccountPassword(cleanNew);
+      setAccounts((prev) =>
+        prev.map((acc) => (acc.id === matchingAccount.id ? { ...acc, password: hashed } : acc))
+      );
+    }
+
+    return { success: true, message: 'Login password updated successfully.' };
+  };
+
+  // Operational M-PIN return/idle lock + max away expiry requiring full Login
+  useEffect(() => {
+    if (!isAuthenticated || currentRole === 'customer' || !currentUser?.id || currentUser.id === 'guest') {
+      return;
+    }
+    let active = true;
+    const userId = currentUser.id;
+    const policy = operationalSessionPolicy;
+    const maxAwayMs = Math.max(1, policy.sessionMaxHours) * 60 * 60 * 1000;
+    const idleLockMs = Math.max(1, policy.mpinLockAfterMinutes) * 60 * 1000;
+    const returnGraceMs = Math.max(0, policy.mpinReturnGraceSeconds) * 1000;
+
+    const forceFullLoginExpired = (message: string) => {
+      if (!active) return;
+      writeOperationalLockMeta(null);
+      setOperationalMpinGate(null);
+      setOpenOperationalMpinSettings(false);
+      clearSensitiveOrderCaches();
+      setSelectedOrderForModal(null);
+      setPostLoginRedirectTarget(null);
+      void recordDeviceLogout({ userId });
+      setSessionRevocationNotice(message);
+      setIsAuthenticated(false);
+      setIsOperationalView(false);
+      setCurrentRoleState('customer');
+      setCurrentUser(GUEST_USER_PROFILE);
+      setActiveModal('operational_login');
+    };
+
+    const ensurePinStatusAndInitialCheck = async () => {
+      const now = Date.now();
+      let meta = readOperationalLockMeta();
+      if (!meta || meta.userId !== userId) {
+        meta = {
+          userId,
+          isLocked: false,
+          gateMode: 'none',
+          reason: null,
+          lastActiveAt: now,
+          leftAt: null,
+          loginAt: now,
+        };
+        writeOperationalLockMeta(meta);
+      }
+
+      // Check if user returned outside the configured max time window -> ask for full Login
+      if (now - meta.lastActiveAt >= maxAwayMs || now - meta.loginAt >= maxAwayMs) {
+        forceFullLoginExpired(
+          `Your session expired because you were away longer than ${policy.sessionMaxHours} ${policy.sessionMaxHours === 1 ? 'hour' : 'hours'}. Please sign in again.`
+        );
+        return;
+      }
+
+      // Check server M-PIN status (prompts setup if user has not created an M-PIN yet)
+      const statusRes = await fetchMyMpinStatus(userId);
+      if (!active) return;
+      if (statusRes.ok && statusRes.data) {
+        if (!statusRes.data.hasMpin) {
+          writeOperationalLockMeta({
+            ...meta,
+            isLocked: true,
+            gateMode: 'setup',
+            reason: 'initial_setup',
+          });
+          setOperationalMpinGate({
+            mode: 'setup',
+            reason: 'initial_setup',
+            expectedPinLength: 4,
+          });
+          return;
+        }
+        const expectedPinLength: 4 | 6 = statusRes.data.pinLength === 6 ? 6 : 4;
+        if (meta.isLocked && meta.gateMode !== 'none') {
+          setOperationalMpinGate({
+            mode: meta.gateMode === 'setup' ? 'verify' : meta.gateMode,
+            reason: meta.reason || 'returned',
+            expectedPinLength,
+          });
+          return;
+        }
+        // If user reloaded/reopened after leaving longer than returnGraceMs -> M-PIN lock (do not auto-logout!)
+        if (meta.leftAt && now - meta.leftAt >= returnGraceMs) {
+          writeOperationalLockMeta({
+            ...meta,
+            isLocked: true,
+            gateMode: 'verify',
+            reason: 'returned',
+          });
+          setOperationalMpinGate({
+            mode: 'verify',
+            reason: 'returned',
+            expectedPinLength,
+          });
+          return;
+        }
+        if (now - meta.lastActiveAt >= idleLockMs) {
+          writeOperationalLockMeta({
+            ...meta,
+            isLocked: true,
+            gateMode: 'verify',
+            reason: 'idle',
+          });
+          setOperationalMpinGate({
+            mode: 'verify',
+            reason: 'idle',
+            expectedPinLength,
+          });
+        }
+      }
+    };
+
+    void ensurePinStatusAndInitialCheck();
+
+    const recordActivity = () => {
+      const meta = readOperationalLockMeta();
+      if (meta?.isLocked) return;
+      const now = Date.now();
+      if (now - lastActivityWriteRef.current < 15_000) return;
+      lastActivityWriteRef.current = now;
+      writeOperationalLockMeta({
+        userId,
+        isLocked: false,
+        gateMode: 'none',
+        reason: null,
+        lastActiveAt: now,
+        leftAt: null,
+        loginAt: meta?.loginAt || now,
+      });
+    };
+
+    const handleLeave = () => {
+      const meta = readOperationalLockMeta();
+      const now = Date.now();
+      writeOperationalLockMeta({
+        userId,
+        isLocked: Boolean(meta?.isLocked),
+        gateMode: meta?.gateMode || 'none',
+        reason: meta?.reason || null,
+        lastActiveAt: meta?.lastActiveAt || now,
+        leftAt: now,
+        loginAt: meta?.loginAt || now,
+      });
+    };
+
+    const handleReturn = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      const meta = readOperationalLockMeta();
+      if (!meta || meta.userId !== userId) return;
+
+      if (now - meta.lastActiveAt >= maxAwayMs || now - meta.loginAt >= maxAwayMs) {
+        forceFullLoginExpired(
+          `Your session expired because you were away longer than ${policy.sessionMaxHours} ${policy.sessionMaxHours === 1 ? 'hour' : 'hours'}. Please sign in again.`
+        );
+        return;
+      }
+
+      if (
+        !meta.isLocked &&
+        ((meta.leftAt && now - meta.leftAt >= returnGraceMs) || now - meta.lastActiveAt >= idleLockMs)
+      ) {
+        const nextReason = meta.leftAt && now - meta.leftAt >= returnGraceMs ? 'returned' : 'idle';
+        writeOperationalLockMeta({
+          ...meta,
+          isLocked: true,
+          gateMode: 'verify',
+          reason: nextReason,
+        });
+        setOperationalMpinGate((prev) => ({
+          mode: prev?.mode === 'setup' ? 'setup' : 'verify',
+          reason: prev?.mode === 'setup' ? 'initial_setup' : nextReason,
+          expectedPinLength: prev?.expectedPinLength || 4,
+        }));
+      }
+    };
+
+    const idleCheckTimer = window.setInterval(() => {
+      const meta = readOperationalLockMeta();
+      if (!meta || meta.userId !== userId || meta.isLocked) return;
+      const now = Date.now();
+      if (now - meta.lastActiveAt >= maxAwayMs || now - meta.loginAt >= maxAwayMs) {
+        forceFullLoginExpired(
+          `Your session expired because you were away longer than ${policy.sessionMaxHours} ${policy.sessionMaxHours === 1 ? 'hour' : 'hours'}. Please sign in again.`
+        );
+        return;
+      }
+      if (now - meta.lastActiveAt >= idleLockMs) {
+        writeOperationalLockMeta({
+          ...meta,
+          isLocked: true,
+          gateMode: 'verify',
+          reason: 'idle',
+        });
+        setOperationalMpinGate((prev) => ({
+          mode: prev?.mode === 'setup' ? 'setup' : 'verify',
+          reason: prev?.mode === 'setup' ? 'initial_setup' : 'idle',
+          expectedPinLength: prev?.expectedPinLength || 4,
+        }));
+      }
+    }, 30_000);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') handleLeave();
+      else handleReturn();
+    };
+
+    window.addEventListener('pointerdown', recordActivity, { passive: true });
+    window.addEventListener('keydown', recordActivity, { passive: true });
+    window.addEventListener('touchstart', recordActivity, { passive: true });
+    window.addEventListener('pagehide', handleLeave);
+    window.addEventListener('focus', handleReturn);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      active = false;
+      window.clearInterval(idleCheckTimer);
+      window.removeEventListener('pointerdown', recordActivity);
+      window.removeEventListener('keydown', recordActivity);
+      window.removeEventListener('touchstart', recordActivity);
+      window.removeEventListener('pagehide', handleLeave);
+      window.removeEventListener('focus', handleReturn);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [isAuthenticated, currentRole, currentUser?.id, operationalSessionPolicy]);
+
+  // Throttled server device session heartbeat & single-device revocation monitor
+  // Polls faster (every 30s) for operational users so a 2nd-device login signs out the 1st device promptly.
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
+    const isOperational = currentRole !== 'customer';
+    const pollMs = isOperational ? 30_000 : 5 * 60 * 1000;
+    const minIntervalMs = isOperational ? 20_000 : 5 * 60 * 1000;
 
     const verifySession = async (force = false) => {
-      const res = await checkOrRefreshDeviceSession(force);
+      const res = await checkOrRefreshDeviceSession(force, minIntervalMs);
       if (!active) return;
       if (res.checked && !res.valid) {
+        writeOperationalLockMeta(null);
+        setOperationalMpinGate(null);
+        setOpenOperationalMpinSettings(false);
         setSessionRevocationNotice(
-          res.revocationReason ||
-            'Your session on this device was ended or expired. Please sign in again to continue.'
+          res.code === 'LOGGED_IN_OTHER_DEVICE'
+            ? 'You were signed out because this account logged in on another device.'
+            : res.revocationReason ||
+                'Your session on this device was ended or expired. Please sign in again to continue.'
         );
         clearSensitiveOrderCaches();
         setSelectedOrderForModal(null);
@@ -12424,13 +13112,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
-        void verifySession(false);
+        void verifySession(isOperational);
       }
     };
 
     const interval = window.setInterval(() => {
       void verifySession(false);
-    }, 5 * 60 * 1000);
+    }, pollMs);
 
     window.addEventListener('focus', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
@@ -12441,7 +13129,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, currentRole]);
 
   // Delivery Pincode & Area Coverage Management
   const addDeliveryZone = (data: Omit<DeliveryPincodeZone, 'id' | 'createdAt' | 'updatedAt'>) => {
@@ -27392,6 +28080,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         revokeTemporaryPermission,
         sessionRevocationNotice,
         dismissSessionRevocationNotice,
+        operationalMpinGate,
+        operationalSessionPolicy,
+        lockOperationalSession,
+        unlockOperationalSession,
+        completeOperationalMpinSetup,
+        updateOperationalSessionPolicyLocal,
+        openOperationalMpinSettings,
+        setOpenOperationalMpinSettings,
+        openOperationalProfile,
+        setOpenOperationalProfile,
+        operationalProfileTab,
+        setOperationalProfileTab,
+        updateMyOperationalProfile,
+        changeMyOperationalPassword,
       }}
     >
       {children}

@@ -58,11 +58,29 @@ export async function registerDeviceLoginSession(params: {
   sessionToken: string;
   isNewDevice: boolean;
   switchedFromUserId: string | null;
+  replacedOtherDevice: boolean;
+  replacedSessionCount: number;
+  mustVerifyMpinAfterLogin: boolean;
+  mpinStatus: {
+    hasMpin: boolean;
+    pinLength: 4 | 6 | null;
+    lockedUntil: string | null;
+    updatedAt: string | null;
+  } | null;
+  sessionPolicy?: {
+    mpinLockAfterMinutes: number;
+    mpinReturnGraceSeconds: number;
+    sessionMaxHours: number;
+    enforceSingleDevice: boolean;
+    requireMpinAfterSecondDeviceLogin: boolean;
+    updatedAt: string;
+  };
 } | null> {
   try {
     const device = detectCurrentDevice();
     const res = await fetch('/api/devices/session/login', {
       method: 'POST',
+      credentials: 'include',
       headers: buildDeviceHeaders(false),
       body: JSON.stringify({
         userId: params.userId,
@@ -79,6 +97,23 @@ export async function registerDeviceLoginSession(params: {
       sessionToken: string;
       isNewDevice: boolean;
       switchedFromUserId: string | null;
+      replacedOtherDevice?: boolean;
+      replacedSessionCount?: number;
+      mustVerifyMpinAfterLogin?: boolean;
+      mpinStatus?: {
+        hasMpin: boolean;
+        pinLength: 4 | 6 | null;
+        lockedUntil: string | null;
+        updatedAt: string | null;
+      } | null;
+      sessionPolicy?: {
+        mpinLockAfterMinutes: number;
+        mpinReturnGraceSeconds: number;
+        sessionMaxHours: number;
+        enforceSingleDevice: boolean;
+        requireMpinAfterSecondDeviceLogin: boolean;
+        updatedAt: string;
+      };
     }>(res);
     setStoredDeviceSession(data.session.sessionId, data.sessionToken);
     lastHeartbeatSentAt = Date.now();
@@ -87,6 +122,11 @@ export async function registerDeviceLoginSession(params: {
       sessionToken: data.sessionToken,
       isNewDevice: data.isNewDevice,
       switchedFromUserId: data.switchedFromUserId,
+      replacedOtherDevice: Boolean(data.replacedOtherDevice),
+      replacedSessionCount: Number(data.replacedSessionCount || 0),
+      mustVerifyMpinAfterLogin: Boolean(data.mustVerifyMpinAfterLogin),
+      mpinStatus: data.mpinStatus || null,
+      sessionPolicy: data.sessionPolicy,
     };
   } catch {
     return null;
@@ -123,6 +163,7 @@ export async function recordDeviceLogout(params?: {
   try {
     await fetch('/api/devices/session/logout', {
       method: 'POST',
+      credentials: 'include',
       headers: buildDeviceHeaders(false),
       body: JSON.stringify({
         sessionId,
@@ -140,22 +181,26 @@ export async function recordDeviceLogout(params?: {
 
 /**
  * Throttled session heartbeat & revocation verification.
- * Returns { valid: false, status, reason } if an admin revoked or expired the session on the server!
+ * Returns { valid: false, status, code, reason } if another device logged in, or an admin revoked/expired the session!
  */
 export async function checkOrRefreshDeviceSession(
-  force = false
+  force = false,
+  minIntervalMs?: number
 ): Promise<{
   checked: boolean;
   valid: boolean;
+  code?: string;
   sessionStatus?: string;
   revocationReason?: string | null;
 }> {
   const sessionId = getStoredDeviceSessionId();
-  if (!sessionId) {
+  const hasCookieFallback = Boolean(!sessionId && force);
+  if (!sessionId && !hasCookieFallback) {
     return { checked: false, valid: true };
   }
   const now = Date.now();
-  if (!force && now - lastHeartbeatSentAt < HEARTBEAT_THROTTLE_MS) {
+  const throttle = typeof minIntervalMs === 'number' ? minIntervalMs : HEARTBEAT_THROTTLE_MS;
+  if (!force && now - lastHeartbeatSentAt < throttle) {
     return { checked: false, valid: true };
   }
 
@@ -163,9 +208,10 @@ export async function checkOrRefreshDeviceSession(
     const device = detectCurrentDevice();
     const res = await fetch('/api/devices/session/heartbeat', {
       method: 'POST',
+      credentials: 'include',
       headers: buildDeviceHeaders(false),
       body: JSON.stringify({
-        sessionId,
+        ...(sessionId ? { sessionId } : {}),
         deviceId: device.deviceId,
         browser: device.browser,
         browserVersion: device.browserVersion,
@@ -177,10 +223,15 @@ export async function checkOrRefreshDeviceSession(
     lastHeartbeatSentAt = Date.now();
 
     if (res.status === 401 || data?.valid === false) {
+      // Ignore SESSION_MISSING when we only probed cookie fallback without an active sessionId
+      if (!sessionId && data?.code === 'SESSION_MISSING') {
+        return { checked: false, valid: true };
+      }
       setStoredDeviceSession(null, null);
       return {
         checked: true,
         valid: false,
+        code: data?.code,
         sessionStatus: data?.sessionStatus || 'revoked',
         revocationReason:
           data?.revocationReason ||

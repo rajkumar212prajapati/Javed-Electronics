@@ -81,6 +81,7 @@ import {
 } from './src/server/firebasePhoneVerifyService.ts';
 import { verifyFirebaseEmailIdToken } from './src/server/firebaseEmailVerifyService.ts';
 import { verificationPolicyService } from './src/server/verificationPolicyService.ts';
+import { operationalSessionService } from './src/server/operationalSessionService.ts';
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -157,6 +158,11 @@ function parseCookiesFromHeader(cookieHeader: string | undefined): Record<string
     }
   }
   return result;
+}
+
+function getCookieValue(req: express.Request, name: string): string | null {
+  const cookies = parseCookiesFromHeader(req.get('cookie'));
+  return cookies[name] || null;
 }
 
 function buildSessionCookieAttributes(req: express.Request, maxAgeSec: number): string[] {
@@ -4737,7 +4743,10 @@ function resolveDeviceSelfAuth(
   | { ok: false; status: number; error: string } {
   const reqUserId = String(requestedUserId || '').trim();
   const rbacSubject = resolveServerRbacSubject(req);
-  const deviceToken = req.get('x-device-session-token') || undefined;
+  const deviceToken =
+    req.get('x-device-session-token') ||
+    getCookieValue(req, 'je_device_session') ||
+    undefined;
   const deviceSession = deviceService.resolveSessionByToken(deviceToken);
 
   if (deviceSession) {
@@ -4789,22 +4798,30 @@ function resolveDeviceSelfAuth(
 }
 
 // 1. Register / update device & start server-tracked login session
-app.post('/api/devices/session/login', deviceApiLimiter, (req, res) => {
+app.post('/api/devices/session/login', deviceApiLimiter, async (req, res) => {
   const body = req.body || {};
   const userId = String(body.userId || '').trim();
   if (!userId) {
     return res.status(400).json({ ok: false, error: 'userId is required to register device session.' });
   }
 
+  const userRole = String(body.userRole || 'customer').trim();
+  const isOperationalRole = userRole.toLowerCase() !== 'customer';
+  const sessionPolicy = await operationalSessionService.getPolicyAsync();
+
   const result = deviceService.recordLoginSession({
     userId,
     userName: String(body.userName || 'User'),
     userEmail: String(body.userEmail || ''),
-    userRole: String(body.userRole || 'customer'),
+    userRole,
     eventKind: body.eventKind === 'register' ? 'register' : 'login',
     device: body.device || {},
     reqUserAgent: String(req.get('user-agent') || ''),
     ipAddress: getClientIp(req),
+    enforceSingleDevice: isOperationalRole && sessionPolicy.enforceSingleDevice,
+    sessionTtlMs: isOperationalRole
+      ? sessionPolicy.sessionMaxHours * 60 * 60 * 1000
+      : undefined,
   });
 
   if (!result.ok) {
@@ -4815,7 +4832,47 @@ app.post('/api/devices/session/login', deviceApiLimiter, (req, res) => {
     });
   }
 
-  return res.status(201).json(result);
+  // Persist server-verified device session cookie (HttpOnly; Secure; SameSite=None; Partitioned)
+  // so returning to the dashboard after closing/reopening the browser within the set window works safely.
+  const maxAgeSec = Math.max(
+    60,
+    Math.floor((Date.parse(result.session.expiresAt) - Date.now()) / 1000)
+  );
+  res.setHeader(
+    'Set-Cookie',
+    `je_device_session=${encodeURIComponent(result.sessionToken)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+
+  let mpinStatus: {
+    hasMpin: boolean;
+    pinLength: 4 | 6 | null;
+    lockedUntil: string | null;
+    updatedAt: string | null;
+  } | null = null;
+  let mustVerifyMpinAfterLogin = false;
+
+  if (isOperationalRole) {
+    mpinStatus = await operationalSessionService.getUserMpinStatusAsync(userId);
+    mustVerifyMpinAfterLogin =
+      !mpinStatus.hasMpin ||
+      Boolean(result.replacedOtherDevice && sessionPolicy.requireMpinAfterSecondDeviceLogin);
+  }
+
+  return res.status(201).json({
+    ...result,
+    mpinStatus,
+    mustVerifyMpinAfterLogin,
+    sessionPolicy: isOperationalRole
+      ? {
+          mpinLockAfterMinutes: sessionPolicy.mpinLockAfterMinutes,
+          mpinReturnGraceSeconds: sessionPolicy.mpinReturnGraceSeconds,
+          sessionMaxHours: sessionPolicy.sessionMaxHours,
+          enforceSingleDevice: sessionPolicy.enforceSingleDevice,
+          requireMpinAfterSecondDeviceLogin: sessionPolicy.requireMpinAfterSecondDeviceLogin,
+          updatedAt: sessionPolicy.updatedAt,
+        }
+      : undefined,
+  });
 });
 
 // 2. Record failed login attempt on a device (never stores passwords or secrets)
@@ -4836,7 +4893,7 @@ app.post('/api/devices/events/failed-login', deviceApiLimiter, (req, res) => {
 app.post('/api/devices/session/logout', deviceApiLimiter, (req, res) => {
   const body = req.body || {};
   const tokenSession = deviceService.resolveSessionByToken(
-    req.get('x-device-session-token') || undefined
+    req.get('x-device-session-token') || getCookieValue(req, 'je_device_session') || undefined
   );
   const result = deviceService.recordLogout({
     sessionId: body.sessionId ? String(body.sessionId) : tokenSession?.sessionId || null,
@@ -4844,14 +4901,18 @@ app.post('/api/devices/session/logout', deviceApiLimiter, (req, res) => {
     userId: body.userId ? String(body.userId) : tokenSession?.userId || null,
     ipAddress: getClientIp(req),
   });
+  res.setHeader(
+    'Set-Cookie',
+    'je_device_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned'
+  );
   return res.json(result);
 });
 
 // 4. Throttled session heartbeat & revocation verification
-app.post('/api/devices/session/heartbeat', deviceApiLimiter, (req, res) => {
+app.post('/api/devices/session/heartbeat', deviceApiLimiter, async (req, res) => {
   const body = req.body || {};
   const tokenSession = deviceService.resolveSessionByToken(
-    req.get('x-device-session-token') || undefined
+    req.get('x-device-session-token') || getCookieValue(req, 'je_device_session') || undefined
   );
   const sessionId = String(body.sessionId || tokenSession?.sessionId || '').trim();
   if (!sessionId) {
@@ -4859,10 +4920,12 @@ app.post('/api/devices/session/heartbeat', deviceApiLimiter, (req, res) => {
       ok: false,
       valid: false,
       sessionStatus: 'revoked',
+      code: 'SESSION_MISSING',
       revocationReason: 'Device session identifier is missing.',
     });
   }
 
+  const sessionPolicy = await operationalSessionService.getPolicyAsync();
   const result = deviceService.heartbeatOrRefreshSession({
     sessionId,
     deviceId: body.deviceId ? String(body.deviceId) : undefined,
@@ -4872,9 +4935,14 @@ app.post('/api/devices/session/heartbeat', deviceApiLimiter, (req, res) => {
     osVersion: body.osVersion ? String(body.osVersion) : undefined,
     ipAddress: getClientIp(req),
     refreshToken: Boolean(body.refreshToken),
+    sessionTtlMs: sessionPolicy.sessionMaxHours * 60 * 60 * 1000,
   });
 
   if (!result.valid) {
+    res.setHeader(
+      'Set-Cookie',
+      'je_device_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned'
+    );
     return res.status(401).json({ ok: false, ...result });
   }
   return res.json({ ok: true, ...result });
@@ -9340,6 +9408,190 @@ app.patch(
   }
 );
 
+// ============================================================================
+// OPERATIONAL SESSION POLICY & M-PIN AUTHENTICATION ROUTES
+// ============================================================================
+
+app.get('/api/operational-session/policy', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const policy = await operationalSessionService.getPolicyAsync();
+  return res.json({
+    ok: true,
+    mpinLockAfterMinutes: policy.mpinLockAfterMinutes,
+    mpinReturnGraceSeconds: policy.mpinReturnGraceSeconds,
+    sessionMaxHours: policy.sessionMaxHours,
+    enforceSingleDevice: policy.enforceSingleDevice,
+    requireMpinAfterSecondDeviceLogin: policy.requireMpinAfterSecondDeviceLogin,
+    updatedAt: policy.updatedAt,
+  });
+});
+
+app.get(
+  '/api/admin/operational-session-policy',
+  requireRbacPermission('system_settings', 'view'),
+  async (_req: RequestWithDomain, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const policy = await operationalSessionService.getPolicyAsync(true);
+    return res.json({
+      ok: true,
+      ...policy,
+      persistedDurably: policy.persistenceMode !== 'ephemeral',
+    });
+  }
+);
+
+app.patch(
+  '/api/admin/operational-session-policy',
+  requireRbacPermission('system_settings', 'configure'),
+  async (req: RequestWithDomain, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const patch: Partial<{
+      mpinLockAfterMinutes: number;
+      mpinReturnGraceSeconds: number;
+      sessionMaxHours: number;
+      enforceSingleDevice: boolean;
+      requireMpinAfterSecondDeviceLogin: boolean;
+    }> = {};
+
+    if (body.mpinLockAfterMinutes !== undefined) {
+      const val = Number(body.mpinLockAfterMinutes);
+      if (!Number.isFinite(val) || val < 1 || val > 120) {
+        return res.status(400).json({ ok: false, error: 'M-PIN idle lock minutes must be between 1 and 120.' });
+      }
+      patch.mpinLockAfterMinutes = Math.round(val);
+    }
+    if (body.mpinReturnGraceSeconds !== undefined) {
+      const val = Number(body.mpinReturnGraceSeconds);
+      if (!Number.isFinite(val) || val < 0 || val > 600) {
+        return res.status(400).json({ ok: false, error: 'Tab return grace seconds must be between 0 and 600.' });
+      }
+      patch.mpinReturnGraceSeconds = Math.round(val);
+    }
+    if (body.sessionMaxHours !== undefined) {
+      const val = Number(body.sessionMaxHours);
+      if (!Number.isFinite(val) || val < 1 || val > 720) {
+        return res.status(400).json({ ok: false, error: 'Max session window must be between 1 and 720 hours.' });
+      }
+      patch.sessionMaxHours = Math.round(val);
+    }
+    if (typeof body.enforceSingleDevice === 'boolean') {
+      patch.enforceSingleDevice = body.enforceSingleDevice;
+    }
+    if (typeof body.requireMpinAfterSecondDeviceLogin === 'boolean') {
+      patch.requireMpinAfterSecondDeviceLogin = body.requireMpinAfterSecondDeviceLogin;
+    }
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({ ok: false, error: 'Provide at least one policy setting to update.' });
+    }
+
+    const updated = await operationalSessionService.updatePolicyAsync(
+      patch,
+      req.rbacSubject?.name || req.rbacSubject?.role || 'Super Admin'
+    );
+
+    appendServerAuditLog({
+      userId: req.rbacSubject?.id || 'server-super-admin',
+      userName: req.rbacSubject?.name || 'Super Admin',
+      role: req.rbacSubject?.role || 'super_admin',
+      eventType: 'config_change',
+      action: 'operational_session_policy_updated',
+      module: 'system_settings',
+      recordRef: `lock=${updated.mpinLockAfterMinutes}m,max=${updated.sessionMaxHours}h,singleDevice=${updated.enforceSingleDevice}`,
+      ipAddress: getClientIp(req),
+      status: 'success',
+      detail: `Updated operational session policy (${updated.persistenceMode}): M-PIN idle lock ${updated.mpinLockAfterMinutes}m, return grace ${updated.mpinReturnGraceSeconds}s, max login window ${updated.sessionMaxHours}h, single-device ${updated.enforceSingleDevice ? 'ON' : 'OFF'}.`,
+    });
+
+    return res.json({
+      ok: true,
+      ...updated,
+      persistedDurably: updated.persistenceMode !== 'ephemeral',
+    });
+  }
+);
+
+app.get('/api/operational-session/mpin/status', deviceApiLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const requestedUserId = req.query.userId ? String(req.query.userId) : undefined;
+  const auth = resolveDeviceSelfAuth(req, requestedUserId);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ ok: false, error: auth.error });
+  }
+  const status = await operationalSessionService.getUserMpinStatusAsync(auth.userId);
+  return res.json({ ok: true, userId: auth.userId, ...status });
+});
+
+app.post('/api/operational-session/mpin/setup', deviceApiLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const requestedUserId = req.body?.userId ? String(req.body.userId) : undefined;
+  const auth = resolveDeviceSelfAuth(req, requestedUserId);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ ok: false, error: auth.error });
+  }
+  const originHeader = req.get('origin');
+  const expectedHost = req.get('x-forwarded-host') || req.get('host');
+  const hasCsrfHeader = req.get('x-requested-with') === 'XMLHttpRequest';
+  if (!hasCsrfHeader && originHeader && expectedHost) {
+    try {
+      if (new URL(originHeader).host !== expectedHost) {
+        return res.status(403).json({ ok: false, error: 'Cross-origin M-PIN request rejected.' });
+      }
+    } catch {
+      return res.status(403).json({ ok: false, error: 'Invalid request origin.' });
+    }
+  }
+
+  const newPin = String(req.body?.newPin || '');
+  const currentPin = req.body?.currentPin !== undefined ? String(req.body.currentPin) : undefined;
+  const result = await operationalSessionService.setUserMpinAsync({
+    userId: auth.userId,
+    newPin,
+    currentPin,
+  });
+
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, error: result.error, code: result.code });
+  }
+  return res.json(result);
+});
+
+app.post('/api/operational-session/mpin/verify', deviceApiLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const requestedUserId = req.body?.userId ? String(req.body.userId) : undefined;
+  const auth = resolveDeviceSelfAuth(req, requestedUserId);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ ok: false, error: auth.error });
+  }
+  const originHeader = req.get('origin');
+  const expectedHost = req.get('x-forwarded-host') || req.get('host');
+  const hasCsrfHeader = req.get('x-requested-with') === 'XMLHttpRequest';
+  if (!hasCsrfHeader && originHeader && expectedHost) {
+    try {
+      if (new URL(originHeader).host !== expectedHost) {
+        return res.status(403).json({ ok: false, error: 'Cross-origin M-PIN request rejected.' });
+      }
+    } catch {
+      return res.status(403).json({ ok: false, error: 'Invalid request origin.' });
+    }
+  }
+  const pin = String(req.body?.pin || '');
+  const result = await operationalSessionService.verifyUserMpinAsync({
+    userId: auth.userId,
+    pin,
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({
+      ok: false,
+      error: result.error,
+      code: result.code,
+      attemptsRemaining: result.attemptsRemaining,
+      lockedUntil: result.lockedUntil,
+    });
+  }
+  return res.json(result);
+});
+
 app.post('/api/auth/firebase-phone/customer-login', adminAuthLimiter, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const body = req.body || {};
@@ -9625,6 +9877,91 @@ app.post('/api/employees/bank/:bankId/verify', (req, res) => {
     actor,
   });
   if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+// Self-service Operational User Profile, Photo & Password Endpoints (STRICT self-ownership)
+app.get('/api/employees/me/profile', deviceApiLimiter, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const auth = resolveDeviceSelfAuth(req, undefined);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ ok: false, error: auth.error });
+  }
+  const result = employeeOnboardingService.getOwnEmployeeRecord(auth.userId);
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, code: result.code, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.patch('/api/employees/me/profile', deviceApiLimiter, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const originHeader = req.get('origin');
+  const expectedHost = req.get('x-forwarded-host') || req.get('host');
+  const hasCsrfHeader = req.get('x-requested-with') === 'XMLHttpRequest';
+  if (!hasCsrfHeader && originHeader && expectedHost) {
+    try {
+      if (new URL(originHeader).host !== expectedHost) {
+        return res.status(403).json({ ok: false, error: 'Cross-origin profile update rejected.' });
+      }
+    } catch {
+      return res.status(403).json({ ok: false, error: 'Invalid request origin.' });
+    }
+  }
+  const auth = resolveDeviceSelfAuth(req, undefined);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ ok: false, error: auth.error });
+  }
+  const result = employeeOnboardingService.updateEmployeePermittedProfile({
+    employeeId: auth.userId,
+    patch: (req.body || {}) as Record<string, unknown>,
+    actor: {
+      id: auth.userId,
+      name: auth.userId,
+      role: 'employee_self',
+      ipAddress: getClientIp(req),
+    },
+  });
+  if (!result.ok) {
+    const code = result.status === 404 ? 'EMPLOYEE_NOT_FOUND' : undefined;
+    return res.status(result.status).json({ ok: false, code, error: result.error });
+  }
+  return res.json(result);
+});
+
+app.post('/api/employees/me/change-password', deviceApiLimiter, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const originHeader = req.get('origin');
+  const expectedHost = req.get('x-forwarded-host') || req.get('host');
+  const hasCsrfHeader = req.get('x-requested-with') === 'XMLHttpRequest';
+  if (!hasCsrfHeader && originHeader && expectedHost) {
+    try {
+      if (new URL(originHeader).host !== expectedHost) {
+        return res.status(403).json({ ok: false, error: 'Cross-origin password change rejected.' });
+      }
+    } catch {
+      return res.status(403).json({ ok: false, error: 'Invalid request origin.' });
+    }
+  }
+  const auth = resolveDeviceSelfAuth(req, undefined);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ ok: false, error: auth.error });
+  }
+  const body = req.body || {};
+  const result = employeeOnboardingService.changeEmployeeOwnPassword({
+    employeeId: auth.userId,
+    currentPassword: String(body.currentPassword || ''),
+    newPassword: String(body.newPassword || ''),
+    actor: {
+      id: auth.userId,
+      name: auth.userId,
+      role: 'employee_self',
+      ipAddress: getClientIp(req),
+    },
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ ok: false, code: result.code, error: result.error });
+  }
   return res.json(result);
 });
 

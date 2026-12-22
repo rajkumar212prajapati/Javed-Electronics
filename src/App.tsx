@@ -86,6 +86,14 @@ const OperationalAuthPage = lazyWithRetry(() =>
   import('./components/common/OperationalAuthPage').then((m) => ({ default: m.OperationalAuthPage })),
   'OperationalAuthPage'
 );
+const OperationalMpinGate = lazyWithRetry(() =>
+  import('./components/common/OperationalMpinGate').then((m) => ({ default: m.OperationalMpinGate })),
+  'OperationalMpinGate'
+);
+const OperationalProfileModal = lazyWithRetry(() =>
+  import('./components/common/OperationalProfileModal').then((m) => ({ default: m.OperationalProfileModal })),
+  'OperationalProfileModal'
+);
 const InternalOperationalRegistrationPage = lazyWithRetry(() =>
   import('./components/hr/InternalOperationalRegistrationPage').then((m) => ({
     default: m.InternalOperationalRegistrationPage,
@@ -550,7 +558,7 @@ const AppContent: React.FC = () => {
   const resolveEffectivePortalModule = () => {
     const opsModules = activeDomainModules.filter((m) => m !== 'storefront');
     if (opsModules.length <= 1) return opsModules[0] || activeDomainModule;
-    if (currentRole === 'delivery_staff' && opsModules.includes('rider')) return 'rider';
+    if (['delivery_staff', 'relay_rider', 'final_delivery_rider'].includes(String(currentRole)) && opsModules.includes('rider')) return 'rider';
     if (
       (currentRole === 'finance_admin' ||
         currentRole === 'finance_manager' ||
@@ -653,7 +661,7 @@ const AppContent: React.FC = () => {
           !['pos_user', 'vendor', 'supplier', 'service_man', 'service_provider'].includes(currentRole)) ||
         (effectivePortalModule === 'ops' &&
           !['dispatch_manager', 'dispatch_staff'].includes(currentRole))
-      : currentRole !== 'delivery_staff' &&
+      : !['delivery_staff', 'relay_rider', 'final_delivery_rider'].includes(String(currentRole)) &&
         currentRole !== 'vendor' &&
         currentRole !== 'supplier' &&
         currentRole !== 'service_man' &&
@@ -751,7 +759,7 @@ const AppContent: React.FC = () => {
                 <Suspense fallback={<PortalLoadingFallback />}>
                   {isOperationalSubdomain || isHybridSubdomain ? (
                     renderDomainOperationalModule()
-                  ) : currentRole === 'delivery_staff' ? (
+                  ) : ['delivery_staff', 'relay_rider', 'final_delivery_rider'].includes(String(currentRole)) ? (
                     <DeliveryStaffPortal />
                   ) : currentRole === 'vendor' || currentRole === 'supplier' ? (
                     <VendorPortalView />
@@ -948,6 +956,12 @@ const AppContent: React.FC = () => {
       <Suspense fallback={null}>
         <LegalConsentGateModal />
       </Suspense>
+      <Suspense fallback={null}>
+        <OperationalMpinGate />
+      </Suspense>
+      <Suspense fallback={null}>
+        <OperationalProfileModal />
+      </Suspense>
       {activeModal === 'operational_login' && (
         <Suspense fallback={null}>
           <OperationalAuthPage />
@@ -995,8 +1009,11 @@ const AppContent: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  const isOpNotice =
+                    isOperationalSubdomain ||
+                    /another device|away longer|session expired/i.test(sessionRevocationNotice || '');
                   dismissSessionRevocationNotice();
-                  setActiveModal('auth');
+                  setActiveModal(isOpNotice ? 'operational_login' : 'auth');
                 }}
                 className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
               >

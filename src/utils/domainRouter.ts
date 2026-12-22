@@ -54,6 +54,8 @@ export function getRecommendedDomainForRole(
     case 'customer':
       return byModule('storefront');
     case 'delivery_staff':
+    case 'relay_rider':
+    case 'final_delivery_rider':
       return byModule('rider');
     case 'finance_admin':
     case 'finance_manager':

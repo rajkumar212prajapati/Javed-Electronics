@@ -260,7 +260,17 @@ export interface OperationalEmployeeRecord {
   emailVerified: boolean;
   dateOfBirth?: string;
   profilePhotoDocumentId?: string;
+  avatarUrl?: string;
+  alternatePhone?: string;
+  isMobileOnWhatsapp?: boolean;
+  whatsappNumber?: string;
   residentialAddress: string;
+  state?: string;
+  district?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  bloodGroup?: string;
+  bio?: string;
   // Work Information (Requested at Registration)
   companyEntity: string;
   requestedCity: string;

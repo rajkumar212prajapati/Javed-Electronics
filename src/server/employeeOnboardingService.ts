@@ -2460,16 +2460,270 @@ class EmployeeOnboardingService {
       };
     }
 
-    if (typeof params.patch.residentialAddress === 'string' && params.patch.residentialAddress.trim().length >= 5) {
-      emp.residentialAddress = params.patch.residentialAddress.trim();
+    const ALLOWED_BLOOD_GROUPS = new Set(['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
+
+    const sanitizeAvatarDataUrl = (
+      raw: unknown
+    ): { ok: true; value: string | undefined } | { ok: false; error: string } => {
+      if (raw === null || raw === '') return { ok: true, value: undefined };
+      if (typeof raw !== 'string') {
+        return { ok: false, error: 'Profile photo must be a valid PNG, JPEG, or WebP image.' };
+      }
+      const trimmed = raw.trim();
+      if (!trimmed) return { ok: true, value: undefined };
+      if (trimmed.length > 260_000) {
+        return { ok: false, error: 'Profile photo is too large (max ~190 KB after compression).' };
+      }
+      const match = trimmed.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) {
+        return {
+          ok: false,
+          error: 'Only PNG, JPEG, or WebP profile photos are allowed (SVG and external links are rejected).',
+        };
+      }
+      const subtype = match[1].toLowerCase();
+      const buf = Buffer.from(match[2], 'base64');
+      if (buf.length < 12) {
+        return { ok: false, error: 'Profile photo file appears corrupted.' };
+      }
+      const isPng =
+        buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+      const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      const isWebp =
+        buf[0] === 0x52 &&
+        buf[1] === 0x49 &&
+        buf[2] === 0x46 &&
+        buf[3] === 0x46 &&
+        buf[8] === 0x57 &&
+        buf[9] === 0x45 &&
+        buf[10] === 0x42 &&
+        buf[11] === 0x50;
+      if (
+        (subtype === 'png' && !isPng) ||
+        ((subtype === 'jpeg' || subtype === 'jpg') && !isJpeg) ||
+        (subtype === 'webp' && !isWebp)
+      ) {
+        return { ok: false, error: 'Profile photo content does not match the declared image type.' };
+      }
+      const normalizedType = subtype === 'jpg' ? 'jpeg' : subtype;
+      return { ok: true, value: `data:image/${normalizedType};base64,${match[2]}` };
+    };
+
+    if (params.patch.avatarUrl !== undefined) {
+      const avatarCheck = sanitizeAvatarDataUrl(params.patch.avatarUrl);
+      if (!avatarCheck.ok) {
+        return { ok: false, status: 400, error: avatarCheck.error };
+      }
+      emp.avatarUrl = avatarCheck.value;
     }
-    if (typeof params.patch.dateOfBirth === 'string' && params.patch.dateOfBirth.trim()) {
-      emp.dateOfBirth = params.patch.dateOfBirth.trim().slice(0, 10);
+
+    if (typeof params.patch.fullName === 'string') {
+      const cleanName = params.patch.fullName.trim().slice(0, 100);
+      if (cleanName.length < 2) {
+        return { ok: false, status: 400, error: 'Full name must be at least 2 characters.' };
+      }
+      emp.fullName = cleanName;
     }
+
+    if (typeof params.patch.mobileNumber === 'string' && params.patch.mobileNumber.trim()) {
+      const digits = normalizePhone(params.patch.mobileNumber);
+      if (digits.length !== 10) {
+        return { ok: false, status: 400, error: 'Mobile number must be a valid 10-digit number.' };
+      }
+      if (digits !== emp.mobileNumber) {
+        emp.mobileNumber = digits;
+        emp.mobileVerified = false;
+      }
+    }
+
+    if (params.patch.alternatePhone !== undefined) {
+      const rawAlt = String(params.patch.alternatePhone || '').trim();
+      if (!rawAlt) {
+        emp.alternatePhone = undefined;
+      } else {
+        const digits = normalizePhone(rawAlt);
+        if (digits.length !== 10) {
+          return { ok: false, status: 400, error: 'Alternate phone must be a valid 10-digit number.' };
+        }
+        emp.alternatePhone = digits;
+      }
+    }
+
+    if (typeof params.patch.isMobileOnWhatsapp === 'boolean') {
+      emp.isMobileOnWhatsapp = params.patch.isMobileOnWhatsapp;
+    }
+
+    if (params.patch.whatsappNumber !== undefined) {
+      const rawWa = String(params.patch.whatsappNumber || '').trim();
+      if (!rawWa) {
+        emp.whatsappNumber = undefined;
+      } else {
+        const digits = normalizePhone(rawWa);
+        if (digits.length !== 10) {
+          return { ok: false, status: 400, error: 'WhatsApp number must be a valid 10-digit number.' };
+        }
+        emp.whatsappNumber = digits;
+      }
+    }
+
+    if (typeof params.patch.residentialAddress === 'string') {
+      const addr = params.patch.residentialAddress.trim().slice(0, 300);
+      if (addr.length >= 5) {
+        emp.residentialAddress = addr;
+      }
+    }
+
+    if (typeof params.patch.dateOfBirth === 'string') {
+      const dob = params.patch.dateOfBirth.trim().slice(0, 10);
+      if (!dob) {
+        emp.dateOfBirth = undefined;
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+        emp.dateOfBirth = dob;
+      } else {
+        return { ok: false, status: 400, error: 'Date of birth must use YYYY-MM-DD format.' };
+      }
+    }
+
+    if (params.patch.state !== undefined) {
+      emp.state = String(params.patch.state || '').trim().slice(0, 80) || undefined;
+    }
+    if (params.patch.district !== undefined) {
+      emp.district = String(params.patch.district || '').trim().slice(0, 80) || undefined;
+    }
+    if (params.patch.emergencyContactName !== undefined) {
+      emp.emergencyContactName =
+        String(params.patch.emergencyContactName || '').trim().slice(0, 100) || undefined;
+    }
+    if (params.patch.emergencyContactPhone !== undefined) {
+      const rawEm = String(params.patch.emergencyContactPhone || '').trim();
+      if (!rawEm) {
+        emp.emergencyContactPhone = undefined;
+      } else {
+        const digits = normalizePhone(rawEm);
+        if (digits.length !== 10) {
+          return { ok: false, status: 400, error: 'Emergency contact phone must be 10 digits.' };
+        }
+        emp.emergencyContactPhone = digits;
+      }
+    }
+    if (params.patch.bloodGroup !== undefined) {
+      const bg = String(params.patch.bloodGroup || '').trim().toUpperCase();
+      if (!ALLOWED_BLOOD_GROUPS.has(bg)) {
+        return { ok: false, status: 400, error: 'Invalid blood group selection.' };
+      }
+      emp.bloodGroup = bg || undefined;
+    }
+    if (params.patch.bio !== undefined) {
+      emp.bio = String(params.patch.bio || '').trim().slice(0, 300) || undefined;
+    }
+
     emp.updatedAt = new Date().toISOString();
     this.persist();
     return { ok: true, employee: emp };
   }
+
+  public getOwnEmployeeRecord(
+    employeeId: string
+  ): { ok: true; employee: OperationalEmployeeRecord } | { ok: false; status: number; code: string; error: string } {
+    const state = this.loadState();
+    const emp = state.employees.find((e) => e.id === employeeId);
+    if (!emp) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'EMPLOYEE_NOT_FOUND',
+        error: 'Employee record not found.',
+      };
+    }
+    return { ok: true, employee: emp };
+  }
+
+  public changeEmployeeOwnPassword(params: {
+    employeeId: string;
+    currentPassword: string;
+    newPassword: string;
+    actor: EmployeeServiceActor;
+  }):
+    | { ok: true; message: string }
+    | { ok: false; status: number; code: string; error: string } {
+    const state = this.loadState();
+    const emp = state.employees.find((e) => e.id === params.employeeId);
+    if (!emp) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'EMPLOYEE_NOT_FOUND',
+        error: 'Employee record not found.',
+      };
+    }
+    if (params.actor.id !== emp.id) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'FORBIDDEN',
+        error: 'You can only change your own password.',
+      };
+    }
+    const currentPassword = String(params.currentPassword || '');
+    const newPassword = String(params.newPassword || '');
+    if (!currentPassword) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'CURRENT_PASSWORD_REQUIRED',
+        error: 'Please enter your current password.',
+      };
+    }
+    if (newPassword.length < 8) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'PASSWORD_TOO_SHORT',
+        error: 'New password must be at least 8 characters long.',
+      };
+    }
+    if (newPassword.length > 128) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'PASSWORD_TOO_LONG',
+        error: 'New password must be 128 characters or fewer.',
+      };
+    }
+    if (newPassword === currentPassword) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'PASSWORD_UNCHANGED',
+        error: 'New password must be different from your current password.',
+      };
+    }
+
+    const sec = state.securityRecords[emp.id];
+    if (!sec || !verifyPasswordScrypt(currentPassword, sec.passwordHash)) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_CURRENT_PASSWORD',
+        error: 'Current password is incorrect.',
+      };
+    }
+
+    sec.passwordHash = hashPasswordScrypt(newPassword);
+    emp.updatedAt = new Date().toISOString();
+    state.employmentHistory.push({
+      id: `eh-${crypto.randomUUID()}`,
+      employeeId: emp.id,
+      eventType: 'password_changed_self',
+      reason: 'Operational user updated their login password',
+      actorId: params.actor.id,
+      actorRole: params.actor.role,
+      occurredAt: emp.updatedAt,
+    });
+    this.persist();
+    return { ok: true, message: 'Password updated successfully.' };
+  }
 }
 
 export const employeeOnboardingService = new EmployeeOnboardingService();
+

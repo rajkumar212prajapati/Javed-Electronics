@@ -313,3 +313,62 @@ export async function reviewEmployeeTransferApi(
     body: JSON.stringify(payload),
   });
 }
+
+// ----------------------------------------------------------------------------
+// 6. SELF-SERVICE OPERATIONAL PROFILE, PHOTO, PASSWORD & EVENT DISPATCHER
+// ----------------------------------------------------------------------------
+
+export type OperationalProfileTab = 'profile' | 'password' | 'mpin';
+export const OPERATIONAL_PROFILE_EVENT = 'je-operational-profile-event';
+
+export function dispatchOperationalProfileAction(tab: OperationalProfileTab = 'profile'): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(OPERATIONAL_PROFILE_EVENT, { detail: { tab } }));
+}
+
+export interface SelfServiceProfilePatch {
+  fullName?: string;
+  mobileNumber?: string;
+  alternatePhone?: string;
+  isMobileOnWhatsapp?: boolean;
+  whatsappNumber?: string;
+  dateOfBirth?: string;
+  residentialAddress?: string;
+  state?: string;
+  district?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  bloodGroup?: string;
+  bio?: string;
+  avatarUrl?: string | null;
+}
+
+export async function fetchMyEmployeeProfileApi(): Promise<{
+  ok: boolean;
+  employee: OperationalEmployeeRecord;
+}> {
+  return requestJson('/api/employees/me/profile');
+}
+
+export async function updateMyEmployeeProfileApi(
+  patch: SelfServiceProfilePatch
+): Promise<{
+  ok: boolean;
+  employee: OperationalEmployeeRecord;
+}> {
+  return requestJson('/api/employees/me/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function changeMyEmployeePasswordApi(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; message: string }> {
+  return requestJson('/api/employees/me/change-password', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+

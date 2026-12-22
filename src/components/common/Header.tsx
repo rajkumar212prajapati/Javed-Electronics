@@ -22,7 +22,10 @@ import {
   Tag,
   Truck,
   ChevronRight,
+  Lock,
 } from 'lucide-react';
+import { dispatchOperationalProfileAction } from '../../services/employeeOnboardingApi';
+import { dispatchOperationalMpinAction } from '../../services/operationalSessionService';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PredictiveSearchDropdown, saveRecentSearch } from './PredictiveSearchDropdown';
 import { NotificationCenter } from './NotificationCenter';
@@ -265,13 +268,38 @@ export const Header: React.FC = () => {
               </button>
             )}
 
-            <div className="flex items-center gap-1.5 bg-white/90 p-1 pl-2.5 rounded-xl border border-slate-200/90 shadow-2xs text-xs">
-              <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-black">
-                {currentUser.name.charAt(0)}
-              </div>
-              <span className="hidden sm:inline font-bold text-slate-800 truncate max-w-[120px]">
-                {currentUser.name.split(' ')[0]}
-              </span>
+            <div className="flex items-center gap-1.5 bg-white/90 p-1 pl-1.5 rounded-xl border border-slate-200/90 shadow-2xs text-xs">
+              <button
+                type="button"
+                onClick={() => dispatchOperationalProfileAction('profile')}
+                title="My Profile, Photo, Password & M-PIN"
+                aria-label="Open My Profile and Security"
+                className="flex items-center gap-1.5 pr-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+              >
+                {currentUser.avatarUrl ? (
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.name}
+                    className="w-6 h-6 rounded-full object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <div className="w-6 h-6 rounded-full bg-[#E6EFEA] text-[#0F5A3F] flex items-center justify-center text-[10px] font-black shrink-0">
+                    {currentUser.name.charAt(0)}
+                  </div>
+                )}
+                <span className="hidden sm:inline font-bold text-slate-800 truncate max-w-[120px]">
+                  {currentUser.name.split(' ')[0]}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => dispatchOperationalMpinAction('lock')}
+                title="Lock Session (M-PIN)"
+                aria-label="Lock Session"
+                className="p-1 text-slate-500 hover:text-emerald-700 rounded cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveModal('operational_login')}

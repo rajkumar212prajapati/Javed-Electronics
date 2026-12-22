@@ -241,6 +241,16 @@ export interface UserProfile {
   allowedWarehouseIds?: string[];
   temporaryGrants?: import('./rbac').RbacTemporaryGrant[];
   linkedRiderId?: string;
+  avatarUrl?: string;
+  alternatePhone?: string;
+  dateOfBirth?: string;
+  residentialAddress?: string;
+  state?: string;
+  district?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  bloodGroup?: string;
+  bio?: string;
 }
 
 export interface JeCashTransaction {
@@ -331,6 +341,14 @@ export interface UserAccount {
   allowedWarehouseIds?: string[];
   temporaryGrants?: import('./rbac').RbacTemporaryGrant[];
   linkedRiderId?: string;
+  avatarUrl?: string;
+  alternatePhone?: string;
+  dateOfBirth?: string;
+  residentialAddress?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  bloodGroup?: string;
+  bio?: string;
 }
 
 export interface DeliveryPincodeZone {

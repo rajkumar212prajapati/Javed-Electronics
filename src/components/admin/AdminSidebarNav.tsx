@@ -13,6 +13,7 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
+  Lock,
   LogOut,
   MapPin,
   Megaphone,
@@ -33,11 +34,14 @@ import {
   Store,
   Tag,
   Truck,
+  User,
   Users,
   X,
 } from 'lucide-react';
 import { Order, Outlet, Product } from '../../types';
 import { formatINR } from '../../utils/currency';
+import { dispatchOperationalMpinAction } from '../../services/operationalSessionService';
+import { dispatchOperationalProfileAction } from '../../services/employeeOnboardingApi';
 
 export interface AuthorizedTabMeta {
   id: string;
@@ -377,6 +381,7 @@ export interface AdminSidebarNavProps {
   portalSubtitle: string;
   userId?: string;
   userName: string;
+  avatarUrl?: string;
   userRoleLabel: string;
   authorizedMenuTabs: AuthorizedTabMeta[];
   activeTab: string;
@@ -438,6 +443,7 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
   portalSubtitle,
   userId,
   userName,
+  avatarUrl,
   userRoleLabel,
   authorizedMenuTabs,
   activeTab,
@@ -466,6 +472,11 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
   const [topSearchFocused, setTopSearchFocused] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [avatarUrl]);
 
   const topSearchInputRef = useRef<HTMLInputElement>(null);
   const topSearchContainerRef = useRef<HTMLDivElement>(null);
@@ -1462,9 +1473,18 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
                 onClick={() => setAccountMenuOpen((o) => !o)}
                 className="h-9 pl-1.5 pr-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <span className="w-6 h-6 rounded-full bg-[#E6EFEA] text-[#0F5A3F] flex items-center justify-center text-[11px] font-semibold shrink-0">
-                  {userInitials}
-                </span>
+                {avatarUrl && !avatarLoadError ? (
+                  <img
+                    src={avatarUrl}
+                    alt={userName}
+                    onError={() => setAvatarLoadError(true)}
+                    className="w-6 h-6 rounded-full object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <span className="w-6 h-6 rounded-full bg-[#E6EFEA] text-[#0F5A3F] flex items-center justify-center text-[11px] font-semibold shrink-0">
+                    {userInitials}
+                  </span>
+                )}
                 <span className="hidden sm:inline text-xs font-medium text-slate-700 max-w-[120px] truncate">
                   {portalSubtitle}
                 </span>
@@ -1521,6 +1541,54 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
                       <span>Open FullfilmentOS</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      dispatchOperationalProfileAction('profile');
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <User className="w-3.5 h-3.5 text-slate-400" />
+                    <span>My profile &amp; photo</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      dispatchOperationalProfileAction('password');
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Change password</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      dispatchOperationalProfileAction('mpin');
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
+                    <span>M-PIN &amp; session lock</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      dispatchOperationalMpinAction('lock');
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Lock dashboard now</span>
+                  </button>
 
                   <button
                     type="button"

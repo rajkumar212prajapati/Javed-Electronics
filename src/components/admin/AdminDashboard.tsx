@@ -94,6 +94,7 @@ const WebsiteBackupManager = lazyWithRetry(() => import('./WebsiteBackupManager'
 const FraudShieldPanel = lazyWithRetry(() => import('./FraudShieldPanel').then((m) => ({ default: m.FraudShieldPanel })));
 const RbacSecurityManager = lazyWithRetry(() => import('./RbacSecurityManager').then((m) => ({ default: m.RbacSecurityManager })));
 const VerificationPolicyCard = lazyWithRetry(() => import('./VerificationPolicyCard').then((m) => ({ default: m.VerificationPolicyCard })));
+const OperationalSessionPolicyCard = lazyWithRetry(() => import('./OperationalSessionPolicyCard').then((m) => ({ default: m.OperationalSessionPolicyCard })));
 const DomainRoutingManager = lazyWithRetry(() => import('./DomainRoutingManager').then((m) => ({ default: m.DomainRoutingManager })));
 const CatalogueXlsxModal = lazyWithRetry(() => import('./CatalogueXlsxModal').then((m) => ({ default: m.CatalogueXlsxModal })));
 const AdminDashboardMatrix = lazyWithRetry(() => import('./AdminDashboardMatrix').then((m) => ({ default: m.AdminDashboardMatrix })));
@@ -1429,6 +1430,7 @@ export const AdminDashboard: React.FC = () => {
       portalSubtitle={adminPortalSubtitle}
       userId={currentUser?.id || currentRole || 'admin'}
       userName={currentUser?.name || 'Admin'}
+      avatarUrl={currentUser?.avatarUrl}
       userRoleLabel={(currentRole || 'admin').replace(/_/g, ' ')}
       authorizedMenuTabs={authorizedMenuTabs}
       activeTab={activeTab}
@@ -4019,10 +4021,11 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB: CENTRALIZED ROLE & ACCESS MANAGEMENT (RBAC & SECURITY CONTROL) */}
       {activeTab === 'rbac_security' && (
         checkPermission('rbac_security', 'view').allowed ? (
-          <>
+          <div className="space-y-4">
             <VerificationPolicyCard />
+            <OperationalSessionPolicyCard />
             <RbacSecurityManager />
-          </>
+          </div>
         ) : (
           <AccessDeniedView
             compact

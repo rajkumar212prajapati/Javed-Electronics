@@ -533,6 +533,7 @@ class DeviceManagementEngine {
     ipAddress: string | null;
     eventKind?: 'login' | 'register';
     sessionTtlMs?: number;
+    enforceSingleDevice?: boolean;
   }):
     | {
         ok: true;
@@ -542,6 +543,8 @@ class DeviceManagementEngine {
         sessionToken: string;
         isNewDevice: boolean;
         switchedFromUserId: string | null;
+        replacedOtherDevice: boolean;
+        replacedSessionCount: number;
         risk: DeviceRiskAssessment;
       }
     | { ok: false; status: number; error: string; code?: string } {
@@ -664,6 +667,53 @@ class DeviceManagementEngine {
     this.state.sessions.unshift(session);
     const sessionToken = this.issueDeviceSessionToken(session);
 
+    // Single-device enforcement for operational accounts:
+    // Logging in on a second device immediately revokes active session(s) on previous device(s).
+    let replacedSessionCount = 0;
+    let replacedOtherDevice = false;
+    if (input.enforceSingleDevice && userRole.toLowerCase() !== 'customer') {
+      for (const other of this.state.sessions) {
+        if (
+          other.userId === userId &&
+          other.sessionId !== session.sessionId &&
+          other.sessionStatus === 'active'
+        ) {
+          const isDifferentDevice = other.deviceId !== device.deviceId;
+          other.sessionStatus = 'revoked';
+          other.logoutAt = nowIso;
+          other.revokedBy = 'single_device_policy';
+          other.revocationReason = isDifferentDevice
+            ? 'You were signed out because this account logged in on another device.'
+            : 'You were signed out because a new login session was started for this account.';
+          this.revokeTokensForSessionId(other.sessionId);
+          void this.syncSessionToPostgres(other);
+          this.appendActivity({
+            userId: other.userId,
+            userName: other.userName,
+            userEmail: other.userEmail,
+            userRole: other.userRole,
+            deviceId: other.deviceId,
+            sessionId: other.sessionId,
+            eventType: 'session_revoked',
+            riskLevel: isDifferentDevice ? 'attention_required' : 'normal',
+            browser: other.browser,
+            operatingSystem: other.operatingSystem,
+            ipAddress: input.ipAddress || other.ipAddress,
+            eventMetadata: {
+              reason: 'single_device_enforcement',
+              replacedByDeviceId: device.deviceId,
+              replacedBySessionId: session.sessionId,
+              differentDevice: isDifferentDevice,
+            },
+          });
+          replacedSessionCount += 1;
+          if (isDifferentDevice) {
+            replacedOtherDevice = true;
+          }
+        }
+      }
+    }
+
     // Log login_success
     this.appendActivity({
       userId,
@@ -769,6 +819,8 @@ class DeviceManagementEngine {
       sessionToken,
       isNewDevice: isNewDeviceForUser,
       switchedFromUserId,
+      replacedOtherDevice,
+      replacedSessionCount,
       risk,
     };
   }
@@ -887,9 +939,11 @@ class DeviceManagementEngine {
     osVersion?: string;
     ipAddress?: string | null;
     refreshToken?: boolean;
+    sessionTtlMs?: number;
   }): {
     valid: boolean;
     sessionStatus: string;
+    code?: string;
     revocationReason?: string | null;
     session?: DeviceSessionRecord;
   } {
@@ -922,6 +976,12 @@ class DeviceManagementEngine {
       return {
         valid: false,
         sessionStatus: session.sessionStatus,
+        code:
+          session.revokedBy === 'single_device_policy'
+            ? 'LOGGED_IN_OTHER_DEVICE'
+            : session.sessionStatus === 'expired'
+              ? 'SESSION_EXPIRED'
+              : 'SESSION_REVOKED',
         revocationReason:
           session.revocationReason ||
           (session.sessionStatus === 'expired'
@@ -940,7 +1000,8 @@ class DeviceManagementEngine {
     }
 
     if (input.refreshToken) {
-      session.expiresAt = new Date(Date.now() + DEFAULT_SESSION_TTL_MS).toISOString();
+      const refreshTtlMs = Math.max(1000, Number(input.sessionTtlMs) || DEFAULT_SESSION_TTL_MS);
+      session.expiresAt = new Date(Date.now() + refreshTtlMs).toISOString();
       this.appendActivity({
         userId: session.userId,
         userName: session.userName,
