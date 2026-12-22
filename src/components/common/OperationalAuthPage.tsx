@@ -23,7 +23,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { loginOperationalEmployeeApi } from '../../services/employeeOnboardingApi';
-import { setAdminServerToken } from '../../utils/adminServerAuth';
+import { claimOrLoginAdminServer, setAdminServerToken } from '../../utils/adminServerAuth';
 import { FirebaseMobileVerificationBox } from './FirebaseMobileVerificationBox';
 import type { VerifiedFirebasePhoneResult } from '../../services/firebasePhoneAuth';
 
@@ -117,6 +117,7 @@ export const OperationalAuthPage: React.FC = () => {
   const [pendingAccount, setPendingAccount] = useState<UserAccount | null>(null);
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const pendingAdminPassRef = useRef<string>('');
 
   // Feedback message
   const [statusMessage, setStatusMessage] = useState<{
@@ -125,6 +126,7 @@ export const OperationalAuthPage: React.FC = () => {
   } | null>(null);
 
   const resetAllLoginFields = useCallback(() => {
+    pendingAdminPassRef.current = '';
     setIdentifier('');
     setPassword('');
     setShowPassword(false);
@@ -223,6 +225,7 @@ export const OperationalAuthPage: React.FC = () => {
     const res = loginUser(identifier, password);
 
     if (res.requires2FA && res.account) {
+      pendingAdminPassRef.current = res.account.role === 'super_admin' ? password : '';
       setPendingAccount(res.account);
       setOtpDigits(['', '', '', '', '', '']);
       setStatusMessage({
@@ -236,6 +239,10 @@ export const OperationalAuthPage: React.FC = () => {
     }
 
     if (res.success && res.user) {
+      if (res.user.role === 'super_admin' && password) {
+        void claimOrLoginAdminServer('login', password, { email: res.user.email });
+      }
+      pendingAdminPassRef.current = '';
       finishAndOpenDashboard(res.user.name, res.user.role);
       return;
     }
@@ -424,6 +431,11 @@ export const OperationalAuthPage: React.FC = () => {
 
     const res = verifyAdminOtpAndLogin(pendingAccount.id, code);
     if (res.success) {
+      const pwd = pendingAdminPassRef.current;
+      pendingAdminPassRef.current = '';
+      if (pendingAccount.role === 'super_admin' && pwd) {
+        void claimOrLoginAdminServer('login', pwd, { email: pendingAccount.email });
+      }
       finishAndOpenDashboard(pendingAccount.name, pendingAccount.role);
     } else {
       setStatusMessage({
