@@ -234,7 +234,7 @@ export const ProductGrid: React.FC = () => {
             <MapPin className="w-6 h-6 text-rose-600" />
           </div>
           <h3 className="text-base sm:text-lg font-extrabold text-rose-900">
-            We are unavailable in your area
+            We are not available in your area
           </h3>
           <button
             type="button"

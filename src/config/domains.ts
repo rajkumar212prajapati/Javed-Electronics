@@ -371,6 +371,7 @@ export const API_PREFIX_ALLOWED_DOMAIN_MODULES: Array<{
   { prefix: '/api/health', modules: ['storefront', 'admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
   { prefix: '/api/auth', modules: ['storefront', 'admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
   { prefix: '/api/operational-session', modules: ['storefront', 'admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
+  { prefix: '/api/store-delivery-boundaries', modules: ['storefront', 'admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
   { prefix: '/api/admin/auth', modules: ['admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
   { prefix: '/api/rbac', modules: ['admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },
   { prefix: '/api/operational-consent', modules: ['storefront', 'admin', 'warehouse', 'store', 'rider', 'ops', 'finance'] },

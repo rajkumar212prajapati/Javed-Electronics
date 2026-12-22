@@ -61,7 +61,7 @@ export interface DeliveryPolygonZone {
   coordinates: OutletCoordinates[];
   color?: string;
   isActive: boolean;
-  source?: 'drawn' | 'uploaded_geojson' | 'uploaded_kml' | 'radius_converted';
+  source?: 'drawn' | 'uploaded_geojson' | 'uploaded_kml' | 'radius_converted' | 'copied';
   createdAt: string;
   updatedAt?: string;
 }

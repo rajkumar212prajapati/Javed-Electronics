@@ -82,6 +82,12 @@ import {
 import { verifyFirebaseEmailIdToken } from './src/server/firebaseEmailVerifyService.ts';
 import { verificationPolicyService } from './src/server/verificationPolicyService.ts';
 import { operationalSessionService } from './src/server/operationalSessionService.ts';
+import {
+  copyStoreBoundaryAsync,
+  deleteStoreBoundaryAsync,
+  listAllStoreBoundariesAsync,
+  saveStoreBoundaryAsync,
+} from './src/server/storeDeliveryBoundaryService.ts';
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -9347,6 +9353,82 @@ app.get(
       ...policy,
       persistedDurably: policy.persistenceMode !== 'ephemeral',
     });
+  }
+);
+
+// ============================================================================
+// PER-STORE DELIVERY POLYGON BOUNDARIES (SEPARATE MAP PER STORE + COPY/EDIT/DELETE)
+// ============================================================================
+
+app.get('/api/store-delivery-boundaries', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const snapshot = await listAllStoreBoundariesAsync(false);
+  return res.json({
+    ok: true,
+    ...snapshot,
+  });
+});
+
+app.put(
+  '/api/admin/store-delivery-boundaries/:outletId',
+  requireRbacPermission('outlets', 'configure'),
+  async (req: RequestWithDomain, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const actorId =
+      req.rbacSubject?.name || req.rbacSubject?.id || req.rbacSubject?.role || 'super_admin';
+    const result = await saveStoreBoundaryAsync({
+      outletId: String(req.params.outletId || ''),
+      deliveryBoundaryMode: body.deliveryBoundaryMode,
+      deliveryRadiusKm: body.deliveryRadiusKm,
+      coordinates: body.coordinates,
+      deliveryPolygons: body.deliveryPolygons,
+      actorId: String(actorId),
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json(result);
+  }
+);
+
+app.post(
+  '/api/admin/store-delivery-boundaries/:targetOutletId/copy',
+  requireRbacPermission('outlets', 'configure'),
+  async (req: RequestWithDomain, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body || {};
+    const actorId =
+      req.rbacSubject?.name || req.rbacSubject?.id || req.rbacSubject?.role || 'super_admin';
+    const result = await copyStoreBoundaryAsync({
+      sourceOutletId: String(body.sourceOutletId || ''),
+      targetOutletId: String(req.params.targetOutletId || ''),
+      sourcePolygonsFallback: body.sourcePolygonsFallback,
+      sourceRadiusFallback: body.sourceRadiusFallback,
+      actorId: String(actorId),
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json(result);
+  }
+);
+
+app.delete(
+  '/api/admin/store-delivery-boundaries/:outletId',
+  requireRbacPermission('outlets', 'configure'),
+  async (req: RequestWithDomain, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const actorId =
+      req.rbacSubject?.name || req.rbacSubject?.id || req.rbacSubject?.role || 'super_admin';
+    const result = await deleteStoreBoundaryAsync({
+      outletId: String(req.params.outletId || ''),
+      actorId: String(actorId),
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json(result);
   }
 );
 

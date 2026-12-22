@@ -57,7 +57,12 @@ export const ServiceStoreView: React.FC = () => {
     acceptServiceQuotation,
     submitCustomerServicePayment,
     reopenServiceRequestUnderWarranty,
+    customerLocation,
+    locationServiceability,
+    setActiveModal,
   } = useStore();
+
+  const isServiceAreaUnavailable = Boolean(customerLocation) && !locationServiceability.isServiceable;
 
   const [activeTab, setActiveTab] = useState<ServiceStoreTab>('browse');
   const [browseCategoryFilter, setBrowseCategoryFilter] = useState<string>('all');
@@ -222,6 +227,10 @@ export const ServiceStoreView: React.FC = () => {
   const handleProceedToStep2 = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    if (isServiceAreaUnavailable) {
+      setFormError('We are not available in your area. Please change your location to book a service.');
+      return;
+    }
     if (!selectedCategoryId || !selectedSubCategoryId) {
       setFormError('Please select both a Service Category and Subcategory.');
       return;
@@ -244,6 +253,10 @@ export const ServiceStoreView: React.FC = () => {
 
   const handleFinalSubmitRequest = () => {
     setFormError(null);
+    if (isServiceAreaUnavailable) {
+      setFormError('We are not available in your area. Please change your location to book a service.');
+      return;
+    }
     if (!termsAccepted) {
       setFormError('You must accept the Service Terms & Conditions and Basic Visit Charge to submit.');
       return;
@@ -427,7 +440,29 @@ export const ServiceStoreView: React.FC = () => {
       {/* ===================================================================== */}
       {/* TAB 1: BROWSE LISTED SERVICES                                         */}
       {/* ===================================================================== */}
-      {activeTab === 'browse' && (
+      {activeTab === 'browse' && isServiceAreaUnavailable && (
+        <div className="py-14 px-4 text-center bg-rose-50/70 rounded-2xl border border-rose-200">
+          <div className="w-12 h-12 rounded-full bg-white border border-rose-200 flex items-center justify-center mx-auto mb-3 shadow-2xs">
+            <MapPin className="w-6 h-6 text-rose-600" />
+          </div>
+          <h3 className="text-base sm:text-lg font-extrabold text-rose-900">
+            We are not available in your area
+          </h3>
+          <p className="text-xs text-rose-800/80 mt-1 max-w-md mx-auto">
+            Home services are currently available only inside our active store delivery map boundaries.
+          </p>
+          <button
+            type="button"
+            onClick={() => setActiveModal('pincode_check')}
+            className="mt-4 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            <span>Change Location</span>
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'browse' && !isServiceAreaUnavailable && (
         <div className="space-y-4">
           <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
@@ -554,7 +589,29 @@ export const ServiceStoreView: React.FC = () => {
       {/* ===================================================================== */}
       {/* TAB 2: 2-STEP RAISE SERVICE REQUEST WIZARD                            */}
       {/* ===================================================================== */}
-      {activeTab === 'raise_request' && (
+      {activeTab === 'raise_request' && isServiceAreaUnavailable && (
+        <div className="max-w-xl mx-auto py-12 px-6 text-center bg-rose-50/70 rounded-2xl border border-rose-200">
+          <div className="w-12 h-12 rounded-full bg-white border border-rose-200 flex items-center justify-center mx-auto mb-3 shadow-2xs">
+            <MapPin className="w-6 h-6 text-rose-600" />
+          </div>
+          <h3 className="text-base sm:text-lg font-extrabold text-rose-900">
+            We are not available in your area
+          </h3>
+          <p className="text-xs text-rose-800/80 mt-1">
+            Move your pin inside an active store map area to raise a new service request.
+          </p>
+          <button
+            type="button"
+            onClick={() => setActiveModal('pincode_check')}
+            className="mt-4 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            <span>Change Location</span>
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'raise_request' && !isServiceAreaUnavailable && (
         <div className="max-w-3xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           {/* Wizard Step Indicator */}
           <div className="bg-slate-50 border-b border-slate-200 px-5 py-4 flex items-center justify-between gap-3">

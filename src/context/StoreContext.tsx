@@ -53,6 +53,11 @@ import {
   type SelfServiceProfilePatch,
 } from '../services/employeeOnboardingApi';
 import {
+  fetchStoreDeliveryBoundaries,
+  type BoundaryPersistenceMode,
+  type StoreDeliveryBoundaryDTO,
+} from '../services/storeDeliveryBoundaryService';
+import {
   checkOrRefreshDeviceSession,
   recordDeviceFailedLogin,
   recordDeviceLogout,
@@ -624,6 +629,9 @@ interface StoreContextType {
   removeFavoriteLocation: (id: string) => void;
   createOutlet: (outlet: Omit<Outlet, 'id' | 'createdAt'>) => { success: boolean; message: string; outlet?: Outlet };
   updateOutlet: (outlet: Outlet) => { success: boolean; message: string };
+  applyStoreDeliveryBoundary: (boundary: StoreDeliveryBoundaryDTO) => void;
+  boundaryPersistenceMode: BoundaryPersistenceMode | null;
+  setBoundaryPersistenceMode: (mode: BoundaryPersistenceMode) => void;
   deleteOutlet: (id: string) => {
     success: boolean;
     message: string;
@@ -4656,6 +4664,51 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}outlets`, JSON.stringify(outlets));
   }, [outlets]);
+
+  const [boundaryPersistenceMode, setBoundaryPersistenceMode] =
+    useState<BoundaryPersistenceMode | null>(null);
+
+  const applyStoreDeliveryBoundary = (boundary: StoreDeliveryBoundaryDTO) => {
+    setOutlets((prev) =>
+      prev.map((outlet) => {
+        if (outlet.id !== boundary.outletId) return outlet;
+        return {
+          ...outlet,
+          coordinates: boundary.coordinates || outlet.coordinates,
+          deliveryRadiusKm: boundary.deliveryRadiusKm,
+          deliveryBoundaryMode: boundary.deliveryBoundaryMode,
+          deliveryPolygons: boundary.deliveryPolygons,
+        };
+      })
+    );
+  };
+
+  // Hydrate durable per-store polygon maps from server/Supabase on mount
+  useEffect(() => {
+    let active = true;
+    void fetchStoreDeliveryBoundaries().then((res) => {
+      if (!active || !res) return;
+      setBoundaryPersistenceMode(res.persistenceMode);
+      if (res.boundaries.length === 0) return;
+      const byId = new Map(res.boundaries.map((b) => [b.outletId, b]));
+      setOutlets((prev) =>
+        prev.map((outlet) => {
+          const remote = byId.get(outlet.id);
+          if (!remote) return outlet;
+          return {
+            ...outlet,
+            coordinates: remote.coordinates || outlet.coordinates,
+            deliveryRadiusKm: remote.deliveryRadiusKm,
+            deliveryBoundaryMode: remote.deliveryBoundaryMode,
+            deliveryPolygons: remote.deliveryPolygons,
+          };
+        })
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Ensure every store in `outlets` has a corresponding warehouse in `wmsWarehouses` and default bins in `wmsBins`
   useEffect(() => {
@@ -27468,6 +27521,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         removeFavoriteLocation,
         createOutlet,
         updateOutlet,
+        applyStoreDeliveryBoundary,
+        boundaryPersistenceMode,
+        setBoundaryPersistenceMode,
         deleteOutlet,
         toggleOutletStatus,
         closeAllStoreOrdersAndPayments,

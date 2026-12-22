@@ -32,8 +32,16 @@ import {
   Loader2,
   Check,
   XCircle,
+  Copy,
+  Cloud,
+  HardDrive,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import {
+  copyStoreDeliveryBoundaryApi,
+  deleteStoreDeliveryBoundaryApi,
+  saveStoreDeliveryBoundaryApi,
+} from '../../services/storeDeliveryBoundaryService';
 import { DeliveryPolygonZone, Outlet } from '../../types';
 import {
   DEFAULT_STORE_COORDINATES,
@@ -89,10 +97,18 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
   selectedOutlet,
   height = '470px',
 }) => {
-  const { outlets, updateOutlet, activeOutletId, currentRole } = useStore();
+  const {
+    outlets,
+    updateOutlet,
+    applyStoreDeliveryBoundary,
+    boundaryPersistenceMode,
+    setBoundaryPersistenceMode,
+    activeOutletId,
+    currentRole,
+  } = useStore();
   const isSuperAdmin = currentRole === 'super_admin';
 
-  // Target outlet selection (Super Admin can configure any store)
+  // Target outlet selection (Super Admin configures a separate independent map for each store)
   const [targetOutletId, setTargetOutletId] = useState<string>(
     selectedOutlet?.id || activeOutletId || outlets[0]?.id || 'out_hazratganj'
   );
@@ -118,6 +134,18 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
   const [polygons, setPolygons] = useState<DeliveryPolygonZone[]>(
     () => currentOutlet?.deliveryPolygons || []
   );
+
+  // Panel visibility state: saved maps sit cleanly under View & Edit buttons until opened
+  const [panelMode, setPanelMode] = useState<'summary' | 'view_readonly' | 'edit'>(() => {
+    const hasSavedPolys =
+      (currentOutlet?.deliveryPolygons || []).length > 0 &&
+      currentOutlet?.deliveryBoundaryMode !== 'radius';
+    return hasSavedPolys ? 'summary' : 'edit';
+  });
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState<boolean>(false);
+  const [copySourceOutletId, setCopySourceOutletId] = useState<string>('');
+  const [isCopying, setIsCopying] = useState<boolean>(false);
 
   // Interactive Drawing, Editing & Point-in-Polygon Testing State
   const [interactionMode, setInteractionMode] = useState<'view' | 'draw' | 'edit' | 'test_pin'>('view');
@@ -166,19 +194,22 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         : 15;
     const outletPolygons = currentOutlet.deliveryPolygons || [];
     const activeCount = outletPolygons.filter((p) => p.isActive !== false).length;
+    const nextMode =
+      currentOutlet.deliveryBoundaryMode || (activeCount > 0 ? 'polygon' : 'radius');
 
     setStoreCoords(coords);
     setLastFocusedCenter(coords);
     setRadiusKm(rad);
     setPolygons(outletPolygons);
-    setBoundaryMode(
-      currentOutlet.deliveryBoundaryMode || (activeCount > 0 ? 'polygon' : 'radius')
-    );
+    setBoundaryMode(nextMode);
+    setPanelMode(outletPolygons.length > 0 && nextMode === 'polygon' ? 'summary' : 'edit');
     setInteractionMode('view');
     setEditingPolygonId(null);
     setDraftPoints([]);
     setTestPinCoords(null);
     setShowVertexList(false);
+    setConfirmDeleteAll(false);
+    setCopySourceOutletId('');
 
     if (outletPolygons.length > 0) {
       const allPts = outletPolygons.flatMap((p) => p.coordinates);
@@ -188,6 +219,30 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     }
     setFitTrigger((n) => n + 1);
   }, [currentOutlet?.id]);
+
+  // Keep current store synced when durable boundaries finish loading from server after mount
+  const outletPolygonsKey = JSON.stringify(currentOutlet?.deliveryPolygons || []);
+  useEffect(() => {
+    if (!currentOutlet) return;
+    if (interactionMode === 'draw' || interactionMode === 'edit' || isSaving || isCopying) return;
+    const outletPolygons = currentOutlet.deliveryPolygons || [];
+    const activeCount = outletPolygons.filter((p) => p.isActive !== false).length;
+    const nextMode =
+      currentOutlet.deliveryBoundaryMode || (activeCount > 0 ? 'polygon' : 'radius');
+    setPolygons(outletPolygons);
+    setBoundaryMode(nextMode);
+    if (currentOutlet.deliveryRadiusKm && currentOutlet.deliveryRadiusKm >= 1) {
+      setRadiusKm(currentOutlet.deliveryRadiusKm);
+    }
+    if (currentOutlet.coordinates) {
+      setStoreCoords(currentOutlet.coordinates);
+    }
+    if (outletPolygons.length > 0) {
+      const allPts = outletPolygons.flatMap((p) => p.coordinates);
+      setFitPoints(allPts.length >= 2 ? allPts : null);
+      setFitTrigger((n) => n + 1);
+    }
+  }, [outletPolygonsKey, currentOutlet?.deliveryBoundaryMode]);
 
   // Instant offline search when typing an Indian city, locality, pincode, or lat,lng
   useEffect(() => {
@@ -295,29 +350,154 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     }
   };
 
-  const persistOutletBoundaries = (
+  const otherStoresWithMaps = useMemo(
+    () =>
+      outlets.filter(
+        (o) =>
+          o.id !== currentOutlet?.id &&
+          Array.isArray(o.deliveryPolygons) &&
+          o.deliveryPolygons.length > 0
+      ),
+    [outlets, currentOutlet?.id]
+  );
+
+  const persistOutletBoundaries = async (
     nextPolygons: DeliveryPolygonZone[],
     nextMode: 'polygon' | 'radius',
     nextRadius = radiusKm,
     nextCoords = storeCoords,
-    toastText?: string
-  ) => {
-    if (!currentOutlet) return;
+    toastText?: string,
+    collapseAfterSave = false
+  ): Promise<boolean> => {
+    if (!currentOutlet) return false;
     const clampedRadius = Math.max(1, Math.min(50, Math.round(nextRadius)));
-    updateOutlet({
+    setIsSaving(true);
+    let serverSaved = false;
+    let serverErrorMsg: string | null = null;
+
+    try {
+      const serverRes = await saveStoreDeliveryBoundaryApi(currentOutlet.id, {
+        deliveryBoundaryMode: nextMode,
+        deliveryRadiusKm: clampedRadius,
+        coordinates: nextCoords,
+        deliveryPolygons: nextPolygons,
+      });
+      serverSaved = true;
+      setBoundaryPersistenceMode(serverRes.persistenceMode);
+      applyStoreDeliveryBoundary(serverRes.boundary);
+    } catch (err: any) {
+      const status = Number(err?.status || 0);
+      serverErrorMsg = err?.message || 'Server save failed.';
+      // Hard validation / auth rejection should surface clearly instead of lying
+      if (status === 400 || status === 401 || status === 403) {
+        setIsSaving(false);
+        showToast(
+          'error',
+          status === 401 || status === 403
+            ? `Admin verification required to save map (${serverErrorMsg}). Please sign in again as Super Admin.`
+            : serverErrorMsg || 'Could not save map.'
+        );
+        return false;
+      }
+    }
+
+    // Also update local StoreContext outlet immediately for single-session responsiveness
+    const localRes = updateOutlet({
       ...currentOutlet,
       coordinates: nextCoords,
       deliveryRadiusKm: clampedRadius,
       deliveryBoundaryMode: nextMode,
       deliveryPolygons: nextPolygons,
     });
+    setIsSaving(false);
+
+    if (!serverSaved && !localRes.success) {
+      showToast('error', localRes.message || serverErrorMsg || 'Could not save polygon map.');
+      return false;
+    }
+
+    if (collapseAfterSave && nextPolygons.length > 0 && nextMode === 'polygon') {
+      setPanelMode('summary');
+    }
+
     if (toastText) {
-      showToast('success', toastText);
+      showToast(
+        'success',
+        serverSaved
+          ? toastText
+          : `${toastText} (Saved locally — server sync pending.)`
+      );
+    }
+    return true;
+  };
+
+  const handleCopyFromAnotherStore = async () => {
+    if (!currentOutlet || !copySourceOutletId) return;
+    const sourceStore = outlets.find((o) => o.id === copySourceOutletId);
+    if (!sourceStore || !Array.isArray(sourceStore.deliveryPolygons) || sourceStore.deliveryPolygons.length === 0) {
+      showToast('error', 'Selected store does not have any saved polygon map to copy.');
+      return;
+    }
+
+    setIsCopying(true);
+    try {
+      const res = await copyStoreDeliveryBoundaryApi(currentOutlet.id, {
+        sourceOutletId: sourceStore.id,
+        sourcePolygonsFallback: sourceStore.deliveryPolygons,
+        sourceRadiusFallback: sourceStore.deliveryRadiusKm,
+      });
+      setBoundaryPersistenceMode(res.persistenceMode);
+      applyStoreDeliveryBoundary(res.boundary);
+      setPolygons(res.boundary.deliveryPolygons);
+      setBoundaryMode('polygon');
+      setRadiusKm(res.boundary.deliveryRadiusKm);
+      setPanelMode('summary');
+      setCopySourceOutletId('');
+      setInteractionMode('view');
+      const allPts = res.boundary.deliveryPolygons.flatMap((p) => p.coordinates);
+      if (allPts.length >= 2) {
+        setFitPoints(allPts);
+        setFitTrigger((n) => n + 1);
+      }
+      showToast(
+        'success',
+        `Copied ${res.boundary.deliveryPolygons.length} polygon zone(s) from "${sourceStore.name}" into "${currentOutlet.name}".`
+      );
+    } catch (err: any) {
+      showToast('error', err?.message || 'Could not copy map from the selected store.');
+    } finally {
+      setIsCopying(false);
+    }
+  };
+
+  const handleDeleteEntireStoreMap = async () => {
+    if (!currentOutlet) return;
+    setIsSaving(true);
+    try {
+      const res = await deleteStoreDeliveryBoundaryApi(currentOutlet.id);
+      setBoundaryPersistenceMode(res.persistenceMode);
+      applyStoreDeliveryBoundary(res.boundary);
+      setPolygons([]);
+      setBoundaryMode('radius');
+      setPanelMode('edit');
+      setInteractionMode('view');
+      setEditingPolygonId(null);
+      setDraftPoints([]);
+      setConfirmDeleteAll(false);
+      showToast(
+        'success',
+        `Deleted saved polygon map for "${currentOutlet.name}". Store reverted to ${radiusKm} km radius mode.`
+      );
+    } catch (err: any) {
+      showToast('error', err?.message || 'Could not delete saved map.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
   const handleBoundaryModeSwitch = (mode: 'polygon' | 'radius') => {
     setBoundaryMode(mode);
+    setPanelMode(mode === 'polygon' && polygons.length > 0 ? 'summary' : 'edit');
     setInteractionMode('view');
     setEditingPolygonId(null);
     setDraftPoints([]);
@@ -334,6 +514,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
 
   const handleStartCreatePolygon = () => {
     setBoundaryMode('polygon');
+    setPanelMode('edit');
     setInteractionMode('draw');
     setEditingPolygonId(null);
     setDraftPoints([]);
@@ -353,6 +534,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         : createHexagonPolygonVertices(anchor, Math.min(radiusKm * 0.5, 6));
 
     setBoundaryMode('polygon');
+    setPanelMode('edit');
     if (interactionMode !== 'draw' && interactionMode !== 'edit') {
       setInteractionMode('draw');
       setEditingPolygonId(null);
@@ -382,6 +564,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     const nextPolygons = [...polygons, newZone];
     setPolygons(nextPolygons);
     setBoundaryMode('polygon');
+    setPanelMode('edit');
     setEditingPolygonId(newZone.id);
     setDraftPoints(generated);
     setDraftName(newZone.name);
@@ -400,6 +583,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
 
   const handleStartEditPolygon = (poly: DeliveryPolygonZone) => {
     setBoundaryMode('polygon');
+    setPanelMode('edit');
     setInteractionMode('edit');
     setEditingPolygonId(poly.id);
     setDraftPoints(poly.coordinates);
@@ -420,6 +604,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       setTestPinLabel('');
       return;
     }
+    setPanelMode('edit');
     setInteractionMode('test_pin');
     setEditingPolygonId(null);
     setDraftPoints([]);
@@ -429,7 +614,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     );
   };
 
-  const handleSavePolygonDraft = () => {
+  const handleSavePolygonDraft = async () => {
     if (draftPoints.length < 3) {
       showToast('error', 'A polygon boundary requires at least 3 corner points on the map.');
       return;
@@ -463,22 +648,25 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       nextPolygons = [...polygons, created];
     }
 
+    const ok = await persistOutletBoundaries(
+      nextPolygons,
+      'polygon',
+      radiusKm,
+      storeCoords,
+      `Saved polygon map "${cleanName}" (${draftPoints.length} vertices, ~${calculatePolygonAreaSqKm(
+        draftPoints
+      )} km²) for ${currentOutlet?.name}.`,
+      true
+    );
+
+    if (!ok) return;
+
     setPolygons(nextPolygons);
     setBoundaryMode('polygon');
     setInteractionMode('view');
     setEditingPolygonId(null);
     setDraftPoints([]);
     setShowVertexList(false);
-
-    persistOutletBoundaries(
-      nextPolygons,
-      'polygon',
-      radiusKm,
-      storeCoords,
-      `Saved polygon boundary "${cleanName}" (${draftPoints.length} vertices, ~${calculatePolygonAreaSqKm(
-        draftPoints
-      )} km²) — Live on Checkout!`
-    );
   };
 
   const handleCancelDraft = () => {
@@ -509,6 +697,9 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       nextPolygons.length === 0 ? 'radius' : boundaryMode;
     setPolygons(nextPolygons);
     setBoundaryMode(nextMode);
+    if (nextPolygons.length === 0) {
+      setPanelMode('edit');
+    }
     if (editingPolygonId === id) {
       handleCancelDraft();
     }
@@ -569,7 +760,8 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         storeCoords,
         `Uploaded ${importedZones.length} polygon ${
           importedZones.length === 1 ? 'boundary' : 'boundaries'
-        } from "${file.name}" — Now active on Checkout!`
+        } from "${file.name}" for ${currentOutlet?.name}.`,
+        true
       );
     };
     reader.onerror = () => {
@@ -613,7 +805,8 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       storeCoords,
       `Imported ${importedZones.length} polygon ${
         importedZones.length === 1 ? 'boundary' : 'boundaries'
-      } — Live on Checkout!`
+      } for ${currentOutlet?.name}.`,
+      true
     );
   };
 
@@ -710,8 +903,9 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
           color: poly.color || '#2563eb',
           fillOpacity: isDimmed ? 0.06 : 0.24,
           strokeWeight: isDimmed ? 1.5 : 2.5,
-          clickable: interactionMode === 'view' || interactionMode === 'test_pin',
+          clickable: panelMode === 'edit' && (interactionMode === 'view' || interactionMode === 'test_pin'),
           onClick: (clickedCoord: Coordinates) => {
+            if (panelMode !== 'edit') return;
             if (interactionMode === 'test_pin') {
               setTestPinCoords(clickedCoord);
               setTestPinLabel('');
@@ -804,6 +998,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
           anchor: 'center',
           zIndexOffset: 100,
           onClick: () => {
+            if (panelMode !== 'edit') return;
             if (interactionMode === 'view') {
               handleStartEditPolygon(poly);
             } else {
@@ -1155,18 +1350,204 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
               </button>
             )}
 
+            {polygons.length > 0 && panelMode === 'edit' && (
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() =>
+                  void persistOutletBoundaries(
+                    polygons,
+                    boundaryMode,
+                    radiusKm,
+                    storeCoords,
+                    `Saved ${polygons.length} polygon zone(s) for ${currentOutlet?.name}.`,
+                    true
+                  )
+                }
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                {isSaving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>Save &amp; Done</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Copy Map from Another Store Row */}
+        {otherStoresWithMaps.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200/80">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+              <Copy className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Copy map from another store:</span>
+            </div>
+            <select
+              value={copySourceOutletId}
+              onChange={(e) => setCopySourceOutletId(e.target.value)}
+              className="text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+            >
+              <option value="">Select source store…</option>
+              {otherStoresWithMaps.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name} ({(o.deliveryPolygons || []).length} zone{(o.deliveryPolygons || []).length === 1 ? '' : 's'})
+                </option>
+              ))}
+            </select>
             <button
               type="button"
-              onClick={() => handleSaveRadius(true)}
-              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              title="Apply current boundary configuration to all stores"
+              disabled={!copySourceOutletId || isCopying}
+              onClick={handleCopyFromAnotherStore}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Apply to All Stores</span>
+              {isCopying ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>Copy to {currentOutlet?.code || 'This Store'}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Persistence Mode Banner (only warn if ephemeral serverless without Supabase migration) */}
+      {boundaryPersistenceMode === 'ephemeral' && (
+        <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            Run the Supabase migration <code className="font-mono">20261222020000_store_delivery_boundaries.sql</code> so saved maps persist permanently across serverless refreshes.
+          </span>
+        </div>
+      )}
+
+      {/* Saved Map Summary Card: Shown cleanly after saving under View / Edit / Delete buttons */}
+      {boundaryMode === 'polygon' && polygons.length > 0 && panelMode === 'summary' && (
+        <div className="p-4 sm:p-5 bg-white space-y-4">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{currentOutlet?.name} — Polygon Map Saved</span>
+                </span>
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  {activePolygonCount} Active Zone{activePolygonCount === 1 ? '' : 's'} · ~{totalPolygonAreaSqKm.toFixed(1)} km²
+                </span>
+                {boundaryPersistenceMode && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600">
+                    {boundaryPersistenceMode === 'supabase' ? (
+                      <Cloud className="w-3 h-3 text-emerald-600" />
+                    ) : (
+                      <HardDrive className="w-3 h-3 text-slate-500" />
+                    )}
+                    <span>
+                      {boundaryPersistenceMode === 'supabase'
+                        ? 'Synced to Supabase'
+                        : boundaryPersistenceMode === 'disk'
+                        ? 'Saved on Server'
+                        : 'Local Cache'}
+                    </span>
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600">
+                All storefront products and home services are restricted to customers inside this saved map. Customers outside see &ldquo;We are not available in your area&rdquo;.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setPanelMode('view_readonly');
+                  setInteractionMode('view');
+                  const allPts = polygons.flatMap((p) => p.coordinates);
+                  if (allPts.length >= 2) {
+                    setFitPoints(allPts);
+                    setFitTrigger((n) => n + 1);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                <span>View Map</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPanelMode('edit');
+                  setInteractionMode('view');
+                }}
+                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Map</span>
+              </button>
+              {!confirmDeleteAll ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteAll(true)}
+                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Map</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-300 rounded-xl px-2.5 py-1.5">
+                  <span className="text-[11px] font-semibold text-rose-900">Delete?</span>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleDeleteEntireStoreMap}
+                    className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteAll(false)}
+                    className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Read-Only Preview Banner */}
+      {panelMode === 'view_readonly' && (
+        <div className="px-4 py-2.5 bg-slate-900 text-white text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-medium">
+            <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>
+              Viewing saved map for <strong>{currentOutlet?.name}</strong> (read-only preview)
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPanelMode('edit')}
+              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Edit3 className="w-3 h-3" />
+              <span>Edit Map</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPanelMode('summary')}
+              className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer"
+            >
+              Close Preview
             </button>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Status Toast */}
       {statusMessage && (
@@ -1430,7 +1811,8 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         </div>
       )}
 
-      {/* Zero-API Open India Map Canvas */}
+      {/* Zero-API Open India Map Canvas (Hidden cleanly while collapsed under View/Edit card) */}
+      {panelMode !== 'summary' && (
       <div className="relative w-full" style={{ height }} onClick={() => setShowSearchDropdown(false)}>
         <MapplsMapCanvas
           center={storeCoords}
@@ -1478,9 +1860,10 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Bottom Controls Section */}
-      {boundaryMode === 'polygon' ? (
+      {panelMode !== 'summary' && (boundaryMode === 'polygon' ? (
         <div className="p-4 sm:p-5 bg-slate-50/70 border-t border-slate-200 space-y-3.5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
@@ -1730,7 +2113,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
             <span>50 km (Regional)</span>
           </div>
         </div>
-      )}
+      ))}
     </div>
   );
 };

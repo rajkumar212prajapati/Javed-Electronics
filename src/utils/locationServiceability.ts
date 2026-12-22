@@ -100,6 +100,12 @@ export function evaluateOutletsForLocation(
       continue;
     }
 
+    // Strict polygon enforcement: when a store has an active polygon boundary map,
+    // customers OUTSIDE that polygon must NOT bypass it via pincode matching.
+    if (boundary.mode === 'polygon') {
+      continue;
+    }
+
     if (cleanPin.length === 6) {
       const outletPins = new Set<string>([
         ...(outlet.serviceablePincodes || []),

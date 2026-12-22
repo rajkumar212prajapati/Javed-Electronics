@@ -825,7 +825,7 @@ const AppContent: React.FC = () => {
                         <MapPin className="w-6 h-6 text-rose-600" />
                       </div>
                       <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                        We are unavailable in your area
+                        We are not available in your area
                       </h2>
                       <button
                         type="button"
