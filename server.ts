@@ -4932,7 +4932,7 @@ app.post('/api/devices/session/heartbeat', deviceApiLimiter, async (req, res) =>
   }
 
   const sessionPolicy = await operationalSessionService.getPolicyAsync();
-  const result = deviceService.heartbeatOrRefreshSession({
+  const result = await deviceService.heartbeatOrRefreshSessionAsync({
     sessionId,
     deviceId: body.deviceId ? String(body.deviceId) : undefined,
     browser: body.browser ? String(body.browser) : undefined,
@@ -4945,6 +4945,9 @@ app.post('/api/devices/session/heartbeat', deviceApiLimiter, async (req, res) =>
   });
 
   if (!result.valid) {
+    if (result.code === 'SESSION_NOT_FOUND') {
+      return res.status(404).json({ ok: false, ...result });
+    }
     res.setHeader(
       'Set-Cookie',
       'je_device_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned'

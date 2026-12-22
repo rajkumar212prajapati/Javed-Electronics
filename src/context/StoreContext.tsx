@@ -63,6 +63,7 @@ import {
   recordDeviceLogout,
   registerDeviceLoginSession,
 } from '../services/deviceService';
+import { setStoredDeviceSession } from '../utils/deviceDetection';
 import {
   OPERATIONAL_MPIN_EVENT,
   OPERATIONAL_POLICY_EVENT,
@@ -12570,6 +12571,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     userRole: string;
   }) => {
     const now = Date.now();
+    // Clear any stale previous sessionId synchronously so heartbeats never check an old closed session
+    setStoredDeviceSession(null, null);
     writeOperationalLockMeta({
       userId: params.userId,
       isLocked: false,
@@ -12948,8 +12951,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         writeOperationalLockMeta(meta);
       }
 
-      // Check if user returned outside the configured max time window -> ask for full Login
-      if (now - meta.lastActiveAt >= maxAwayMs || now - meta.loginAt >= maxAwayMs) {
+      // Check if user returned outside the configured max away time window -> ask for full Login
+      if (now - meta.lastActiveAt >= maxAwayMs) {
         forceFullLoginExpired(
           `Your session expired because you were away longer than ${policy.sessionMaxHours} ${policy.sessionMaxHours === 1 ? 'hour' : 'hours'}. Please sign in again.`
         );
@@ -13053,7 +13056,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const meta = readOperationalLockMeta();
       if (!meta || meta.userId !== userId) return;
 
-      if (now - meta.lastActiveAt >= maxAwayMs || now - meta.loginAt >= maxAwayMs) {
+      if (now - meta.lastActiveAt >= maxAwayMs) {
         forceFullLoginExpired(
           `Your session expired because you were away longer than ${policy.sessionMaxHours} ${policy.sessionMaxHours === 1 ? 'hour' : 'hours'}. Please sign in again.`
         );
@@ -13083,7 +13086,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const meta = readOperationalLockMeta();
       if (!meta || meta.userId !== userId || meta.isLocked) return;
       const now = Date.now();
-      if (now - meta.lastActiveAt >= maxAwayMs || now - meta.loginAt >= maxAwayMs) {
+      if (now - meta.lastActiveAt >= maxAwayMs) {
         forceFullLoginExpired(
           `Your session expired because you were away longer than ${policy.sessionMaxHours} ${policy.sessionMaxHours === 1 ? 'hour' : 'hours'}. Please sign in again.`
         );
@@ -13138,9 +13141,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const minIntervalMs = isOperational ? 20_000 : 5 * 60 * 1000;
 
     const verifySession = async (force = false) => {
-      const res = await checkOrRefreshDeviceSession(force, minIntervalMs);
+      const meta = isOperational ? readOperationalLockMeta() : null;
+      const isRecentlyActive = Boolean(
+        meta && !meta.isLocked && Date.now() - meta.lastActiveAt < 5 * 60 * 1000
+      );
+      const res = await checkOrRefreshDeviceSession(force, minIntervalMs, {
+        refreshToken: isOperational && isRecentlyActive,
+      });
       if (!active) return;
-      if (res.checked && !res.valid) {
+      if (
+        res.checked &&
+        !res.valid &&
+        res.code !== 'SESSION_NOT_FOUND' &&
+        res.code !== 'SESSION_MISSING'
+      ) {
         writeOperationalLockMeta(null);
         setOperationalMpinGate(null);
         setOpenOperationalMpinSettings(false);
@@ -13165,7 +13179,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
-        void verifySession(isOperational);
+        void verifySession(false);
       }
     };
 

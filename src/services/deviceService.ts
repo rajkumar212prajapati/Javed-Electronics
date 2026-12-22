@@ -19,6 +19,16 @@ import type {
 
 const HEARTBEAT_THROTTLE_MS = 5 * 60 * 1000; // Throttle last-seen updates to once every 5 minutes
 let lastHeartbeatSentAt = 0;
+let activeLoginRegistrationCount = 0;
+
+const EXPLICIT_REVOCATION_CODES = new Set([
+  'LOGGED_IN_OTHER_DEVICE',
+  'SESSION_REVOKED',
+  'DEVICE_DEACTIVATED',
+  'SESSION_EXPIRED',
+]);
+
+const EXPLICIT_INVALID_STATUSES = new Set(['revoked', 'expired', 'logged_out']);
 
 function buildDeviceHeaders(includeAdmin = false): Record<string, string> {
   const headers: Record<string, string> = {
@@ -76,6 +86,7 @@ export async function registerDeviceLoginSession(params: {
     updatedAt: string;
   };
 } | null> {
+  activeLoginRegistrationCount += 1;
   try {
     const device = detectCurrentDevice();
     const res = await fetch('/api/devices/session/login', {
@@ -130,6 +141,8 @@ export async function registerDeviceLoginSession(params: {
     };
   } catch {
     return null;
+  } finally {
+    activeLoginRegistrationCount = Math.max(0, activeLoginRegistrationCount - 1);
   }
 }
 
@@ -185,7 +198,8 @@ export async function recordDeviceLogout(params?: {
  */
 export async function checkOrRefreshDeviceSession(
   force = false,
-  minIntervalMs?: number
+  minIntervalMs?: number,
+  options?: { refreshToken?: boolean }
 ): Promise<{
   checked: boolean;
   valid: boolean;
@@ -193,9 +207,11 @@ export async function checkOrRefreshDeviceSession(
   sessionStatus?: string;
   revocationReason?: string | null;
 }> {
+  if (activeLoginRegistrationCount > 0) {
+    return { checked: false, valid: true };
+  }
   const sessionId = getStoredDeviceSessionId();
-  const hasCookieFallback = Boolean(!sessionId && force);
-  if (!sessionId && !hasCookieFallback) {
+  if (!sessionId) {
     return { checked: false, valid: true };
   }
   const now = Date.now();
@@ -211,28 +227,50 @@ export async function checkOrRefreshDeviceSession(
       credentials: 'include',
       headers: buildDeviceHeaders(false),
       body: JSON.stringify({
-        ...(sessionId ? { sessionId } : {}),
+        sessionId,
         deviceId: device.deviceId,
         browser: device.browser,
         browserVersion: device.browserVersion,
         operatingSystem: device.operatingSystem,
         osVersion: device.osVersion,
+        refreshToken: Boolean(options?.refreshToken),
       }),
     });
     const data = await res.json().catch(() => ({}));
     lastHeartbeatSentAt = Date.now();
 
-    if (res.status === 401 || data?.valid === false) {
-      // Ignore SESSION_MISSING when we only probed cookie fallback without an active sessionId
-      if (!sessionId && data?.code === 'SESSION_MISSING') {
-        return { checked: false, valid: true };
-      }
+    // Never auto-logout on rate limits, transient server errors, or missing session records after restart
+    if (res.status === 429 || res.status >= 500 || res.status === 404) {
+      return {
+        checked: false,
+        valid: true,
+        code: typeof data?.code === 'string' ? data.code : undefined,
+      };
+    }
+
+    const code = typeof data?.code === 'string' ? data.code : undefined;
+    const sessionStatus = typeof data?.sessionStatus === 'string' ? data.sessionStatus : undefined;
+
+    if (code === 'SESSION_NOT_FOUND' || code === 'SESSION_MISSING') {
+      return { checked: false, valid: true, code };
+    }
+
+    // If a new login started while this heartbeat was in flight, discard stale response
+    if (activeLoginRegistrationCount > 0 || getStoredDeviceSessionId() !== sessionId) {
+      return { checked: false, valid: true };
+    }
+
+    const isExplicitRevocation =
+      (code ? EXPLICIT_REVOCATION_CODES.has(code) : false) ||
+      (res.status === 401 && sessionStatus ? EXPLICIT_INVALID_STATUSES.has(sessionStatus) : false);
+
+    if (isExplicitRevocation) {
       setStoredDeviceSession(null, null);
       return {
         checked: true,
         valid: false,
-        code: data?.code,
-        sessionStatus: data?.sessionStatus || 'revoked',
+        code,
+        sessionStatus: sessionStatus || 'revoked',
         revocationReason:
           data?.revocationReason ||
           'Your session on this device was signed out or expired by a security administrator.',

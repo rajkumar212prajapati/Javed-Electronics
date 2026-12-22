@@ -260,6 +260,107 @@ class DeviceManagementEngine {
     }
   }
 
+  private async hydrateDeviceFromPostgres(deviceId: string): Promise<UserDeviceRecord | null> {
+    const client = getServerSupabaseAdmin();
+    if (!client) return null;
+    try {
+      const { data, error } = await client
+        .from('user_devices')
+        .select('*')
+        .eq('device_id', deviceId)
+        .maybeSingle();
+      if (error || !data) return null;
+      const hydrated: UserDeviceRecord = {
+        id: String(data.id),
+        deviceId: String(data.device_id),
+        deviceName: String(data.device_name || 'Unknown Device'),
+        deviceCategory: (VALID_CATEGORIES.has(data.device_category)
+          ? data.device_category
+          : 'Other') as DeviceCategory,
+        deviceType:
+          data.device_type === 'Mobile' || data.device_type === 'Tablet'
+            ? data.device_type
+            : 'Desktop',
+        operatingSystem: String(data.operating_system || 'Unknown'),
+        osVersion: String(data.os_version || 'Unknown'),
+        browser: String(data.browser || 'Unknown'),
+        browserVersion: String(data.browser_version || 'Unknown'),
+        browserEngine: String(data.browser_engine || 'Unknown'),
+        screenResolution: data.screen_resolution ? String(data.screen_resolution) : null,
+        browserLanguage: data.browser_language ? String(data.browser_language) : null,
+        timezone: data.timezone ? String(data.timezone) : null,
+        userAgent: String(data.user_agent || ''),
+        lastIpAddress: data.last_ip_address ? String(data.last_ip_address) : null,
+        firstRegisteredAt: String(data.first_registered_at || new Date().toISOString()),
+        lastSeenAt: String(data.last_seen_at || new Date().toISOString()),
+        deviceStatus:
+          data.device_status === 'deactivated' || data.device_status === 'inactive'
+            ? data.device_status
+            : 'active',
+        deactivatedAt: data.deactivated_at ? String(data.deactivated_at) : null,
+        deactivatedBy: data.deactivated_by ? String(data.deactivated_by) : null,
+        deactivationReason: data.deactivation_reason ? String(data.deactivation_reason) : null,
+        createdAt: String(data.created_at || new Date().toISOString()),
+        updatedAt: String(data.updated_at || new Date().toISOString()),
+      };
+      const existingIdx = this.state.devices.findIndex((d) => d.deviceId === hydrated.deviceId);
+      if (existingIdx >= 0) {
+        this.state.devices[existingIdx] = hydrated;
+      } else {
+        this.state.devices.unshift(hydrated);
+      }
+      return hydrated;
+    } catch {
+      return null;
+    }
+  }
+
+  private async hydrateSessionFromPostgres(sessionId: string): Promise<DeviceSessionRecord | null> {
+    const client = getServerSupabaseAdmin();
+    if (!client) return null;
+    try {
+      const { data, error } = await client
+        .from('device_sessions')
+        .select('*')
+        .eq('session_id', sessionId)
+        .maybeSingle();
+      if (error || !data) return null;
+      const hydrated: DeviceSessionRecord = {
+        id: String(data.id),
+        userId: String(data.user_id),
+        userName: String(data.user_name || 'User'),
+        userEmail: String(data.user_email || ''),
+        userRole: String(data.user_role || 'customer'),
+        deviceId: String(data.device_id),
+        sessionId: String(data.session_id),
+        loginAt: String(data.login_at || new Date().toISOString()),
+        lastActivityAt: String(data.last_activity_at || new Date().toISOString()),
+        expiresAt: String(data.expires_at || new Date(Date.now() + DEFAULT_SESSION_TTL_MS).toISOString()),
+        logoutAt: data.logout_at ? String(data.logout_at) : null,
+        sessionStatus:
+          data.session_status === 'revoked' ||
+          data.session_status === 'expired' ||
+          data.session_status === 'logged_out'
+            ? data.session_status
+            : 'active',
+        revokedBy: data.revoked_by ? String(data.revoked_by) : null,
+        revocationReason: data.revocation_reason ? String(data.revocation_reason) : null,
+        ipAddress: data.ip_address ? String(data.ip_address) : null,
+        browser: String(data.browser || 'Unknown'),
+        operatingSystem: String(data.operating_system || 'Unknown'),
+      };
+      const existingIdx = this.state.sessions.findIndex((s) => s.sessionId === hydrated.sessionId);
+      if (existingIdx >= 0) {
+        this.state.sessions[existingIdx] = hydrated;
+      } else {
+        this.state.sessions.unshift(hydrated);
+      }
+      return hydrated;
+    } catch {
+      return null;
+    }
+  }
+
   private async syncActivityLogToPostgres(log: DeviceActivityLogRecord): Promise<void> {
     const client = getServerSupabaseAdmin();
     if (!client) return;
@@ -668,7 +769,8 @@ class DeviceManagementEngine {
     const sessionToken = this.issueDeviceSessionToken(session);
 
     // Single-device enforcement for operational accounts:
-    // Logging in on a second device immediately revokes active session(s) on previous device(s).
+    // Logging in on a second device immediately revokes active session(s) on OTHER device(s).
+    // Same-device logins/tab re-authentications preserve the current device's active session.
     let replacedSessionCount = 0;
     let replacedOtherDevice = false;
     if (input.enforceSingleDevice && userRole.toLowerCase() !== 'customer') {
@@ -676,15 +778,14 @@ class DeviceManagementEngine {
         if (
           other.userId === userId &&
           other.sessionId !== session.sessionId &&
-          other.sessionStatus === 'active'
+          other.sessionStatus === 'active' &&
+          other.deviceId !== device.deviceId
         ) {
-          const isDifferentDevice = other.deviceId !== device.deviceId;
           other.sessionStatus = 'revoked';
           other.logoutAt = nowIso;
           other.revokedBy = 'single_device_policy';
-          other.revocationReason = isDifferentDevice
-            ? 'You were signed out because this account logged in on another device.'
-            : 'You were signed out because a new login session was started for this account.';
+          other.revocationReason =
+            'You were signed out because this account logged in on another device.';
           this.revokeTokensForSessionId(other.sessionId);
           void this.syncSessionToPostgres(other);
           this.appendActivity({
@@ -695,7 +796,7 @@ class DeviceManagementEngine {
             deviceId: other.deviceId,
             sessionId: other.sessionId,
             eventType: 'session_revoked',
-            riskLevel: isDifferentDevice ? 'attention_required' : 'normal',
+            riskLevel: 'attention_required',
             browser: other.browser,
             operatingSystem: other.operatingSystem,
             ipAddress: input.ipAddress || other.ipAddress,
@@ -703,13 +804,11 @@ class DeviceManagementEngine {
               reason: 'single_device_enforcement',
               replacedByDeviceId: device.deviceId,
               replacedBySessionId: session.sessionId,
-              differentDevice: isDifferentDevice,
+              differentDevice: true,
             },
           });
           replacedSessionCount += 1;
-          if (isDifferentDevice) {
-            replacedOtherDevice = true;
-          }
+          replacedOtherDevice = true;
         }
       }
     }
@@ -930,6 +1029,86 @@ class DeviceManagementEngine {
     return { ok: true, closedSessionId: session.sessionId };
   }
 
+  public async heartbeatOrRefreshSessionAsync(input: {
+    sessionId: string;
+    deviceId?: string;
+    browser?: string;
+    browserVersion?: string;
+    operatingSystem?: string;
+    osVersion?: string;
+    ipAddress?: string | null;
+    refreshToken?: boolean;
+    sessionTtlMs?: number;
+  }): Promise<{
+    valid: boolean;
+    sessionStatus: string;
+    code?: string;
+    revocationReason?: string | null;
+    session?: DeviceSessionRecord;
+  }> {
+    this.sweepExpiredSessions();
+    let local = this.state.sessions.find((s) => s.sessionId === input.sessionId);
+
+    // Check Supabase Postgres when session is absent locally OR when confirming cross-instance revocations
+    if (!this.isIsolatedTestMode()) {
+      const client = getServerSupabaseAdmin();
+      if (client) {
+        if (!local) {
+          const hydrated = await this.hydrateSessionFromPostgres(input.sessionId);
+          if (hydrated) {
+            local = hydrated;
+            await this.hydrateDeviceFromPostgres(hydrated.deviceId);
+          }
+        } else if (local.sessionStatus === 'active') {
+          try {
+            const { data } = await client
+              .from('device_sessions')
+              .select('session_status, revoked_by, revocation_reason, logout_at')
+              .eq('session_id', input.sessionId)
+              .maybeSingle();
+            if (data && data.session_status && data.session_status !== 'active') {
+              local.sessionStatus =
+                data.session_status === 'revoked' ||
+                data.session_status === 'expired' ||
+                data.session_status === 'logged_out'
+                  ? data.session_status
+                  : 'revoked';
+              local.revokedBy = data.revoked_by ? String(data.revoked_by) : local.revokedBy;
+              local.revocationReason = data.revocation_reason
+                ? String(data.revocation_reason)
+                : local.revocationReason;
+              local.logoutAt = data.logout_at ? String(data.logout_at) : new Date().toISOString();
+              this.revokeTokensForSessionId(local.sessionId);
+            }
+          } catch {
+            // Keep active local session if Postgres check transiently fails
+          }
+          // Also verify device deactivation across serverless instances
+          const localDevice = this.state.devices.find((d) => d.deviceId === local!.deviceId);
+          if (localDevice && localDevice.deviceStatus !== 'deactivated') {
+            try {
+              const { data: devData } = await client
+                .from('user_devices')
+                .select('device_status, deactivation_reason')
+                .eq('device_id', local.deviceId)
+                .maybeSingle();
+              if (devData && devData.device_status === 'deactivated') {
+                localDevice.deviceStatus = 'deactivated';
+                localDevice.deactivationReason = devData.deactivation_reason
+                  ? String(devData.deactivation_reason)
+                  : localDevice.deactivationReason;
+              }
+            } catch {
+              // Fail-open on transient DB error
+            }
+          }
+        }
+      }
+    }
+
+    return this.heartbeatOrRefreshSession(input);
+  }
+
   public heartbeatOrRefreshSession(input: {
     sessionId: string;
     deviceId?: string;
@@ -952,8 +1131,9 @@ class DeviceManagementEngine {
     if (!session) {
       return {
         valid: false,
-        sessionStatus: 'revoked',
-        revocationReason: 'Device session not found or already closed.',
+        sessionStatus: 'not_found',
+        code: 'SESSION_NOT_FOUND',
+        revocationReason: 'Device session record was not found on this server instance.',
       };
     }
 
@@ -968,6 +1148,7 @@ class DeviceManagementEngine {
       return {
         valid: false,
         sessionStatus: 'revoked',
+        code: 'DEVICE_DEACTIVATED',
         revocationReason: session.revocationReason,
       };
     }
@@ -990,7 +1171,8 @@ class DeviceManagementEngine {
       };
     }
 
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     session.lastActivityAt = nowIso;
     if (device) {
       device.lastSeenAt = nowIso;
@@ -1001,19 +1183,23 @@ class DeviceManagementEngine {
 
     if (input.refreshToken) {
       const refreshTtlMs = Math.max(1000, Number(input.sessionTtlMs) || DEFAULT_SESSION_TTL_MS);
-      session.expiresAt = new Date(Date.now() + refreshTtlMs).toISOString();
-      this.appendActivity({
-        userId: session.userId,
-        userName: session.userName,
-        userEmail: session.userEmail,
-        userRole: session.userRole,
-        deviceId: session.deviceId,
-        sessionId: session.sessionId,
-        eventType: 'token_refreshed',
-        browser: session.browser,
-        operatingSystem: session.operatingSystem,
-        ipAddress: input.ipAddress || session.ipAddress,
-      });
+      const prevExpiresMs = Date.parse(session.expiresAt) || 0;
+      const shouldLogRefresh = prevExpiresMs - nowMs < refreshTtlMs * 0.75;
+      session.expiresAt = new Date(nowMs + refreshTtlMs).toISOString();
+      if (shouldLogRefresh) {
+        this.appendActivity({
+          userId: session.userId,
+          userName: session.userName,
+          userEmail: session.userEmail,
+          userRole: session.userRole,
+          deviceId: session.deviceId,
+          sessionId: session.sessionId,
+          eventType: 'token_refreshed',
+          browser: session.browser,
+          operatingSystem: session.operatingSystem,
+          ipAddress: input.ipAddress || session.ipAddress,
+        });
+      }
     }
 
     void this.syncSessionToPostgres(session);

@@ -42,6 +42,8 @@ import {
   deleteStoreDeliveryBoundaryApi,
   saveStoreDeliveryBoundaryApi,
 } from '../../services/storeDeliveryBoundaryService';
+import { tryUnlockAdminWithActiveSession } from '../../utils/adminServerAuth';
+import { ServerAdminSessionUnlockCard } from '../admin/ServerAdminSessionUnlockCard';
 import { DeliveryPolygonZone, Outlet } from '../../types';
 import {
   DEFAULT_STORE_COORDINATES,
@@ -146,6 +148,9 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
   const [confirmDeleteAll, setConfirmDeleteAll] = useState<boolean>(false);
   const [copySourceOutletId, setCopySourceOutletId] = useState<string>('');
   const [isCopying, setIsCopying] = useState<boolean>(false);
+  const [adminUnlockRequired, setAdminUnlockRequired] = useState<boolean>(false);
+  const triedSilentUnlockRef = useRef<boolean>(false);
+  const pendingAdminActionRef = useRef<(() => Promise<void>) | null>(null);
 
   // Interactive Drawing, Editing & Point-in-Polygon Testing State
   const [interactionMode, setInteractionMode] = useState<'view' | 'draw' | 'edit' | 'test_pin'>('view');
@@ -361,13 +366,30 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     [outlets, currentOutlet?.id]
   );
 
+  const ensureServerAdminUnlock = async (retryFn: () => Promise<void>): Promise<boolean> => {
+    if (!triedSilentUnlockRef.current) {
+      triedSilentUnlockRef.current = true;
+      const unlocked = await tryUnlockAdminWithActiveSession();
+      if (unlocked.ok) {
+        setAdminUnlockRequired(false);
+        pendingAdminActionRef.current = null;
+        return true;
+      }
+    }
+    pendingAdminActionRef.current = retryFn;
+    setAdminUnlockRequired(true);
+    return false;
+  };
+
   const persistOutletBoundaries = async (
     nextPolygons: DeliveryPolygonZone[],
     nextMode: 'polygon' | 'radius',
     nextRadius = radiusKm,
     nextCoords = storeCoords,
     toastText?: string,
-    collapseAfterSave = false
+    collapseAfterSave = false,
+    isRetry = false,
+    onSaved?: () => void
   ): Promise<boolean> => {
     if (!currentOutlet) return false;
     const clampedRadius = Math.max(1, Math.min(50, Math.round(nextRadius)));
@@ -383,20 +405,52 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         deliveryPolygons: nextPolygons,
       });
       serverSaved = true;
+      setAdminUnlockRequired(false);
+      pendingAdminActionRef.current = null;
+      triedSilentUnlockRef.current = false;
       setBoundaryPersistenceMode(serverRes.persistenceMode);
       applyStoreDeliveryBoundary(serverRes.boundary);
     } catch (err: any) {
       const status = Number(err?.status || 0);
       serverErrorMsg = err?.message || 'Server save failed.';
       // Hard validation / auth rejection should surface clearly instead of lying
-      if (status === 400 || status === 401 || status === 403) {
+      if (status === 401 || status === 403) {
+        if (!isRetry) {
+          const recovered = await ensureServerAdminUnlock(async () => {
+            await persistOutletBoundaries(
+              nextPolygons,
+              nextMode,
+              nextRadius,
+              nextCoords,
+              toastText,
+              collapseAfterSave,
+              true,
+              onSaved
+            );
+          });
+          if (recovered) {
+            return persistOutletBoundaries(
+              nextPolygons,
+              nextMode,
+              nextRadius,
+              nextCoords,
+              toastText,
+              collapseAfterSave,
+              true,
+              onSaved
+            );
+          }
+        }
         setIsSaving(false);
         showToast(
           'error',
-          status === 401 || status === 403
-            ? `Admin verification required to save map (${serverErrorMsg}). Please sign in again as Super Admin.`
-            : serverErrorMsg || 'Could not save map.'
+          'Server Admin verification required to save this map. Unlock using the form below — your drawn boundary is kept intact.'
         );
+        return false;
+      }
+      if (status === 400) {
+        setIsSaving(false);
+        showToast('error', serverErrorMsg || 'Could not save map.');
         return false;
       }
     }
@@ -420,6 +474,8 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       setPanelMode('summary');
     }
 
+    onSaved?.();
+
     if (toastText) {
       showToast(
         'success',
@@ -431,7 +487,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
     return true;
   };
 
-  const handleCopyFromAnotherStore = async () => {
+  const handleCopyFromAnotherStore = async (isRetry = false) => {
     if (!currentOutlet || !copySourceOutletId) return;
     const sourceStore = outlets.find((o) => o.id === copySourceOutletId);
     if (!sourceStore || !Array.isArray(sourceStore.deliveryPolygons) || sourceStore.deliveryPolygons.length === 0) {
@@ -446,6 +502,9 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         sourcePolygonsFallback: sourceStore.deliveryPolygons,
         sourceRadiusFallback: sourceStore.deliveryRadiusKm,
       });
+      setAdminUnlockRequired(false);
+      pendingAdminActionRef.current = null;
+      triedSilentUnlockRef.current = false;
       setBoundaryPersistenceMode(res.persistenceMode);
       applyStoreDeliveryBoundary(res.boundary);
       setPolygons(res.boundary.deliveryPolygons);
@@ -464,17 +523,32 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         `Copied ${res.boundary.deliveryPolygons.length} polygon zone(s) from "${sourceStore.name}" into "${currentOutlet.name}".`
       );
     } catch (err: any) {
-      showToast('error', err?.message || 'Could not copy map from the selected store.');
+      const status = Number(err?.status || 0);
+      if ((status === 401 || status === 403) && !isRetry) {
+        const recovered = await ensureServerAdminUnlock(async () => {
+          await handleCopyFromAnotherStore(true);
+        });
+        if (recovered) {
+          await handleCopyFromAnotherStore(true);
+          return;
+        }
+        showToast('error', 'Unlock Server Admin session below to copy this store map.');
+      } else {
+        showToast('error', err?.message || 'Could not copy map from the selected store.');
+      }
     } finally {
       setIsCopying(false);
     }
   };
 
-  const handleDeleteEntireStoreMap = async () => {
+  const handleDeleteEntireStoreMap = async (isRetry = false) => {
     if (!currentOutlet) return;
     setIsSaving(true);
     try {
       const res = await deleteStoreDeliveryBoundaryApi(currentOutlet.id);
+      setAdminUnlockRequired(false);
+      pendingAdminActionRef.current = null;
+      triedSilentUnlockRef.current = false;
       setBoundaryPersistenceMode(res.persistenceMode);
       applyStoreDeliveryBoundary(res.boundary);
       setPolygons([]);
@@ -489,7 +563,19 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
         `Deleted saved polygon map for "${currentOutlet.name}". Store reverted to ${radiusKm} km radius mode.`
       );
     } catch (err: any) {
-      showToast('error', err?.message || 'Could not delete saved map.');
+      const status = Number(err?.status || 0);
+      if ((status === 401 || status === 403) && !isRetry) {
+        const recovered = await ensureServerAdminUnlock(async () => {
+          await handleDeleteEntireStoreMap(true);
+        });
+        if (recovered) {
+          await handleDeleteEntireStoreMap(true);
+          return;
+        }
+        showToast('error', 'Unlock Server Admin session below to delete this store map.');
+      } else {
+        showToast('error', err?.message || 'Could not delete saved map.');
+      }
     } finally {
       setIsSaving(false);
     }
@@ -648,7 +734,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       nextPolygons = [...polygons, created];
     }
 
-    const ok = await persistOutletBoundaries(
+    await persistOutletBoundaries(
       nextPolygons,
       'polygon',
       radiusKm,
@@ -656,17 +742,17 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
       `Saved polygon map "${cleanName}" (${draftPoints.length} vertices, ~${calculatePolygonAreaSqKm(
         draftPoints
       )} km²) for ${currentOutlet?.name}.`,
-      true
+      true,
+      false,
+      () => {
+        setPolygons(nextPolygons);
+        setBoundaryMode('polygon');
+        setInteractionMode('view');
+        setEditingPolygonId(null);
+        setDraftPoints([]);
+        setShowVertexList(false);
+      }
     );
-
-    if (!ok) return;
-
-    setPolygons(nextPolygons);
-    setBoundaryMode('polygon');
-    setInteractionMode('view');
-    setEditingPolygonId(null);
-    setDraftPoints([]);
-    setShowVertexList(false);
   };
 
   const handleCancelDraft = () => {
@@ -1399,7 +1485,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
             <button
               type="button"
               disabled={!copySourceOutletId || isCopying}
-              onClick={handleCopyFromAnotherStore}
+              onClick={() => void handleCopyFromAnotherStore()}
               className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               {isCopying ? (
@@ -1412,6 +1498,28 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
           </div>
         )}
       </div>
+
+      {/* Inline Server Admin Unlock (shown only after a 401/403 save/copy/delete response, keeping draft intact) */}
+      {adminUnlockRequired && (
+        <div className="p-4 bg-slate-50 border-b border-slate-200">
+          <ServerAdminSessionUnlockCard
+            skipAutoUnlockOnMount
+            title="Unlock Admin Session to Save Store Map"
+            description="Your drawn polygon is still on the map. Verify your server admin passcode to save it permanently."
+            onUnlocked={() => {
+              setAdminUnlockRequired(false);
+              triedSilentUnlockRef.current = false;
+              const pending = pendingAdminActionRef.current;
+              pendingAdminActionRef.current = null;
+              if (pending) {
+                void pending();
+              } else {
+                showToast('success', 'Admin session unlocked. You can save your store map now.');
+              }
+            }}
+          />
+        </div>
+      )}
 
       {/* Persistence Mode Banner (only warn if ephemeral serverless without Supabase migration) */}
       {boundaryPersistenceMode === 'ephemeral' && (
@@ -1501,7 +1609,7 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
                   <button
                     type="button"
                     disabled={isSaving}
-                    onClick={handleDeleteEntireStoreMap}
+                    onClick={() => void handleDeleteEntireStoreMap()}
                     className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
                   >
                     Yes

@@ -11,6 +11,7 @@ interface ServerAdminSessionUnlockCardProps {
   onUnlocked: () => void;
   title?: string;
   description?: string;
+  skipAutoUnlockOnMount?: boolean;
 }
 
 /**
@@ -22,6 +23,7 @@ export const ServerAdminSessionUnlockCard: React.FC<ServerAdminSessionUnlockCard
   onUnlocked,
   title = 'Server Session',
   description,
+  skipAutoUnlockOnMount = false,
 }) => {
   const [authMode, setAuthMode] = useState<'env_configured' | 'claimed' | 'unclaimed'>('claimed');
   const [superAdminFallback, setSuperAdminFallback] = useState<boolean>(false);
@@ -49,6 +51,7 @@ export const ServerAdminSessionUnlockCard: React.FC<ServerAdminSessionUnlockCard
           onUnlockedRef.current();
           return;
         }
+        if (skipAutoUnlockOnMount) return;
         const autoRes = await tryUnlockAdminWithActiveSession();
         if (!active) return;
         if (autoRes.ok) {
@@ -62,7 +65,7 @@ export const ServerAdminSessionUnlockCard: React.FC<ServerAdminSessionUnlockCard
     return () => {
       active = false;
     };
-  }, []);
+  }, [skipAutoUnlockOnMount]);
 
   if (authenticated) return null;
 
