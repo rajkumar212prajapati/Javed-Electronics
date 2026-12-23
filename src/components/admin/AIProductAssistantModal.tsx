@@ -495,6 +495,7 @@ export const AIProductAssistantModal: React.FC<AIProductAssistantModalProps> = (
     try {
       const response = await fetch('/api/ai/product-assistant', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           ...getAdminAuthHeaders(),

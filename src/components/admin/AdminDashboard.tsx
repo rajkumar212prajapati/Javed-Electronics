@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, useRef, Suspense } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useStore } from '../../context/StoreContext';
 import { useActionConfirmation } from '../../context/ActionConfirmationContext';
@@ -8,6 +8,7 @@ import { cleanCustomerName } from '../../utils/cleaners';
 import { normalizeEanNumbers, getProductEans } from '../../utils/ean';
 import { Order, OrderStatus, Product, ProductCategory, StockMovement, CustomerSegment, CUSTOMER_SEGMENT_CONFIGS } from '../../types';
 import { verifyServerUpiIntent } from '../../services/paymentService';
+import { getAdminServerToken, tryUnlockAdminWithActiveSession } from '../../utils/adminServerAuth';
 import {
   BarChart3,
   Package,
@@ -338,6 +339,15 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const isSuperAdmin = currentRole === 'super_admin';
+  const silentAdminUnlockAttemptedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isSuperAdmin || silentAdminUnlockAttemptedRef.current || getAdminServerToken()) {
+      return;
+    }
+    silentAdminUnlockAttemptedRef.current = true;
+    void tryUnlockAdminWithActiveSession();
+  }, [isSuperAdmin]);
   const isCatalogueManager =
     currentRole === 'category_manager' ||
     currentRole === 'catalogue_manager' ||

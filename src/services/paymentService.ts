@@ -228,6 +228,7 @@ export async function fetchServerUpiIntent(
   try {
     const qs = intentToken ? `?token=${encodeURIComponent(intentToken)}` : '';
     const res = await fetch(`/api/payments/upi/intent/${encodeURIComponent(intentId)}${qs}`, {
+      credentials: 'include',
       headers: {
         ...getAdminAuthHeaders(),
         ...(intentToken ? { 'x-upi-intent-token': intentToken } : {}),
@@ -272,6 +273,7 @@ export async function fetchPendingServerUpiIntents(
 ): Promise<{ ok: boolean; intents: ServerUpiIntentRecord[]; error?: string }> {
   try {
     const res = await fetch(`/api/payments/upi/pending?status=${encodeURIComponent(status)}`, {
+      credentials: 'include',
       headers: {
         ...getAdminAuthHeaders(),
       },
@@ -298,6 +300,7 @@ export async function verifyServerUpiIntent(
   try {
     const res = await fetch(`/api/payments/upi/${encodeURIComponent(intentId)}/verify`, {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...getAdminAuthHeaders(),

@@ -28,6 +28,7 @@ import {
   XCircle,
   KeyRound,
   Building2,
+  ExternalLink,
 } from 'lucide-react';
 
 export const DispatchDashboard: React.FC = () => {
@@ -42,6 +43,7 @@ export const DispatchDashboard: React.FC = () => {
     updateOrderStatus,
     toggleRiderOnlineStatus,
     reviewOrderRto,
+    reviewSellerDeliveryRequest,
     autoAssignOrdersToRiders,
     setActiveModal,
     approveRiderStoreTransfer,
@@ -56,7 +58,7 @@ export const DispatchDashboard: React.FC = () => {
   const isAutoAssignEnabled = settings.autoAssignLocalToRider !== false;
   const isManualAssignEnabled = settings.manualAssignRiderEnabled !== false;
 
-  const [activeTab, setActiveTab] = useState<'queue' | 'fleet' | 'rto' | 'team'>('queue');
+  const [activeTab, setActiveTab] = useState<'queue' | 'fleet' | 'rto' | 'seller_deliveries' | 'team'>('queue');
   const [orderSearch, setOrderSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'ready' | 'out_for_delivery' | 'delivered'>('ready');
   const [outletFilter, setOutletFilter] = useState<string>('all');
@@ -65,6 +67,8 @@ export const DispatchDashboard: React.FC = () => {
 
   // RTO review notes map
   const [rtoNotesMap, setRtoNotesMap] = useState<Record<string, string>>({});
+  // Seller delivery approval notes map
+  const [sellerDeliveryNotesMap, setSellerDeliveryNotesMap] = useState<Record<string, string>>({});
 
   // New Dispatch Staff Request Form (Requires Super Admin Approval)
   const [staffName, setStaffName] = useState('');
@@ -90,6 +94,9 @@ export const DispatchDashboard: React.FC = () => {
     const deliveredToday = orders.filter((o) => o.orderStatus === 'delivered').length;
     const onlineRiders = ridersList.filter((r) => r.isOnline).length;
     const pendingRtos = orders.filter((o) => o.rtoRequest?.status === 'pending_store_approval').length;
+    const pendingSellerDeliveries = orders.filter(
+      (o) => o.sellerDeliveryRequest?.status === 'pending_dispatch_approval'
+    ).length;
     const pendingTransfers = ridersList.filter((r) => r.pendingStoreTransfer?.status === 'pending').length;
     return {
       readyToDispatch,
@@ -97,6 +104,7 @@ export const DispatchDashboard: React.FC = () => {
       deliveredToday,
       onlineRiders,
       pendingRtos,
+      pendingSellerDeliveries,
       pendingTransfers,
     };
   }, [orders, ridersList]);
@@ -133,6 +141,36 @@ export const DispatchDashboard: React.FC = () => {
     () => orders.filter((o) => o.rtoRequest?.status === 'pending_store_approval'),
     [orders]
   );
+
+  const pendingSellerDeliveryOrders = useMemo(
+    () => orders.filter((o) => o.sellerDeliveryRequest?.status === 'pending_dispatch_approval'),
+    [orders]
+  );
+
+  const handleSellerDeliveryDecision = (orderId: string, decision: 'approved' | 'rejected') => {
+    const note = (sellerDeliveryNotesMap[orderId] || '').trim();
+    void confirmAction({
+      action:
+        decision === 'approved'
+          ? `approve seller delivery request and mark Order #${orderId} Delivered`
+          : `reject seller delivery request for Order #${orderId}`,
+      module: 'delivery_dispatch',
+      targetId: orderId,
+      variant: decision === 'rejected' ? 'danger' : undefined,
+      onConfirm: () => {
+        const res = reviewSellerDeliveryRequest(orderId, decision, note || undefined);
+        showNotice(res.success ? 'success' : 'error', res.message);
+        if (res.success) {
+          setSellerDeliveryNotesMap((prev) => {
+            const next = { ...prev };
+            delete next[orderId];
+            return next;
+          });
+        }
+        return res;
+      },
+    });
+  };
 
   const dispatchTeamAccounts = useMemo(
     () =>
@@ -380,6 +418,11 @@ export const DispatchDashboard: React.FC = () => {
           { id: 'queue', label: `Order Dispatch Queue (${kpis.readyToDispatch + kpis.outForDelivery})`, icon: <Package className="w-4 h-4" /> },
           { id: 'fleet', label: `Rider Fleet & Transfers (${ridersList.length})`, icon: <Bike className="w-4 h-4" /> },
           { id: 'rto', label: `RTO & Exceptions (${kpis.pendingRtos})`, icon: <RotateCcw className="w-4 h-4" /> },
+          {
+            id: 'seller_deliveries',
+            label: `Seller Delivery Approvals (${kpis.pendingSellerDeliveries})`,
+            icon: <CheckCircle2 className="w-4 h-4" />,
+          },
           { id: 'team', label: `Dispatch Staff & Logins (${dispatchTeamAccounts.length})`, icon: <Users className="w-4 h-4" /> },
         ].map((tab) => (
           <button
@@ -765,6 +808,132 @@ export const DispatchDashboard: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3B: SELLER MARK-DELIVERED APPROVAL QUEUE */}
+      {activeTab === 'seller_deliveries' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-slate-200 bg-slate-50/70">
+            <h2 className="text-sm font-bold text-slate-900">
+              Pending Seller Delivery Requests ({pendingSellerDeliveryOrders.length})
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Marketplace sellers request confirmation here after courier delivery. Verify AWB / tracking link before marking Delivered.
+            </p>
+          </div>
+          {pendingSellerDeliveryOrders.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500">
+              No pending seller delivery confirmation requests right now.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {pendingSellerDeliveryOrders.map((order) => {
+                const req = order.sellerDeliveryRequest!;
+                let safeTrackingUrl: string | null = null;
+                const rawUrl = req.trackingUrl || order.dispatchDetails?.trackingUrl;
+                if (rawUrl) {
+                  try {
+                    const parsed = new URL(rawUrl);
+                    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                      safeTrackingUrl = parsed.toString();
+                    }
+                  } catch {
+                    safeTrackingUrl = null;
+                  }
+                }
+                return (
+                  <div key={order.id} className="p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-black text-slate-900 font-mono">
+                            #{order.id}
+                          </span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                            {req.outletName || req.sellerName}
+                          </span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                            {order.paymentMethod === 'cod'
+                              ? 'COD'
+                              : `Prepaid · ${order.paymentStatus.replace(/_/g, ' ')}`}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-600 mt-1">
+                          Customer: <strong>{cleanCustomerName(order.customer.name)}</strong> ({order.customer.phone}) · Received By: <strong>{req.receiverName || order.customer.name}</strong> · Date: <strong>{req.deliveredDate || req.requestedAt.slice(0, 10)}</strong>
+                        </div>
+                      </div>
+                      <div className="text-sm font-black text-slate-900">
+                        {formatINR(order.finalTotal)}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs">
+                      <span>
+                        Courier: <strong>{req.courierName || order.dispatchDetails?.carrier || 'Seller Courier'}</strong>
+                      </span>
+                      {(req.awbNumber || order.dispatchDetails?.awbNumber) && (
+                        <span>
+                          AWB: <strong className="font-mono">{req.awbNumber || order.dispatchDetails?.awbNumber}</strong>
+                        </span>
+                      )}
+                      {safeTrackingUrl && (
+                        <a
+                          href={safeTrackingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold ml-auto"
+                        >
+                          Verify Tracking <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+
+                    {req.deliveryNote && (
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
+                        <strong>Seller Note:</strong> {req.deliveryNote}
+                      </div>
+                    )}
+
+                    {isDispatchManager ? (
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={sellerDeliveryNotesMap[order.id] || ''}
+                          onChange={(e) =>
+                            setSellerDeliveryNotesMap((prev) => ({
+                              ...prev,
+                              [order.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Verification note (e.g. Tracking confirmed delivered / POD missing)"
+                          className="flex-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSellerDeliveryDecision(order.id, 'approved')}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Approve &amp; Mark Delivered
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSellerDeliveryDecision(order.id, 'rejected')}
+                          className="px-3.5 py-2 rounded-xl bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-bold cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                        Only Dispatch Manager or Super Admin can approve or reject delivery completion requests.
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

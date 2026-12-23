@@ -463,6 +463,7 @@ export const PwaTwaPublisherManager: React.FC = () => {
     try {
       const res = await fetch('/api/twa/config', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'X-Requested-With': 'XMLHttpRequest',

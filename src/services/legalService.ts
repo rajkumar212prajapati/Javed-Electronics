@@ -71,6 +71,10 @@ function adminHeaders(extra?: Record<string, string>): Record<string, string> {
   };
 }
 
+function fetchWithCredentials(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return fetch(input, { ...init, credentials: 'include' });
+}
+
 // ============================================================================
 // PUBLIC / USER LEGAL ENDPOINTS
 // ============================================================================
@@ -100,7 +104,7 @@ export async function fetchUserLegalConsentStatus(params: {
     userId: params.userId,
     role: params.role || 'customer',
   });
-  const res = await fetch(`/api/legal/consent/status?${qs.toString()}`, {
+  const res = await fetchWithCredentials(`/api/legal/consent/status?${qs.toString()}`, {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -115,7 +119,7 @@ export async function submitUserLegalConsent(payload: {
   versionIds: string[];
   explicitlyChecked: boolean;
 }): Promise<{ recorded: TermsAcceptanceLog[]; skippedDuplicateCount: number }> {
-  const res = await fetch('/api/legal/consent/accept', {
+  const res = await fetchWithCredentials('/api/legal/consent/accept', {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -128,7 +132,7 @@ export async function submitUserLegalConsent(payload: {
 // ============================================================================
 
 export async function fetchAdminLegalDocuments(): Promise<LegalDocument[]> {
-  const res = await fetch('/api/admin/legal/documents', {
+  const res = await fetchWithCredentials('/api/admin/legal/documents', {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -137,7 +141,7 @@ export async function fetchAdminLegalDocuments(): Promise<LegalDocument[]> {
 }
 
 export async function fetchAdminLegalVersion(versionId: string): Promise<LegalDocumentVersion> {
-  const res = await fetch(`/api/admin/legal/versions/${encodeURIComponent(versionId)}`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/versions/${encodeURIComponent(versionId)}`, {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -153,7 +157,7 @@ export async function createAdminLegalDocumentDraft(payload: {
   isMandatory?: boolean;
   applicableRoles?: string[];
 }): Promise<{ document: LegalDocument; version: LegalDocumentVersion }> {
-  const res = await fetch('/api/admin/legal/documents', {
+  const res = await fetchWithCredentials('/api/admin/legal/documents', {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -171,7 +175,7 @@ export async function createAdminDraftFromDocument(
     applicableRoles?: string[];
   }
 ): Promise<{ document: LegalDocument; version: LegalDocumentVersion }> {
-  const res = await fetch(`/api/admin/legal/documents/${encodeURIComponent(documentId)}/drafts`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/documents/${encodeURIComponent(documentId)}/drafts`, {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload || {}),
@@ -189,7 +193,7 @@ export async function updateAdminLegalDraft(
     applicableRoles?: string[];
   }
 ): Promise<{ document: LegalDocument; version: LegalDocumentVersion }> {
-  const res = await fetch(`/api/admin/legal/versions/${encodeURIComponent(versionId)}`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/versions/${encodeURIComponent(versionId)}`, {
     method: 'PUT',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -200,7 +204,7 @@ export async function updateAdminLegalDraft(
 export async function publishAdminLegalVersion(
   versionId: string
 ): Promise<{ document: LegalDocument; version: LegalDocumentVersion }> {
-  const res = await fetch(`/api/admin/legal/versions/${encodeURIComponent(versionId)}/publish`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/versions/${encodeURIComponent(versionId)}/publish`, {
     method: 'POST',
     headers: adminHeaders(),
   });
@@ -210,7 +214,7 @@ export async function publishAdminLegalVersion(
 export async function unpublishAdminLegalVersion(
   versionId: string
 ): Promise<{ document: LegalDocument; version: LegalDocumentVersion }> {
-  const res = await fetch(`/api/admin/legal/versions/${encodeURIComponent(versionId)}/unpublish`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/versions/${encodeURIComponent(versionId)}/unpublish`, {
     method: 'POST',
     headers: adminHeaders(),
   });
@@ -220,7 +224,7 @@ export async function unpublishAdminLegalVersion(
 export async function archiveAdminLegalVersion(
   versionId: string
 ): Promise<{ document: LegalDocument; version: LegalDocumentVersion }> {
-  const res = await fetch(`/api/admin/legal/versions/${encodeURIComponent(versionId)}/archive`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/versions/${encodeURIComponent(versionId)}/archive`, {
     method: 'POST',
     headers: adminHeaders(),
   });
@@ -231,7 +235,7 @@ export async function restoreAdminLegalVersion(
   versionId: string,
   effectiveDate?: string
 ): Promise<{ document: LegalDocument; version: LegalDocumentVersion }> {
-  const res = await fetch(`/api/admin/legal/versions/${encodeURIComponent(versionId)}/restore`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/versions/${encodeURIComponent(versionId)}/restore`, {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify({ effectiveDate }),
@@ -242,7 +246,7 @@ export async function restoreAdminLegalVersion(
 export async function deleteAdminLegalDraft(
   versionId: string
 ): Promise<{ deletedVersionId: string; documentDeleted: boolean }> {
-  const res = await fetch(`/api/admin/legal/versions/${encodeURIComponent(versionId)}`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/versions/${encodeURIComponent(versionId)}`, {
     method: 'DELETE',
     headers: adminHeaders(),
   });
@@ -272,7 +276,7 @@ export async function queryAdminConsentTracker(params: {
   page: number;
   pageSize: number;
 }> {
-  const res = await fetch('/api/admin/legal/consents/query', {
+  const res = await fetchWithCredentials('/api/admin/legal/consents/query', {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(params),
@@ -303,7 +307,7 @@ export async function fetchAdminUserConsentHistory(
   history: TermsAcceptanceLog[];
 }> {
   const qs = role ? `?role=${encodeURIComponent(role)}` : '';
-  const res = await fetch(`/api/admin/legal/consents/user/${encodeURIComponent(userId)}${qs}`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/consents/user/${encodeURIComponent(userId)}${qs}`, {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -326,7 +330,7 @@ export async function toggleAdminConsentLegalHold(
   legalHold: boolean,
   reason?: string
 ): Promise<{ record: TermsAcceptanceLog }> {
-  const res = await fetch(
+  const res = await fetchWithCredentials(
     `/api/admin/legal/consents/${encodeURIComponent(consentId)}/legal-hold`,
     {
       method: 'POST',
@@ -344,7 +348,7 @@ export async function logAdminLegalExportAttempt(payload: {
   errorMessage?: string;
   fileName?: string;
 }): Promise<{ exportLog: LegalExportLog }> {
-  const res = await fetch('/api/admin/legal/consents/export-log', {
+  const res = await fetchWithCredentials('/api/admin/legal/consents/export-log', {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -353,7 +357,7 @@ export async function logAdminLegalExportAttempt(payload: {
 }
 
 export async function fetchAdminLegalExportLogs(limit = 100): Promise<LegalExportLog[]> {
-  const res = await fetch(`/api/admin/legal/exports?limit=${limit}`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/exports?limit=${limit}`, {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -362,7 +366,7 @@ export async function fetchAdminLegalExportLogs(limit = 100): Promise<LegalExpor
 }
 
 export async function fetchAdminLegalAuditLogs(limit = 150): Promise<LegalDocumentAuditLog[]> {
-  const res = await fetch(`/api/admin/legal/audit-logs?limit=${limit}`, {
+  const res = await fetchWithCredentials(`/api/admin/legal/audit-logs?limit=${limit}`, {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -387,7 +391,7 @@ function normalizeRetentionResponse(data: Partial<RetentionStateResponse>): Rete
 }
 
 export async function fetchAdminLegalRetention(): Promise<RetentionStateResponse> {
-  const res = await fetch('/api/admin/legal/retention', {
+  const res = await fetchWithCredentials('/api/admin/legal/retention', {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -408,7 +412,7 @@ export async function updateAdminLegalRetention(
     >
   >
 ): Promise<RetentionStateResponse> {
-  const res = await fetch('/api/admin/legal/retention', {
+  const res = await fetchWithCredentials('/api/admin/legal/retention', {
     method: 'PUT',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -420,7 +424,7 @@ export async function updateAdminLegalRetention(
 export async function runAdminLegalRetentionCleanup(): Promise<
   RetentionStateResponse & { run: LegalRetentionRunLog }
 > {
-  const res = await fetch('/api/admin/legal/retention/run', {
+  const res = await fetchWithCredentials('/api/admin/legal/retention/run', {
     method: 'POST',
     headers: adminHeaders(),
   });

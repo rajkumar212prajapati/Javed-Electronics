@@ -6863,195 +6863,242 @@ function redactInternalFinancialsIfNeeded<T extends { calculation: any; modelCom
   };
 }
 
-app.get('/api/admin/expansion/plans', requireRbacPermission('business_expansion', 'view'), (req, res) => {
-  const q = req.query;
-  const result = darkStoreService.listPlans({
-    city: q.city ? String(q.city) : undefined,
-    state: q.state ? String(q.state) : undefined,
-    model: q.model ? String(q.model) : undefined,
-    status: q.status ? String(q.status) : undefined,
-    minArea: q.minArea ? Number(q.minArea) : undefined,
-    maxArea: q.maxArea ? Number(q.maxArea) : undefined,
-    minInvestment: q.minInvestment ? Number(q.minInvestment) : undefined,
-    maxInvestment: q.maxInvestment ? Number(q.maxInvestment) : undefined,
-    openingFrom: q.openingFrom ? String(q.openingFrom) : undefined,
-    openingTo: q.openingTo ? String(q.openingTo) : undefined,
-    search: q.search ? String(q.search) : undefined,
-  });
-  return res.json({ ok: true, ...result });
+app.get('/api/admin/expansion/plans', requireRbacPermission('business_expansion', 'view'), async (req, res) => {
+  try {
+    const q = req.query;
+    const result = await darkStoreService.listPlansAsync({
+      city: q.city ? String(q.city) : undefined,
+      state: q.state ? String(q.state) : undefined,
+      model: q.model ? String(q.model) : undefined,
+      status: q.status ? String(q.status) : undefined,
+      minArea: q.minArea ? Number(q.minArea) : undefined,
+      maxArea: q.maxArea ? Number(q.maxArea) : undefined,
+      minInvestment: q.minInvestment ? Number(q.minInvestment) : undefined,
+      maxInvestment: q.maxInvestment ? Number(q.maxInvestment) : undefined,
+      openingFrom: q.openingFrom ? String(q.openingFrom) : undefined,
+      openingTo: q.openingTo ? String(q.openingTo) : undefined,
+      search: q.search ? String(q.search) : undefined,
+    });
+    return res.json({ ok: true, ...result });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to load dark store plans.' });
+  }
 });
 
-app.post('/api/admin/expansion/plans', requireRbacPermission('business_expansion', 'create'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const result = darkStoreService.createPlan(req.body || {}, actor);
-  if (!result.ok) {
-    return res.status(result.status).json({ ok: false, error: result.error });
-  }
-  const detail = darkStoreService.getPlanDetail(result.plan.id);
-  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
-  return res.status(201).json({
-    ok: true,
-    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
-  });
-});
-
-app.get('/api/admin/expansion/plans/:planId', requireRbacPermission('business_expansion', 'view'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const detail = darkStoreService.getPlanDetail(String(req.params.planId));
-  if (!detail) {
-    return res.status(404).json({ ok: false, error: 'Dark store plan not found.' });
-  }
-  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
-  return res.json({ ok: true, ...redactInternalFinancialsIfNeeded(detail, canViewInternal) });
-});
-
-app.put('/api/admin/expansion/plans/:planId', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const result = darkStoreService.updatePlan(String(req.params.planId), req.body || {}, actor);
-  if (!result.ok) {
-    return res.status(result.status).json({ ok: false, error: result.error });
-  }
-  const detail = darkStoreService.getPlanDetail(result.plan.id);
-  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
-  return res.json({
-    ok: true,
-    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
-  });
-});
-
-app.delete('/api/admin/expansion/plans/:planId', requireRbacPermission('business_expansion', 'delete'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const result = darkStoreService.deletePlan(String(req.params.planId), actor);
-  if (!result.ok) {
-    return res.status(result.status).json({ ok: false, error: result.error });
-  }
-  return res.json({ ok: true, deletedId: result.deletedId });
-});
-
-app.post('/api/admin/expansion/plans/:planId/copy-section', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const sourcePlanId = String(req.body?.sourcePlanId || '');
-  const section = String(req.body?.section || '') as 'fixedAssets' | 'inventoryItems' | 'areaAllocations' | 'manpowerPlans';
-  if (!sourcePlanId || !['fixedAssets', 'inventoryItems', 'areaAllocations', 'manpowerPlans'].includes(section)) {
-    return res.status(400).json({ ok: false, error: 'Valid sourcePlanId and section are required.' });
-  }
-  const result = darkStoreService.copySectionFromPlan(String(req.params.planId), sourcePlanId, section, actor);
-  if (!result.ok) {
-    return res.status(result.status).json({ ok: false, error: result.error });
-  }
-  const detail = darkStoreService.getPlanDetail(result.plan.id);
-  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
-  return res.json({
-    ok: true,
-    copiedCount: result.copiedCount,
-    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
-  });
-});
-
-app.post('/api/admin/expansion/plans/:planId/workflow', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const toStage = String(req.body?.toStage || '');
-  if (['approved', 'rejected', 'live'].includes(toStage)) {
-    const subject = (req as express.Request & { rbacSubject?: RbacSubject }).rbacSubject;
-    const decision = subject
-      ? evaluateAccess(subject, 'business_expansion', 'approve', serverRbacRoles)
-      : { allowed: false, reason: 'Unauthorized' };
-    if (!decision.allowed) {
-      return res.status(403).json({
-        ok: false,
-        error: `Approval permission required to move plan to "${toStage}" stage.`,
-      });
+app.post('/api/admin/expansion/plans', requireRbacPermission('business_expansion', 'create'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const result = await darkStoreService.createPlanAsync(req.body || {}, actor);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
     }
+    const detail = await darkStoreService.getPlanDetailAsync(result.plan.id);
+    const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+    return res.status(201).json({
+      ok: true,
+      persistenceMode: result.persistenceMode,
+      ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to create dark store plan.' });
   }
-  const result = darkStoreService.transitionWorkflowStage(
-    String(req.params.planId),
-    {
-      toStage: toStage as any,
-      department: req.body?.department ? String(req.body.department) : undefined,
-      responsiblePerson: req.body?.responsiblePerson ? String(req.body.responsiblePerson) : undefined,
-      remarks: req.body?.remarks ? String(req.body.remarks) : undefined,
-      attachments: Array.isArray(req.body?.attachments) ? req.body.attachments : undefined,
-    },
-    actor
-  );
-  if (!result.ok) {
-    return res.status(result.status).json({ ok: false, error: result.error });
-  }
-  const detail = darkStoreService.getPlanDetail(result.plan.id);
-  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
-  return res.json({
-    ok: true,
-    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
-  });
 });
 
-app.post('/api/admin/expansion/plans/:planId/convert-to-store', requireRbacPermission('business_expansion', 'approve'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const branchId = String(req.body?.branchId || '').trim();
-  const branchCode = String(req.body?.branchCode || '').trim();
-  const branchName = String(req.body?.branchName || '').trim();
-  if (!branchId || !branchCode || !branchName) {
-    return res.status(400).json({ ok: false, error: 'branchId, branchCode, and branchName are required.' });
+app.get('/api/admin/expansion/plans/:planId', requireRbacPermission('business_expansion', 'view'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const detail = await darkStoreService.getPlanDetailAsync(String(req.params.planId));
+    if (!detail) {
+      return res.status(404).json({ ok: false, error: 'Dark store plan not found.' });
+    }
+    const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+    return res.json({ ok: true, ...redactInternalFinancialsIfNeeded(detail, canViewInternal) });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to load dark store plan.' });
   }
-  const result = darkStoreService.convertPlanToLiveStore(
-    String(req.params.planId),
-    { branchId, branchCode, branchName },
-    actor
-  );
-  if (!result.ok) {
-    return res.status(result.status).json({ ok: false, error: result.error });
-  }
-  const detail = darkStoreService.getPlanDetail(result.plan.id);
-  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
-  return res.json({
-    ok: true,
-    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
-  });
 });
 
-app.post('/api/admin/expansion/plans/:planId/convert-assets', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const result = darkStoreService.convertApprovedAssetsToRegister(
-    String(req.params.planId),
-    {
-      branchId: req.body?.branchId ? String(req.body.branchId) : undefined,
-      branchName: req.body?.branchName ? String(req.body.branchName) : undefined,
-    },
-    actor
-  );
-  if (!result.ok) {
-    return res.status(result.status).json({ ok: false, error: result.error });
+app.put('/api/admin/expansion/plans/:planId', requireRbacPermission('business_expansion', 'edit'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const result = await darkStoreService.updatePlanAsync(String(req.params.planId), req.body || {}, actor);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    const detail = await darkStoreService.getPlanDetailAsync(result.plan.id);
+    const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+    return res.json({
+      ok: true,
+      persistenceMode: result.persistenceMode,
+      ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to update dark store plan.' });
   }
-  const detail = darkStoreService.getPlanDetail(result.plan.id);
-  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
-  return res.json({
-    ok: true,
-    createdAssets: result.createdAssets,
-    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
-  });
 });
 
-app.post('/api/admin/expansion/plans/:planId/mark-po-generated', requireRbacPermission('business_expansion', 'edit'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const poId = String(req.body?.poId || '').trim();
-  const itemIds = Array.isArray(req.body?.itemIds) ? req.body.itemIds.map(String) : [];
-  if (!poId) {
-    return res.status(400).json({ ok: false, error: 'poId is required.' });
+app.delete('/api/admin/expansion/plans/:planId', requireRbacPermission('business_expansion', 'delete'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const result = await darkStoreService.deletePlanAsync(String(req.params.planId), actor);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json({ ok: true, deletedId: result.deletedId, persistenceMode: result.persistenceMode });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to delete dark store plan.' });
   }
-  const result = darkStoreService.markInventoryPoGenerated(
-    String(req.params.planId),
-    { itemIds, poId },
-    actor
-  );
-  if (!result.ok) {
-    return res.status(result.status).json({ ok: false, error: result.error });
+});
+
+app.post('/api/admin/expansion/plans/:planId/copy-section', requireRbacPermission('business_expansion', 'edit'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const sourcePlanId = String(req.body?.sourcePlanId || '');
+    const section = String(req.body?.section || '') as 'fixedAssets' | 'inventoryItems' | 'areaAllocations' | 'manpowerPlans';
+    if (!sourcePlanId || !['fixedAssets', 'inventoryItems', 'areaAllocations', 'manpowerPlans'].includes(section)) {
+      return res.status(400).json({ ok: false, error: 'Valid sourcePlanId and section are required.' });
+    }
+    const result = await darkStoreService.copySectionFromPlanAsync(String(req.params.planId), sourcePlanId, section, actor);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    const detail = await darkStoreService.getPlanDetailAsync(result.plan.id);
+    const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+    return res.json({
+      ok: true,
+      copiedCount: result.copiedCount,
+      persistenceMode: result.persistenceMode,
+      ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to copy section.' });
   }
-  const detail = darkStoreService.getPlanDetail(result.plan.id);
-  const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
-  return res.json({
-    ok: true,
-    ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
-  });
+});
+
+app.post('/api/admin/expansion/plans/:planId/workflow', requireRbacPermission('business_expansion', 'edit'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const toStage = String(req.body?.toStage || '');
+    if (['approved', 'rejected', 'live'].includes(toStage)) {
+      const subject = (req as express.Request & { rbacSubject?: RbacSubject }).rbacSubject;
+      const decision = subject
+        ? evaluateAccess(subject, 'business_expansion', 'approve', serverRbacRoles)
+        : { allowed: false, reason: 'Unauthorized' };
+      if (!decision.allowed) {
+        return res.status(403).json({
+          ok: false,
+          error: `Approval permission required to move plan to "${toStage}" stage.`,
+        });
+      }
+    }
+    const result = await darkStoreService.transitionWorkflowStageAsync(
+      String(req.params.planId),
+      {
+        toStage: toStage as any,
+        department: req.body?.department ? String(req.body.department) : undefined,
+        responsiblePerson: req.body?.responsiblePerson ? String(req.body.responsiblePerson) : undefined,
+        remarks: req.body?.remarks ? String(req.body.remarks) : undefined,
+        attachments: Array.isArray(req.body?.attachments) ? req.body.attachments : undefined,
+      },
+      actor
+    );
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    const detail = await darkStoreService.getPlanDetailAsync(result.plan.id);
+    const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+    return res.json({
+      ok: true,
+      persistenceMode: result.persistenceMode,
+      ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to update workflow stage.' });
+  }
+});
+
+app.post('/api/admin/expansion/plans/:planId/convert-to-store', requireRbacPermission('business_expansion', 'approve'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const branchId = String(req.body?.branchId || '').trim();
+    const branchCode = String(req.body?.branchCode || '').trim();
+    const branchName = String(req.body?.branchName || '').trim();
+    if (!branchId || !branchCode || !branchName) {
+      return res.status(400).json({ ok: false, error: 'branchId, branchCode, and branchName are required.' });
+    }
+    const result = await darkStoreService.convertPlanToLiveStoreAsync(
+      String(req.params.planId),
+      { branchId, branchCode, branchName },
+      actor
+    );
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    const detail = await darkStoreService.getPlanDetailAsync(result.plan.id);
+    const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+    return res.json({
+      ok: true,
+      persistenceMode: result.persistenceMode,
+      ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to convert plan to live store.' });
+  }
+});
+
+app.post('/api/admin/expansion/plans/:planId/convert-assets', requireRbacPermission('business_expansion', 'edit'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const result = await darkStoreService.convertApprovedAssetsToRegisterAsync(
+      String(req.params.planId),
+      {
+        branchId: req.body?.branchId ? String(req.body.branchId) : undefined,
+        branchName: req.body?.branchName ? String(req.body.branchName) : undefined,
+      },
+      actor
+    );
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    const detail = await darkStoreService.getPlanDetailAsync(result.plan.id);
+    const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+    return res.json({
+      ok: true,
+      createdAssets: result.createdAssets,
+      persistenceMode: result.persistenceMode,
+      ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to convert approved assets.' });
+  }
+});
+
+app.post('/api/admin/expansion/plans/:planId/mark-po-generated', requireRbacPermission('business_expansion', 'edit'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const poId = String(req.body?.poId || '').trim();
+    const itemIds = Array.isArray(req.body?.itemIds) ? req.body.itemIds.map(String) : [];
+    if (!poId) {
+      return res.status(400).json({ ok: false, error: 'poId is required.' });
+    }
+    const result = await darkStoreService.markInventoryPoGeneratedAsync(
+      String(req.params.planId),
+      { itemIds, poId },
+      actor
+    );
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    const detail = await darkStoreService.getPlanDetailAsync(result.plan.id);
+    const canViewInternal = darkStoreService.canViewInternalFinancials(actor.role);
+    return res.json({
+      ok: true,
+      persistenceMode: result.persistenceMode,
+      ...(detail ? redactInternalFinancialsIfNeeded(detail, canViewInternal) : { plan: result.plan }),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to mark PO generated.' });
+  }
 });
 
 app.get('/api/admin/expansion/plans/:planId/export/:reportType', requireRbacPermission('business_expansion', 'export'), async (req, res) => {
@@ -7061,7 +7108,7 @@ app.get('/api/admin/expansion/plans/:planId/export/:reportType', requireRbacPerm
     if (!VALID_EXPANSION_REPORT_TYPES.has(reportType)) {
       return res.status(400).json({ ok: false, error: `Unsupported report type "${reportType}".` });
     }
-    const detail = darkStoreService.getPlanDetail(String(req.params.planId));
+    const detail = await darkStoreService.getPlanDetailAsync(String(req.params.planId));
     if (!detail) {
       return res.status(404).json({ ok: false, error: 'Dark store plan not found.' });
     }
@@ -7076,7 +7123,7 @@ app.get('/api/admin/expansion/plans/:planId/export/:reportType', requireRbacPerm
       includeInternalFinancials,
     });
 
-    darkStoreService.recordExportAudit(detail.plan, reportType, generated.fileName, includeInternalFinancials, actor);
+    await darkStoreService.recordExportAuditAsync(detail.plan, reportType, generated.fileName, includeInternalFinancials, actor);
 
     res.setHeader('Content-Type', generated.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${generated.fileName}"`);
@@ -7088,28 +7135,44 @@ app.get('/api/admin/expansion/plans/:planId/export/:reportType', requireRbacPerm
   }
 });
 
-app.get('/api/admin/expansion/area-templates', requireRbacPermission('business_expansion', 'view'), (_req, res) => {
-  return res.json({ ok: true, templates: darkStoreService.listAreaTemplates() });
-});
-
-app.post('/api/admin/expansion/area-templates', requireRbacPermission('business_expansion', 'create'), (req, res) => {
-  const actor = getExpansionActorFromRequest(req);
-  const result = darkStoreService.saveAreaTemplate(req.body || {}, actor);
-  if (!result.ok) {
-    return res.status(result.status).json({ ok: false, error: result.error });
+app.get('/api/admin/expansion/area-templates', requireRbacPermission('business_expansion', 'view'), async (_req, res) => {
+  try {
+    return res.json({ ok: true, templates: await darkStoreService.listAreaTemplatesAsync() });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to load area templates.' });
   }
-  return res.status(201).json({ ok: true, template: result.template });
 });
 
-app.get('/api/admin/expansion/asset-register', requireRbacPermission('business_expansion', 'view'), (req, res) => {
-  const branchId = req.query.branchId ? String(req.query.branchId) : undefined;
-  return res.json({ ok: true, assets: darkStoreService.listLiveAssetRegister(branchId) });
+app.post('/api/admin/expansion/area-templates', requireRbacPermission('business_expansion', 'create'), async (req, res) => {
+  try {
+    const actor = getExpansionActorFromRequest(req);
+    const result = await darkStoreService.saveAreaTemplateAsync(req.body || {}, actor);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.status(201).json({ ok: true, template: result.template });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to save area template.' });
+  }
 });
 
-app.get('/api/admin/expansion/audit-logs', requireRbacPermission('business_expansion', 'view'), (req, res) => {
-  const planId = req.query.planId ? String(req.query.planId) : undefined;
-  const limit = req.query.limit ? Number(req.query.limit) : 150;
-  return res.json({ ok: true, logs: darkStoreService.listAuditLogs(planId, limit) });
+app.get('/api/admin/expansion/asset-register', requireRbacPermission('business_expansion', 'view'), async (req, res) => {
+  try {
+    const branchId = req.query.branchId ? String(req.query.branchId) : undefined;
+    return res.json({ ok: true, assets: await darkStoreService.listLiveAssetRegisterAsync(branchId) });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to load asset register.' });
+  }
+});
+
+app.get('/api/admin/expansion/audit-logs', requireRbacPermission('business_expansion', 'view'), async (req, res) => {
+  try {
+    const planId = req.query.planId ? String(req.query.planId) : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : 150;
+    return res.json({ ok: true, logs: await darkStoreService.listAuditLogsAsync(planId, limit) });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Failed to load audit logs.' });
+  }
 });
 
 // ============================================================================

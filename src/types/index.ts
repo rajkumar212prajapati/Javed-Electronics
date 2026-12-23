@@ -1041,7 +1041,26 @@ export interface Order {
   cancellationDetails?: OrderCancellationDetails;
   dispatchDetails?: ExpressShipmentDetails;
   rtoRequest?: OrderRtoDetails;
+  sellerDeliveryRequest?: SellerDeliveryRequest;
   shippingAddress?: Address;
+}
+
+export interface SellerDeliveryRequest {
+  status: 'pending_dispatch_approval' | 'approved' | 'rejected';
+  requestedAt: string;
+  sellerId: string;
+  sellerName: string;
+  outletId?: string;
+  outletName?: string;
+  courierName?: string;
+  awbNumber?: string;
+  trackingUrl?: string;
+  deliveryNote?: string;
+  receiverName?: string;
+  deliveredDate?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewNote?: string;
 }
 
 export type PickupCounterType = 'customer_pickup' | 'rider_pickup' | 'both';

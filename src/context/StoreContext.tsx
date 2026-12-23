@@ -193,6 +193,7 @@ import {
   ExpressCarrierName,
   ORDER_STATUS_PROGRESSION_RANK,
   DispatchFulfillmentType,
+  SellerDeliveryRequest,
   OrderStatusHistoryItem,
   RiderRemittanceSubmission,
   CarrierCodSettlement,
@@ -948,7 +949,9 @@ interface StoreContextType {
     productId: string,
     sellerId: string,
     newPrice: number,
-    newStock?: number
+    newStock?: number,
+    newDiscountPrice?: number | null,
+    isAvailable?: boolean
   ) => { success: boolean; message: string };
   findMatchingCatalogueProducts: (query: {
     title?: string;
@@ -1255,6 +1258,30 @@ interface StoreContextType {
   autoAssignOrdersToRiders: () => { success: boolean; message: string; count: number };
   requestOrderRto: (orderId: string, rtoPayload: OrderRtoDetails) => { success: boolean; message: string };
   reviewOrderRto: (orderId: string, decision: 'approved' | 'rejected', reviewNotes?: string) => { success: boolean; message: string };
+  updateOrderTrackingDetails: (
+    orderId: string,
+    tracking: {
+      carrier?: ExpressCarrierName;
+      awbNumber: string;
+      trackingUrl?: string;
+    }
+  ) => { success: boolean; message: string };
+  requestSellerMarkDelivered: (
+    orderId: string,
+    payload: {
+      courierName?: string;
+      awbNumber?: string;
+      trackingUrl?: string;
+      deliveryNote?: string;
+      receiverName?: string;
+      deliveredDate?: string;
+    }
+  ) => { success: boolean; message: string };
+  reviewSellerDeliveryRequest: (
+    orderId: string,
+    decision: 'approved' | 'rejected',
+    reviewNote?: string
+  ) => { success: boolean; message: string };
 
   // Rider Earning Structure, Slot Management & Payout Module
   riderEarningStructure: RiderEarningStructure;
@@ -6015,7 +6042,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Cross-store isolation: store/seller roles cannot mutate orders belonging to another outlet
     if (
       targetOrder &&
-      ['store_manager', 'outlet_owner', 'pos_user'].includes(currentRole) &&
+      ['store_manager', 'outlet_owner', 'pos_user', 'vendor'].includes(currentRole) &&
       !canActorManageOutlet({
         role: currentRole,
         userRole: currentUser?.role,
@@ -9959,7 +9986,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     productId: string,
     sellerId: string,
     newPrice: number,
-    newStock?: number
+    newStock?: number,
+    newDiscountPrice?: number | null,
+    isAvailable?: boolean
   ) => {
     const targetProd = products.find((p) => p.id === productId);
     const prevListing = targetProd?.sellerListings?.find((l) => l.sellerId === sellerId);
@@ -9988,9 +10017,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
     }
 
+    const parsedDiscount =
+      newDiscountPrice === undefined
+        ? prevListing?.salePrice
+        : newDiscountPrice === null || Number(newDiscountPrice) <= 0
+        ? undefined
+        : Number(newDiscountPrice);
+
     const priceCheck = validateSellerPriceIntegrity({
       sellingPrice: newPrice,
       mrp: prevListing?.mrp || targetProd?.mrp,
+      dealPrice: parsedDiscount,
       isSuperAdmin: isSuperAdminActor,
     });
     if (!priceCheck.valid) {
@@ -10015,7 +10052,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return {
             ...l,
             sellingPrice: newPrice,
+            salePrice:
+              parsedDiscount && parsedDiscount > 0 && parsedDiscount < newPrice
+                ? parsedDiscount
+                : undefined,
             stock: typeof newStock === 'number' ? Math.max(0, Math.round(newStock)) : l.stock,
+            isAvailable: typeof isAvailable === 'boolean' ? isAvailable : l.isAvailable,
             lastUpdated: new Date().toISOString(),
           };
         });
@@ -15823,6 +15865,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const targetOrder = orders.find((o) => o.id === orderId);
     if (!targetOrder) return { success: false, message: 'Order not found.' };
 
+    if (
+      currentRole === 'vendor' &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetOrder.outletId || targetOrder.dispatchDetails?.outletId,
+      })
+    ) {
+      return {
+        success: false,
+        message: 'Unauthorized: You can only dispatch orders belonging to your own seller store.',
+      };
+    }
+
+    if (dispatchDetails.trackingUrl && dispatchDetails.trackingUrl.trim()) {
+      try {
+        const parsedUrl = new URL(dispatchDetails.trackingUrl.trim());
+        if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+          return { success: false, message: 'Tracking URL must start with https:// or http://.' };
+        }
+      } catch {
+        return { success: false, message: 'Please enter a valid tracking URL starting with https:// or http://.' };
+      }
+    }
+
     // Lock already dispatched or terminal orders so Admin/Store cannot overwrite status once updated
     if (
       ['out_for_delivery', 'delivered', 'cancelled', 'returned', 'refunded'].includes(
@@ -17112,6 +17180,280 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       message: isApproved
         ? `RTO approved! Order marked as Returned and items restocked to store inventory.`
         : `RTO rejected. Rider notified via delivery popup to re-attempt doorstep handover.`,
+    };
+  };
+
+  const normalizeSafeTrackingUrl = (raw?: string): { valid: boolean; url?: string; error?: string } => {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return { valid: true, url: undefined };
+    try {
+      const parsed = new URL(trimmed);
+      if (!['http:', 'https:'].includes(parsed.protocol)) {
+        return { valid: false, error: 'Tracking URL must start with https:// or http://.' };
+      }
+      return { valid: true, url: parsed.toString() };
+    } catch {
+      return { valid: false, error: 'Please enter a valid tracking URL starting with https:// or http://.' };
+    }
+  };
+
+  const updateOrderTrackingDetails = (
+    orderId: string,
+    tracking: {
+      carrier?: ExpressCarrierName;
+      awbNumber: string;
+      trackingUrl?: string;
+    }
+  ) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (!targetOrder) return { success: false, message: 'Order not found.' };
+
+    if (
+      ['store_manager', 'outlet_owner', 'pos_user', 'vendor'].includes(currentRole) &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetOrder.outletId || targetOrder.dispatchDetails?.outletId,
+      })
+    ) {
+      return { success: false, message: 'Unauthorized: You can only update tracking for your own store orders.' };
+    }
+
+    if (['cancelled', 'returned', 'refunded'].includes(targetOrder.orderStatus)) {
+      return { success: false, message: `Order ${orderId} is ${targetOrder.orderStatus} and cannot be updated.` };
+    }
+
+    const cleanAwb = tracking.awbNumber.trim();
+    if (!cleanAwb) {
+      return { success: false, message: 'Please enter an AWB / tracking number.' };
+    }
+    const urlCheck = normalizeSafeTrackingUrl(tracking.trackingUrl);
+    if (!urlCheck.valid) {
+      return { success: false, message: urlCheck.error || 'Invalid tracking URL.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const actorLabel = `${currentUser.name} (${currentRole})`;
+    const carrierName: ExpressCarrierName = tracking.carrier || targetOrder.dispatchDetails?.carrier || 'Other';
+
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== orderId) return o;
+        const isCodOrder = o.paymentMethod === 'cod';
+        const nextDispatch: ExpressShipmentDetails = {
+          fulfillmentType: 'express_partner',
+          carrier: carrierName,
+          outletId: o.outletId || currentUser?.storeId,
+          isCod: isCodOrder,
+          codAmountToCollect: isCodOrder ? o.finalTotal : 0,
+          codCollectedStatus: isCodOrder ? (o.paymentStatus === 'verified_paid' ? 'collected' : 'pending') : 'collected',
+          ...(o.dispatchDetails || {}),
+          awbNumber: cleanAwb,
+          trackingUrl: urlCheck.url || o.dispatchDetails?.trackingUrl,
+          dispatchedAt: o.dispatchDetails?.dispatchedAt || nowIso,
+        };
+        return {
+          ...o,
+          deliveryStaffName: `${carrierName} (${cleanAwb})`,
+          dispatchDetails: nextDispatch,
+          statusHistory: [
+            ...(o.statusHistory || []),
+            {
+              status: o.orderStatus,
+              timestamp: nowIso,
+              note: `Tracking updated via ${carrierName}. AWB: ${cleanAwb}.${urlCheck.url ? ` Track: ${urlCheck.url}` : ''}`,
+              updatedBy: actorLabel,
+            },
+          ],
+        };
+      })
+    );
+
+    return {
+      success: true,
+      message: `Tracking details saved (AWB: ${cleanAwb}) and shared on Order ${orderId}.`,
+    };
+  };
+
+  const requestSellerMarkDelivered = (
+    orderId: string,
+    payload: {
+      courierName?: string;
+      awbNumber?: string;
+      trackingUrl?: string;
+      deliveryNote?: string;
+      receiverName?: string;
+      deliveredDate?: string;
+    }
+  ) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (!targetOrder) return { success: false, message: 'Order not found.' };
+
+    if (
+      currentRole === 'vendor' &&
+      !canActorManageOutlet({
+        role: currentRole,
+        userRole: currentUser?.role,
+        userStoreId: currentUser?.storeId,
+        targetOutletId: targetOrder.outletId || targetOrder.dispatchDetails?.outletId,
+      })
+    ) {
+      return { success: false, message: 'Unauthorized: You can only submit delivery requests for your own orders.' };
+    }
+
+    if (targetOrder.orderStatus !== 'out_for_delivery') {
+      return {
+        success: false,
+        message: 'Only dispatched (Out for Delivery) orders can be requested for Mark Delivered approval.',
+      };
+    }
+
+    const urlCheck = normalizeSafeTrackingUrl(payload.trackingUrl || targetOrder.dispatchDetails?.trackingUrl);
+    if (!urlCheck.valid) {
+      return { success: false, message: urlCheck.error || 'Invalid tracking URL.' };
+    }
+
+    const cleanAwb = (payload.awbNumber || targetOrder.dispatchDetails?.awbNumber || '').trim();
+    const courierName = (payload.courierName || targetOrder.dispatchDetails?.carrier || 'Seller Courier').trim();
+    const nowIso = new Date().toISOString();
+
+    const deliveryRequest: SellerDeliveryRequest = {
+      status: 'pending_dispatch_approval',
+      requestedAt: nowIso,
+      sellerId: currentUser.id,
+      sellerName: currentUser.name,
+      outletId: targetOrder.outletId || currentUser.storeId,
+      outletName: targetOrder.outletName || currentUser.name,
+      courierName,
+      awbNumber: cleanAwb || undefined,
+      trackingUrl: urlCheck.url,
+      deliveryNote: payload.deliveryNote?.trim() || undefined,
+      receiverName: payload.receiverName?.trim() || undefined,
+      deliveredDate: payload.deliveredDate || nowIso.slice(0, 10),
+    };
+
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== orderId) return o;
+        return {
+          ...o,
+          sellerDeliveryRequest: deliveryRequest,
+          dispatchDetails: o.dispatchDetails
+            ? {
+                ...o.dispatchDetails,
+                awbNumber: cleanAwb || o.dispatchDetails.awbNumber,
+                trackingUrl: urlCheck.url || o.dispatchDetails.trackingUrl,
+              }
+            : o.dispatchDetails,
+          statusHistory: [
+            ...(o.statusHistory || []),
+            {
+              status: o.orderStatus,
+              timestamp: nowIso,
+              note: `Seller requested Dispatch Manager to mark Order #${orderId} as Delivered.${cleanAwb ? ` AWB: ${cleanAwb}.` : ''}${payload.deliveryNote?.trim() ? ` Note: ${payload.deliveryNote.trim()}` : ''}`,
+              updatedBy: `${currentUser.name} (${currentRole})`,
+            },
+          ],
+        };
+      })
+    );
+
+    return {
+      success: true,
+      message: `Delivery confirmation request sent to Dispatch Manager for Order #${orderId}.`,
+    };
+  };
+
+  const reviewSellerDeliveryRequest = (
+    orderId: string,
+    decision: 'approved' | 'rejected',
+    reviewNote?: string
+  ) => {
+    const isAuthorizedReviewer =
+      currentRole === 'dispatch_manager' ||
+      currentRole === 'super_admin' ||
+      currentUser?.role === 'super_admin';
+    if (!isAuthorizedReviewer) {
+      return {
+        success: false,
+        message: 'Only Dispatch Manager or Super Admin can approve or reject seller delivery requests.',
+      };
+    }
+
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (!targetOrder || !targetOrder.sellerDeliveryRequest) {
+      return { success: false, message: 'Order or seller delivery request not found.' };
+    }
+
+    const isApproved = decision === 'approved';
+    const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
+
+    if (
+      isApproved &&
+      !isSuperAdminActor &&
+      targetOrder.paymentMethod !== 'cod' &&
+      targetOrder.paymentMethod !== 'store_pickup_pay' &&
+      targetOrder.paymentStatus !== 'verified_paid'
+    ) {
+      return {
+        success: false,
+        message: `Cannot mark Order #${orderId} delivered while prepaid payment is "${targetOrder.paymentStatus}". Verify payment first.`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const actorLabel = `${currentUser.name} (${currentRole})`;
+    const reqInfo = targetOrder.sellerDeliveryRequest;
+
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== orderId) return o;
+        return {
+          ...o,
+          orderStatus: isApproved ? ('delivered' as OrderStatus) : o.orderStatus,
+          sellerDeliveryRequest: {
+            ...reqInfo,
+            status: decision,
+            reviewedAt: nowIso,
+            reviewedBy: actorLabel,
+            reviewNote:
+              reviewNote?.trim() ||
+              (isApproved
+                ? 'Verified via seller tracking / courier confirmation and marked Delivered.'
+                : 'Delivery proof could not be verified yet. Please re-check AWB/tracking and re-request.'),
+          },
+          deliveryProof: isApproved
+            ? {
+                ...(o.deliveryProof || {}),
+                note:
+                  reviewNote?.trim() ||
+                  reqInfo.deliveryNote ||
+                  `Seller courier delivery approved by Dispatch Manager (${reqInfo.awbNumber || reqInfo.courierName || 'Verified'}).`,
+                receiverName: reqInfo.receiverName || o.customer.name,
+                timestamp: nowIso,
+              }
+            : o.deliveryProof,
+          statusHistory: [
+            ...(o.statusHistory || []),
+            {
+              status: isApproved ? ('delivered' as OrderStatus) : o.orderStatus,
+              timestamp: nowIso,
+              note: isApproved
+                ? `Dispatch Manager APPROVED seller delivery request and marked Order #${orderId} as Delivered.${reviewNote?.trim() ? ` Note: ${reviewNote.trim()}` : ''}`
+                : `Dispatch Manager REJECTED seller delivery request for Order #${orderId}. Reason: ${reviewNote?.trim() || 'Tracking not yet confirmed delivered.'}`,
+              updatedBy: actorLabel,
+            },
+          ],
+        };
+      })
+    );
+
+    return {
+      success: true,
+      message: isApproved
+        ? `Order #${orderId} approved and marked Delivered!`
+        : `Seller delivery request rejected for Order #${orderId}. Seller notified with your note.`,
     };
   };
 
@@ -27863,6 +28205,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         autoAssignOrdersToRiders,
         requestOrderRto,
         reviewOrderRto,
+        updateOrderTrackingDetails,
+        requestSellerMarkDelivered,
+        reviewSellerDeliveryRequest,
 
         // Rider Earning Structure, Slot Management & Payout Module
         riderEarningStructure,

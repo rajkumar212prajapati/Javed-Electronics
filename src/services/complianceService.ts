@@ -45,6 +45,10 @@ function adminHeaders(): Record<string, string> {
   };
 }
 
+function fetchWithCredentials(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return fetch(input, { ...init, credentials: 'include' });
+}
+
 // ============================================================================
 // PUBLIC / CUSTOMER COMPLIANCE APIs
 // ============================================================================
@@ -214,7 +218,7 @@ export async function reportProductReviewApi(payload: {
 // ============================================================================
 
 export async function fetchAdminComplianceProfile(): Promise<BusinessComplianceProfile> {
-  const res = await fetch('/api/admin/compliance/profile', {
+  const res = await fetchWithCredentials('/api/admin/compliance/profile', {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -225,7 +229,7 @@ export async function fetchAdminComplianceProfile(): Promise<BusinessComplianceP
 export async function updateAdminComplianceProfile(
   patch: Partial<BusinessComplianceProfile>
 ): Promise<BusinessComplianceProfile> {
-  const res = await fetch('/api/admin/compliance/profile', {
+  const res = await fetchWithCredentials('/api/admin/compliance/profile', {
     method: 'PUT',
     headers: adminHeaders(),
     body: JSON.stringify(patch),
@@ -243,7 +247,7 @@ export async function fetchAdminGrievances(filters?: {
   if (filters?.status) qs.set('status', filters.status);
   if (filters?.category) qs.set('category', filters.category);
   if (filters?.search) qs.set('search', filters.search);
-  const res = await fetch(`/api/admin/compliance/grievances?${qs.toString()}`, {
+  const res = await fetchWithCredentials(`/api/admin/compliance/grievances?${qs.toString()}`, {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -261,7 +265,7 @@ export async function updateAdminGrievance(
     note?: string;
   }
 ): Promise<GrievanceComplaintRecord> {
-  const res = await fetch(`/api/admin/compliance/grievances/${encodeURIComponent(id)}`, {
+  const res = await fetchWithCredentials(`/api/admin/compliance/grievances/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: adminHeaders(),
     body: JSON.stringify(patch),
@@ -271,7 +275,7 @@ export async function updateAdminGrievance(
 }
 
 export async function fetchAdminDataDeletions(): Promise<DataDeletionRequestRecord[]> {
-  const res = await fetch('/api/admin/compliance/data-deletions', {
+  const res = await fetchWithCredentials('/api/admin/compliance/data-deletions', {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -283,7 +287,7 @@ export async function processAdminDataDeletion(
   id: string,
   patch: { status: DataDeletionStatus; adminNotes?: string }
 ): Promise<DataDeletionRequestRecord> {
-  const res = await fetch(`/api/admin/compliance/data-deletions/${encodeURIComponent(id)}`, {
+  const res = await fetchWithCredentials(`/api/admin/compliance/data-deletions/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: adminHeaders(),
     body: JSON.stringify(patch),
@@ -299,7 +303,7 @@ export async function fetchAdminGranularConsents(filters?: {
   const qs = new URLSearchParams();
   if (filters?.purpose) qs.set('purpose', filters.purpose);
   if (filters?.status) qs.set('status', filters.status);
-  const res = await fetch(`/api/admin/compliance/consents?${qs.toString()}`, {
+  const res = await fetchWithCredentials(`/api/admin/compliance/consents?${qs.toString()}`, {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -308,7 +312,7 @@ export async function fetchAdminGranularConsents(filters?: {
 }
 
 export async function fetchAdminCookiePreferences(): Promise<CookiePreferencesRecord[]> {
-  const res = await fetch('/api/admin/compliance/cookies', {
+  const res = await fetchWithCredentials('/api/admin/compliance/cookies', {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -317,7 +321,7 @@ export async function fetchAdminCookiePreferences(): Promise<CookiePreferencesRe
 }
 
 export async function fetchAdminThirdPartyIntegrations(): Promise<ThirdPartyIntegrationRecord[]> {
-  const res = await fetch('/api/admin/compliance/integrations', {
+  const res = await fetchWithCredentials('/api/admin/compliance/integrations', {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -329,7 +333,7 @@ export async function updateAdminThirdPartyIntegration(
   id: string,
   patch: Partial<Pick<ThirdPartyIntegrationRecord, 'isActive' | 'consentRequired' | 'dataRetention' | 'securityImplications'>>
 ): Promise<ThirdPartyIntegrationRecord> {
-  const res = await fetch(`/api/admin/compliance/integrations/${encodeURIComponent(id)}`, {
+  const res = await fetchWithCredentials(`/api/admin/compliance/integrations/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: adminHeaders(),
     body: JSON.stringify(patch),
@@ -345,7 +349,7 @@ export async function runAdminComplianceMonitorScan(catalogMetrics?: {
   productsMissingAltText: number;
   productsWithRiskyClaims: number;
 }): Promise<ComplianceMonitorSummary> {
-  const res = await fetch('/api/admin/compliance/monitor/scan', {
+  const res = await fetchWithCredentials('/api/admin/compliance/monitor/scan', {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify({ catalogMetrics }),
@@ -363,7 +367,7 @@ export async function updateAdminComplianceIssue(
     remediationNotes?: string;
   }
 ): Promise<ComplianceIssueRecord> {
-  const res = await fetch(`/api/admin/compliance/issues/${encodeURIComponent(id)}`, {
+  const res = await fetchWithCredentials(`/api/admin/compliance/issues/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: adminHeaders(),
     body: JSON.stringify(patch),
@@ -379,7 +383,7 @@ export async function scanAdminContentClaims(payload: {
   claimWarnings: Array<{ label: string; warning: AdvertisingClaimWarning }>;
   imageAudits: Array<{ label: string; audit: ImageCopyrightAuditItem }>;
 }> {
-  const res = await fetch('/api/admin/compliance/scan-claims', {
+  const res = await fetchWithCredentials('/api/admin/compliance/scan-claims', {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -388,7 +392,7 @@ export async function scanAdminContentClaims(payload: {
 }
 
 export async function fetchAdminComplianceAuditLogs(limit = 150): Promise<ComplianceAuditLogEntry[]> {
-  const res = await fetch(`/api/admin/compliance/audit-logs?limit=${limit}`, {
+  const res = await fetchWithCredentials(`/api/admin/compliance/audit-logs?limit=${limit}`, {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -397,7 +401,7 @@ export async function fetchAdminComplianceAuditLogs(limit = 150): Promise<Compli
 }
 
 export async function fetchAdminReviewReports(): Promise<ReviewReportRecord[]> {
-  const res = await fetch('/api/admin/compliance/review-reports', {
+  const res = await fetchWithCredentials('/api/admin/compliance/review-reports', {
     cache: 'no-store',
     headers: getAdminAuthHeaders(),
   });
@@ -411,7 +415,7 @@ export async function suggestProductAltTextApi(payload: {
   category?: string;
   keySpec?: string;
 }): Promise<{ altText: string; source: string }> {
-  const res = await fetch('/api/admin/compliance/alt-text-suggest', {
+  const res = await fetchWithCredentials('/api/admin/compliance/alt-text-suggest', {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),

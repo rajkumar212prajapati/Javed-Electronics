@@ -116,6 +116,10 @@ function adminHeaders(extra?: Record<string, string>): Record<string, string> {
   };
 }
 
+function fetchWithCredentials(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return fetch(input, { ...init, credentials: 'include' });
+}
+
 async function parseJson<T>(res: Response): Promise<T> {
   let data: any = null;
   let parsed = false;
@@ -144,7 +148,7 @@ export async function fetchExpansionPlans(filters?: ExpansionPlanFilters): Promi
     });
   }
   const url = `/api/admin/expansion/plans${qs.toString() ? `?${qs.toString()}` : ''}`;
-  const res = await fetch(url, { headers: adminHeaders(), cache: 'no-store' });
+  const res = await fetchWithCredentials(url, { headers: adminHeaders(), cache: 'no-store' });
   const data = await parseJson<{ kpis?: ExpansionPortfolioKpis; items?: ExpansionPlanSummaryItem[] }>(res);
   return {
     kpis: data.kpis || DEFAULT_KPIS,
@@ -161,7 +165,7 @@ export async function createExpansionPlan(
     proposedTotalAreaSqft: number;
   }
 ): Promise<ExpansionPlanDetailResponse> {
-  const res = await fetch('/api/admin/expansion/plans', {
+  const res = await fetchWithCredentials('/api/admin/expansion/plans', {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -170,7 +174,7 @@ export async function createExpansionPlan(
 }
 
 export async function fetchExpansionPlanDetail(planId: string): Promise<ExpansionPlanDetailResponse> {
-  const res = await fetch(`/api/admin/expansion/plans/${encodeURIComponent(planId)}`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/plans/${encodeURIComponent(planId)}`, {
     headers: adminHeaders(),
     cache: 'no-store',
   });
@@ -181,7 +185,7 @@ export async function updateExpansionPlan(
   planId: string,
   patch: Partial<DarkStorePlan>
 ): Promise<ExpansionPlanDetailResponse> {
-  const res = await fetch(`/api/admin/expansion/plans/${encodeURIComponent(planId)}`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/plans/${encodeURIComponent(planId)}`, {
     method: 'PUT',
     headers: adminHeaders(),
     body: JSON.stringify(patch),
@@ -190,7 +194,7 @@ export async function updateExpansionPlan(
 }
 
 export async function deleteExpansionPlan(planId: string): Promise<{ deletedId: string }> {
-  const res = await fetch(`/api/admin/expansion/plans/${encodeURIComponent(planId)}`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/plans/${encodeURIComponent(planId)}`, {
     method: 'DELETE',
     headers: adminHeaders(),
   });
@@ -202,7 +206,7 @@ export async function copyExpansionSection(
   sourcePlanId: string,
   section: 'fixedAssets' | 'inventoryItems' | 'areaAllocations' | 'manpowerPlans'
 ): Promise<ExpansionPlanDetailResponse & { copiedCount: number }> {
-  const res = await fetch(`/api/admin/expansion/plans/${encodeURIComponent(targetPlanId)}/copy-section`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/plans/${encodeURIComponent(targetPlanId)}/copy-section`, {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify({ sourcePlanId, section }),
@@ -220,7 +224,7 @@ export async function transitionExpansionWorkflow(
     attachments?: WorkflowAttachmentRef[];
   }
 ): Promise<ExpansionPlanDetailResponse> {
-  const res = await fetch(`/api/admin/expansion/plans/${encodeURIComponent(planId)}/workflow`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/plans/${encodeURIComponent(planId)}/workflow`, {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -232,7 +236,7 @@ export async function convertExpansionPlanToStore(
   planId: string,
   payload: { branchId: string; branchCode: string; branchName: string }
 ): Promise<ExpansionPlanDetailResponse> {
-  const res = await fetch(`/api/admin/expansion/plans/${encodeURIComponent(planId)}/convert-to-store`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/plans/${encodeURIComponent(planId)}/convert-to-store`, {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -244,7 +248,7 @@ export async function convertExpansionAssetsToRegister(
   planId: string,
   payload: { branchId?: string; branchName?: string } = {}
 ): Promise<ExpansionPlanDetailResponse & { createdAssets: LiveBranchFixedAsset[] }> {
-  const res = await fetch(`/api/admin/expansion/plans/${encodeURIComponent(planId)}/convert-assets`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/plans/${encodeURIComponent(planId)}/convert-assets`, {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -256,7 +260,7 @@ export async function markExpansionInventoryPoGenerated(
   planId: string,
   payload: { itemIds: string[]; poId: string }
 ): Promise<ExpansionPlanDetailResponse> {
-  const res = await fetch(`/api/admin/expansion/plans/${encodeURIComponent(planId)}/mark-po-generated`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/plans/${encodeURIComponent(planId)}/mark-po-generated`, {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -265,7 +269,7 @@ export async function markExpansionInventoryPoGenerated(
 }
 
 export async function fetchExpansionAreaTemplates(): Promise<StoreAreaTemplate[]> {
-  const res = await fetch('/api/admin/expansion/area-templates', {
+  const res = await fetchWithCredentials('/api/admin/expansion/area-templates', {
     headers: adminHeaders(),
     cache: 'no-store',
   });
@@ -276,7 +280,7 @@ export async function fetchExpansionAreaTemplates(): Promise<StoreAreaTemplate[]
 export async function saveExpansionAreaTemplate(
   payload: Omit<StoreAreaTemplate, 'id' | 'createdBy' | 'createdAt'>
 ): Promise<StoreAreaTemplate> {
-  const res = await fetch('/api/admin/expansion/area-templates', {
+  const res = await fetchWithCredentials('/api/admin/expansion/area-templates', {
     method: 'POST',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
@@ -287,7 +291,7 @@ export async function saveExpansionAreaTemplate(
 
 export async function fetchLiveAssetRegister(branchId?: string): Promise<LiveBranchFixedAsset[]> {
   const qs = branchId && branchId !== 'all' ? `?branchId=${encodeURIComponent(branchId)}` : '';
-  const res = await fetch(`/api/admin/expansion/asset-register${qs}`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/asset-register${qs}`, {
     headers: adminHeaders(),
     cache: 'no-store',
   });
@@ -299,7 +303,7 @@ export async function fetchExpansionAuditLogs(planId?: string, limit = 150): Pro
   const qs = new URLSearchParams();
   if (planId) qs.set('planId', planId);
   qs.set('limit', String(limit));
-  const res = await fetch(`/api/admin/expansion/audit-logs?${qs.toString()}`, {
+  const res = await fetchWithCredentials(`/api/admin/expansion/audit-logs?${qs.toString()}`, {
     headers: adminHeaders(),
     cache: 'no-store',
   });
@@ -316,7 +320,7 @@ export async function downloadExpansionReport(
   options?: { franchiseeSafe?: boolean }
 ): Promise<{ fileName: string; internalRedacted: boolean }> {
   const qs = options?.franchiseeSafe ? '?franchiseeSafe=1' : '';
-  const res = await fetch(
+  const res = await fetchWithCredentials(
     `/api/admin/expansion/plans/${encodeURIComponent(planId)}/export/${encodeURIComponent(reportType)}${qs}`,
     {
       headers: {

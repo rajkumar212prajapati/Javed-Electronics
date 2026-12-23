@@ -123,6 +123,8 @@ export interface Outlet {
   deliveryPolygons?: DeliveryPolygonZone[];
   staffCount: number;
   commissionRate: number; // base percentage
+  deliveryCharge?: number; // Seller-configured flat delivery charge (₹)
+  freeDeliveryAbove?: number; // Seller-configured free delivery threshold (₹)
   minHomeDeliveryOrderValue?: number; // Store-configured minimum order value (₹) for self Home Delivery (encourages FBA)
   weeklyPayoutDay?: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
   status: OutletStatus;

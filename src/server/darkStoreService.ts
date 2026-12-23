@@ -37,7 +37,24 @@ import {
   sqftToSqm,
 } from '../utils/darkStoreMath.ts';
 
-import { getRuntimeDataDir } from './runtimePaths.ts';
+import { getRuntimeDataDir, isServerlessRuntime } from './runtimePaths.ts';
+import {
+  repoAppendAuditLog,
+  repoAppendWorkflowHistory,
+  repoDeletePlan,
+  repoFetchAllPlans,
+  repoFetchPlanById,
+  repoGetNextAssetTagSequence,
+  repoGetNextPlanningSequence,
+  repoInsertLiveAssets,
+  repoListAreaTemplates,
+  repoListAuditLogs,
+  repoListLiveAssetRegister,
+  repoSaveAreaTemplate,
+  repoSavePlan,
+} from './darkStoreSupabaseRepo.ts';
+
+export type DarkStorePersistenceMode = 'supabase' | 'disk' | 'ephemeral';
 
 export interface ExpansionActor {
   id: string;
@@ -120,9 +137,9 @@ class DarkStoreExpansionService {
     action: string,
     details: Record<string, unknown>,
     plan?: Pick<DarkStorePlan, 'id' | 'planningId'>
-  ): void {
-    this.state.auditLogs.unshift({
-      id: `dsaud_${crypto.randomUUID()}`,
+  ): DarkStoreAuditEntry {
+    const entry: DarkStoreAuditEntry = {
+      id: crypto.randomUUID(),
       planId: plan?.id,
       planningId: plan?.planningId,
       action,
@@ -131,10 +148,21 @@ class DarkStoreExpansionService {
       actorRole: actor.role,
       details,
       createdAt: new Date().toISOString(),
-    });
+    };
+    this.state.auditLogs.unshift(entry);
     if (this.state.auditLogs.length > 2000) {
       this.state.auditLogs = this.state.auditLogs.slice(0, 2000);
     }
+    return entry;
+  }
+
+  private defaultFallbackMode(): DarkStorePersistenceMode {
+    return isServerlessRuntime() ? 'ephemeral' : 'disk';
+  }
+
+  private formatDbError(raw: string): string {
+    const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+    return isProd ? 'Unable to save dark store plan to database. Please try again.' : raw;
   }
 
   public canViewInternalFinancials(role: string): boolean {
@@ -391,7 +419,7 @@ class DarkStoreExpansionService {
       convertedAt: null,
       workflowHistory: [
         {
-          id: `wf_${crypto.randomUUID()}`,
+          id: crypto.randomUUID(),
           planId: '',
           fromStage: 'draft',
           toStage: 'draft',
@@ -738,7 +766,7 @@ class DarkStoreExpansionService {
     }
 
     const entry: WorkflowHistoryEntry = {
-      id: `wf_${crypto.randomUUID()}`,
+      id: crypto.randomUUID(),
       planId: plan.id,
       fromStage,
       toStage: payload.toStage,
@@ -820,7 +848,7 @@ class DarkStoreExpansionService {
     plan.updatedByName = actor.name;
 
     plan.workflowHistory.unshift({
-      id: `wf_${crypto.randomUUID()}`,
+      id: crypto.randomUUID(),
       planId: plan.id,
       fromStage: prevStage,
       toStage: 'live',
@@ -979,6 +1007,531 @@ class DarkStoreExpansionService {
   public _resetForTests(): void {
     if (!isIsolatedTestMode()) return;
     this.state = this.createEmptyState();
+  }
+
+  // ==========================================================================
+  // SUPABASE-FIRST ASYNC API (MULTI-INSTANCE SERVERLESS SAFE)
+  // Always reads/writes authoritative Postgres rows when configured & migrated.
+  // ==========================================================================
+
+  private buildListResponse(
+    plans: DarkStorePlan[],
+    filters?: {
+      city?: string;
+      state?: string;
+      model?: string;
+      status?: string;
+      minArea?: number;
+      maxArea?: number;
+      minInvestment?: number;
+      maxInvestment?: number;
+      openingFrom?: string;
+      openingTo?: string;
+      search?: string;
+    }
+  ) {
+    const items = plans.map((plan) => {
+      const calc = calculateMasterPlan(plan);
+      return {
+        plan,
+        summary: {
+          allocatedAreaSqft: calc.area.allocatedAreaSqft,
+          usableAreaSqft: calc.area.usableAreaSqft,
+          utilizationPercent: calc.area.utilizationPercent,
+          fixedAssetsCash: calc.fixedAssets.totalCashOutflow,
+          capexCash: calc.capex.totalNetOneTimeCashOutflow,
+          openingInventoryCash: calc.inventory.totalOpeningStockCashOutflow,
+          workingCapital: calc.workingCapital.recommendedWorkingCapital,
+          totalLaunchCapital: calc.financials.totalLaunchCapital,
+          companyLaunchCapital: calc.financials.companyTotalLaunchCapital,
+          franchiseeLaunchCapital: calc.financials.franchiseeTotalLaunchCapital,
+          monthlyManpowerCost: calc.manpower.totalMonthlyManpowerCost,
+          totalHeadcount: calc.manpower.totalHeadcount,
+          monthlyOperatingProfit: calc.financials.monthlyAccountingOperatingProfit,
+          monthlyOperatingCashFlow: calc.financials.monthlyOperatingCashFlow,
+          paybackMonthsNetCash: calc.financials.paybackMonthsNetCash,
+          breakEvenMonthlySales: calc.financials.breakEvenMonthlySales,
+          investmentPerSqft: calc.financials.investmentPerSqft,
+        },
+      };
+    });
+
+    const filtered = items.filter(({ plan, summary }) => {
+      if (filters?.city && filters.city !== 'all' && plan.city.toLowerCase() !== filters.city.toLowerCase()) return false;
+      if (filters?.state && filters.state !== 'all' && plan.state.toLowerCase() !== filters.state.toLowerCase()) return false;
+      if (filters?.model && filters.model !== 'all' && plan.businessModelType !== filters.model) return false;
+      if (filters?.status && filters.status !== 'all' && plan.workflowStage !== filters.status) return false;
+      if (filters?.minArea && plan.proposedUsableAreaSqft < filters.minArea) return false;
+      if (filters?.maxArea && plan.proposedUsableAreaSqft > filters.maxArea) return false;
+      if (filters?.minInvestment && summary.totalLaunchCapital < filters.minInvestment) return false;
+      if (filters?.maxInvestment && summary.totalLaunchCapital > filters.maxInvestment) return false;
+      if (filters?.openingFrom && plan.proposedOpeningDate < filters.openingFrom) return false;
+      if (filters?.openingTo && plan.proposedOpeningDate > filters.openingTo) return false;
+      if (filters?.search) {
+        const q = filters.search.trim().toLowerCase();
+        const hay = `${plan.planningId} ${plan.proposedStoreName} ${plan.storeCode} ${plan.city} ${plan.state} ${plan.pincode}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const totalPlans = filtered.length;
+    const totalPlannedInvestment = round2(filtered.reduce((a, b) => a + b.summary.totalLaunchCapital, 0));
+    const totalCompanyInvestment = round2(filtered.reduce((a, b) => a + b.summary.companyLaunchCapital, 0));
+    const totalFranchiseeInvestment = round2(filtered.reduce((a, b) => a + b.summary.franchiseeLaunchCapital, 0));
+    const totalFixedAssets = round2(filtered.reduce((a, b) => a + b.summary.fixedAssetsCash, 0));
+    const totalOpeningInventory = round2(filtered.reduce((a, b) => a + b.summary.openingInventoryCash, 0));
+    const totalWorkingCapital = round2(filtered.reduce((a, b) => a + b.summary.workingCapital, 0));
+    const totalMonthlyManpower = round2(filtered.reduce((a, b) => a + b.summary.monthlyManpowerCost, 0));
+    const totalPlannedSqft = round2(filtered.reduce((a, b) => a + b.plan.proposedUsableAreaSqft, 0));
+    const avgInvestmentPerStore = totalPlans > 0 ? round2(totalPlannedInvestment / totalPlans) : 0;
+    const avgInvestmentPerSqft = totalPlannedSqft > 0 ? round2(totalPlannedInvestment / totalPlannedSqft) : 0;
+    const approvedCount = filtered.filter((x) => APPROVED_LAUNCH_STAGES.includes(x.plan.workflowStage)).length;
+    const liveCount = filtered.filter((x) => x.plan.workflowStage === 'live').length;
+    const pendingReviewCount = filtered.filter(
+      (x) => !APPROVED_LAUNCH_STAGES.includes(x.plan.workflowStage) && x.plan.workflowStage !== 'rejected'
+    ).length;
+
+    return {
+      kpis: {
+        totalPlans,
+        approvedCount,
+        liveCount,
+        pendingReviewCount,
+        totalPlannedInvestment,
+        totalCompanyInvestment,
+        totalFranchiseeInvestment,
+        totalFixedAssets,
+        totalOpeningInventory,
+        totalWorkingCapital,
+        totalMonthlyManpower,
+        avgInvestmentPerStore,
+        avgInvestmentPerSqft,
+        totalPlannedSqft,
+      },
+      items: filtered,
+    };
+  }
+
+  private async upsertPlanInMemory(plan: DarkStorePlan): Promise<void> {
+    const idx = this.state.plans.findIndex((p) => p.id === plan.id);
+    if (idx >= 0) {
+      this.state.plans[idx] = plan;
+    } else {
+      this.state.plans.unshift(plan);
+    }
+  }
+
+  public async listPlansAsync(filters?: {
+    city?: string;
+    state?: string;
+    model?: string;
+    status?: string;
+    minArea?: number;
+    maxArea?: number;
+    minInvestment?: number;
+    maxInvestment?: number;
+    openingFrom?: string;
+    openingTo?: string;
+    search?: string;
+  }) {
+    const remote = await repoFetchAllPlans();
+    if (remote.status === 'ok') {
+      this.state.plans = remote.data;
+      return {
+        ...this.buildListResponse(remote.data, filters),
+        persistenceMode: 'supabase' as DarkStorePersistenceMode,
+      };
+    }
+    if (remote.status === 'error') {
+      console.error('[darkStoreService] listPlansAsync Supabase error:', remote.error);
+    }
+    return {
+      ...this.listPlans(filters),
+      persistenceMode: this.defaultFallbackMode(),
+    };
+  }
+
+  public async getPlanDetailAsync(planId: string) {
+    const remote = await repoFetchPlanById(planId);
+    if (remote.status === 'ok') {
+      if (!remote.data) return null;
+      await this.upsertPlanInMemory(remote.data);
+      const calculation = calculateMasterPlan(remote.data);
+      const modelComparison = compareBusinessModelsForPlan(remote.data);
+      return { plan: remote.data, calculation, modelComparison, persistenceMode: 'supabase' as DarkStorePersistenceMode };
+    }
+    if (remote.status === 'error') {
+      console.error('[darkStoreService] getPlanDetailAsync Supabase error:', remote.error);
+    }
+    const local = this.getPlanDetail(planId);
+    return local ? { ...local, persistenceMode: this.defaultFallbackMode() } : null;
+  }
+
+  public async createPlanAsync(
+    input: Partial<DarkStorePlan> & {
+      proposedStoreName: string;
+      city: string;
+      state: string;
+      pincode: string;
+      proposedTotalAreaSqft: number;
+    },
+    actor: ExpansionActor
+  ): Promise<
+    | { ok: true; plan: DarkStorePlan; persistenceMode: DarkStorePersistenceMode }
+    | { ok: false; status: number; error: string }
+  > {
+    const year = new Date().getFullYear();
+    const seqRes = await repoGetNextPlanningSequence(year);
+    if (seqRes.status === 'ok') {
+      this.state.sequenceCounter = Math.max(0, seqRes.data - 1);
+    }
+
+    const created = this.createPlan(input, actor);
+    if (!created.ok) return created;
+
+    const auditEntry = this.state.auditLogs[0];
+    let saveRes = await repoSavePlan(created.plan, { syncChildren: false });
+
+    // Retry once on rare concurrent planning_id collision (unique violation 23505)
+    if (saveRes.status === 'error' && saveRes.code === '23505') {
+      const retrySeq = await repoGetNextPlanningSequence(year);
+      if (retrySeq.status === 'ok') {
+        created.plan.planningId = `DSP-${year}-${String(retrySeq.data).padStart(4, '0')}`;
+        this.state.sequenceCounter = Math.max(this.state.sequenceCounter, retrySeq.data);
+        saveRes = await repoSavePlan(created.plan, { syncChildren: false });
+      }
+    }
+
+    if (saveRes.status === 'error') {
+      // Roll back in-memory addition on authoritative DB failure
+      this.state.plans = this.state.plans.filter((p) => p.id !== created.plan.id);
+      return { ok: false, status: 500, error: this.formatDbError(saveRes.error) };
+    }
+
+    if (saveRes.status === 'ok') {
+      if (created.plan.workflowHistory[0]) {
+        await repoAppendWorkflowHistory(created.plan.workflowHistory[0]);
+      }
+      if (auditEntry) {
+        await repoAppendAuditLog({ ...auditEntry, planningId: created.plan.planningId });
+      }
+      return { ok: true, plan: created.plan, persistenceMode: 'supabase' };
+    }
+
+    return { ok: true, plan: created.plan, persistenceMode: this.defaultFallbackMode() };
+  }
+
+  public async updatePlanAsync(
+    planId: string,
+    patch: Partial<DarkStorePlan>,
+    actor: ExpansionActor
+  ): Promise<
+    | { ok: true; plan: DarkStorePlan; persistenceMode: DarkStorePersistenceMode }
+    | { ok: false; status: number; error: string }
+  > {
+    const remote = await repoFetchPlanById(planId);
+    if (remote.status === 'ok') {
+      if (!remote.data) return { ok: false, status: 404, error: 'Dark store plan not found.' };
+      await this.upsertPlanInMemory(remote.data);
+    }
+
+    const updated = this.updatePlan(planId, patch, actor);
+    if (!updated.ok) return updated;
+
+    const saveRes = await repoSavePlan(updated.plan, { syncChildren: true });
+    if (saveRes.status === 'error') {
+      return { ok: false, status: 500, error: this.formatDbError(saveRes.error) };
+    }
+    if (saveRes.status === 'ok') {
+      const auditEntry = this.state.auditLogs[0];
+      if (auditEntry && auditEntry.planId === planId) {
+        await repoAppendAuditLog(auditEntry);
+      }
+      return { ok: true, plan: updated.plan, persistenceMode: 'supabase' };
+    }
+    return { ok: true, plan: updated.plan, persistenceMode: this.defaultFallbackMode() };
+  }
+
+  public async deletePlanAsync(
+    planId: string,
+    actor: ExpansionActor
+  ): Promise<
+    | { ok: true; deletedId: string; persistenceMode: DarkStorePersistenceMode }
+    | { ok: false; status: number; error: string }
+  > {
+    const remote = await repoFetchPlanById(planId);
+    if (remote.status === 'ok') {
+      if (!remote.data) return { ok: false, status: 404, error: 'Dark store plan not found.' };
+      await this.upsertPlanInMemory(remote.data);
+    }
+
+    const target = this.state.plans.find((p) => p.id === planId);
+    const delResult = this.deletePlan(planId, actor);
+    if (!delResult.ok) return delResult;
+
+    const dbDel = await repoDeletePlan(planId);
+    if (dbDel.status === 'error') {
+      if (target) await this.upsertPlanInMemory(target);
+      return { ok: false, status: 500, error: this.formatDbError(dbDel.error) };
+    }
+    if (dbDel.status === 'ok') {
+      const auditEntry = this.state.auditLogs[0];
+      if (auditEntry && auditEntry.planId === planId) {
+        await repoAppendAuditLog(auditEntry);
+      }
+      return { ok: true, deletedId: planId, persistenceMode: 'supabase' };
+    }
+    return { ok: true, deletedId: planId, persistenceMode: this.defaultFallbackMode() };
+  }
+
+  public async copySectionFromPlanAsync(
+    targetPlanId: string,
+    sourcePlanId: string,
+    section: 'fixedAssets' | 'inventoryItems' | 'areaAllocations' | 'manpowerPlans',
+    actor: ExpansionActor
+  ): Promise<
+    | { ok: true; plan: DarkStorePlan; copiedCount: number; persistenceMode: DarkStorePersistenceMode }
+    | { ok: false; status: number; error: string }
+  > {
+    const [targetRemote, sourceRemote] = await Promise.all([
+      repoFetchPlanById(targetPlanId),
+      repoFetchPlanById(sourcePlanId),
+    ]);
+    if (targetRemote.status === 'ok') {
+      if (!targetRemote.data) return { ok: false, status: 404, error: 'Target dark store plan not found.' };
+      await this.upsertPlanInMemory(targetRemote.data);
+    }
+    if (sourceRemote.status === 'ok') {
+      if (!sourceRemote.data) return { ok: false, status: 404, error: 'Source dark store plan not found.' };
+      await this.upsertPlanInMemory(sourceRemote.data);
+    }
+
+    const copied = this.copySectionFromPlan(targetPlanId, sourcePlanId, section, actor);
+    if (!copied.ok) return copied;
+
+    const saveRes = await repoSavePlan(copied.plan, { syncChildren: true });
+    if (saveRes.status === 'error') {
+      return { ok: false, status: 500, error: this.formatDbError(saveRes.error) };
+    }
+    if (saveRes.status === 'ok') {
+      const auditEntry = this.state.auditLogs[0];
+      if (auditEntry && auditEntry.planId === targetPlanId) {
+        await repoAppendAuditLog(auditEntry);
+      }
+      return { ok: true, plan: copied.plan, copiedCount: copied.copiedCount, persistenceMode: 'supabase' };
+    }
+    return { ok: true, plan: copied.plan, copiedCount: copied.copiedCount, persistenceMode: this.defaultFallbackMode() };
+  }
+
+  public async transitionWorkflowStageAsync(
+    planId: string,
+    payload: {
+      toStage: WorkflowStageId;
+      department?: string;
+      responsiblePerson?: string;
+      remarks?: string;
+      attachments?: WorkflowAttachmentRef[];
+    },
+    actor: ExpansionActor
+  ): Promise<
+    | { ok: true; plan: DarkStorePlan; persistenceMode: DarkStorePersistenceMode }
+    | { ok: false; status: number; error: string }
+  > {
+    const remote = await repoFetchPlanById(planId);
+    if (remote.status === 'ok') {
+      if (!remote.data) return { ok: false, status: 404, error: 'Dark store plan not found.' };
+      await this.upsertPlanInMemory(remote.data);
+    }
+
+    const res = this.transitionWorkflowStage(planId, payload, actor);
+    if (!res.ok) return res;
+
+    const saveRes = await repoSavePlan(res.plan, { syncChildren: false });
+    if (saveRes.status === 'error') {
+      return { ok: false, status: 500, error: this.formatDbError(saveRes.error) };
+    }
+    if (saveRes.status === 'ok') {
+      if (res.plan.workflowHistory[0]) {
+        await repoAppendWorkflowHistory(res.plan.workflowHistory[0]);
+      }
+      const auditEntry = this.state.auditLogs[0];
+      if (auditEntry && auditEntry.planId === planId) {
+        await repoAppendAuditLog(auditEntry);
+      }
+      return { ok: true, plan: res.plan, persistenceMode: 'supabase' };
+    }
+    return { ok: true, plan: res.plan, persistenceMode: this.defaultFallbackMode() };
+  }
+
+  public async convertPlanToLiveStoreAsync(
+    planId: string,
+    payload: { branchId: string; branchCode: string; branchName: string },
+    actor: ExpansionActor
+  ): Promise<
+    | { ok: true; plan: DarkStorePlan; persistenceMode: DarkStorePersistenceMode }
+    | { ok: false; status: number; error: string }
+  > {
+    const allRemote = await repoFetchAllPlans();
+    if (allRemote.status === 'ok') {
+      this.state.plans = allRemote.data;
+    }
+
+    const res = this.convertPlanToLiveStore(planId, payload, actor);
+    if (!res.ok) return res;
+
+    const saveRes = await repoSavePlan(res.plan, { syncChildren: false });
+    if (saveRes.status === 'error') {
+      return { ok: false, status: 500, error: this.formatDbError(saveRes.error) };
+    }
+    if (saveRes.status === 'ok') {
+      if (res.plan.workflowHistory[0]) {
+        await repoAppendWorkflowHistory(res.plan.workflowHistory[0]);
+      }
+      const auditEntry = this.state.auditLogs[0];
+      if (auditEntry && auditEntry.planId === planId) {
+        await repoAppendAuditLog(auditEntry);
+      }
+      return { ok: true, plan: res.plan, persistenceMode: 'supabase' };
+    }
+    return { ok: true, plan: res.plan, persistenceMode: this.defaultFallbackMode() };
+  }
+
+  public async convertApprovedAssetsToRegisterAsync(
+    planId: string,
+    payload: { branchId?: string; branchName?: string },
+    actor: ExpansionActor
+  ): Promise<
+    | { ok: true; createdAssets: LiveBranchFixedAsset[]; plan: DarkStorePlan; persistenceMode: DarkStorePersistenceMode }
+    | { ok: false; status: number; error: string }
+  > {
+    const [remotePlan, remoteAssets, tagSeq] = await Promise.all([
+      repoFetchPlanById(planId),
+      repoListLiveAssetRegister(),
+      repoGetNextAssetTagSequence(),
+    ]);
+    if (remotePlan.status === 'ok') {
+      if (!remotePlan.data) return { ok: false, status: 404, error: 'Dark store plan not found.' };
+      await this.upsertPlanInMemory(remotePlan.data);
+    }
+    if (remoteAssets.status === 'ok') {
+      this.state.liveAssetRegister = remoteAssets.data;
+    }
+    if (tagSeq.status === 'ok') {
+      this.state.assetTagCounter = Math.max(0, tagSeq.data - 1);
+    }
+
+    const res = this.convertApprovedAssetsToRegister(planId, payload, actor);
+    if (!res.ok) return res;
+
+    if (remotePlan.status === 'ok') {
+      const insertRes = await repoInsertLiveAssets(res.createdAssets);
+      if (insertRes.status === 'error') {
+        return { ok: false, status: 500, error: this.formatDbError(insertRes.error) };
+      }
+      const saveRes = await repoSavePlan(res.plan, { syncChildren: true });
+      if (saveRes.status === 'error') {
+        return { ok: false, status: 500, error: this.formatDbError(saveRes.error) };
+      }
+      const auditEntry = this.state.auditLogs[0];
+      if (auditEntry && auditEntry.planId === planId) {
+        await repoAppendAuditLog(auditEntry);
+      }
+      return { ok: true, createdAssets: res.createdAssets, plan: res.plan, persistenceMode: 'supabase' };
+    }
+
+    return { ok: true, createdAssets: res.createdAssets, plan: res.plan, persistenceMode: this.defaultFallbackMode() };
+  }
+
+  public async markInventoryPoGeneratedAsync(
+    planId: string,
+    payload: { itemIds: string[]; poId: string },
+    actor: ExpansionActor
+  ): Promise<
+    | { ok: true; plan: DarkStorePlan; persistenceMode: DarkStorePersistenceMode }
+    | { ok: false; status: number; error: string }
+  > {
+    const remote = await repoFetchPlanById(planId);
+    if (remote.status === 'ok') {
+      if (!remote.data) return { ok: false, status: 404, error: 'Dark store plan not found.' };
+      await this.upsertPlanInMemory(remote.data);
+    }
+
+    const res = this.markInventoryPoGenerated(planId, payload, actor);
+    if (!res.ok) return res;
+
+    const saveRes = await repoSavePlan(res.plan, { syncChildren: true });
+    if (saveRes.status === 'error') {
+      return { ok: false, status: 500, error: this.formatDbError(saveRes.error) };
+    }
+    if (saveRes.status === 'ok') {
+      const auditEntry = this.state.auditLogs[0];
+      if (auditEntry && auditEntry.planId === planId) {
+        await repoAppendAuditLog(auditEntry);
+      }
+      return { ok: true, plan: res.plan, persistenceMode: 'supabase' };
+    }
+    return { ok: true, plan: res.plan, persistenceMode: this.defaultFallbackMode() };
+  }
+
+  public async listAreaTemplatesAsync(): Promise<StoreAreaTemplate[]> {
+    const remote = await repoListAreaTemplates();
+    if (remote.status === 'ok') {
+      this.state.areaTemplates = remote.data;
+      return remote.data;
+    }
+    return this.listAreaTemplates();
+  }
+
+  public async saveAreaTemplateAsync(
+    input: Omit<StoreAreaTemplate, 'id' | 'createdBy' | 'createdAt'>,
+    actor: ExpansionActor
+  ): Promise<{ ok: true; template: StoreAreaTemplate } | { ok: false; status: number; error: string }> {
+    const res = this.saveAreaTemplate(input, actor);
+    if (!res.ok) return res;
+
+    const saveRes = await repoSaveAreaTemplate(res.template);
+    if (saveRes.status === 'error') {
+      return { ok: false, status: 500, error: this.formatDbError(saveRes.error) };
+    }
+    if (saveRes.status === 'ok') {
+      const auditEntry = this.state.auditLogs[0];
+      if (auditEntry) await repoAppendAuditLog(auditEntry);
+    }
+    return res;
+  }
+
+  public async listLiveAssetRegisterAsync(branchId?: string): Promise<LiveBranchFixedAsset[]> {
+    const remote = await repoListLiveAssetRegister(branchId);
+    if (remote.status === 'ok') {
+      return remote.data;
+    }
+    return this.listLiveAssetRegister(branchId);
+  }
+
+  public async listAuditLogsAsync(planId?: string, limit = 150): Promise<DarkStoreAuditEntry[]> {
+    const remote = await repoListAuditLogs(planId, limit);
+    if (remote.status === 'ok') {
+      return remote.data;
+    }
+    return this.listAuditLogs(planId, limit);
+  }
+
+  public async recordExportAuditAsync(
+    plan: DarkStorePlan,
+    reportType: string,
+    fileName: string,
+    includeInternalFinancials: boolean,
+    actor: ExpansionActor
+  ): Promise<void> {
+    const entry = this.appendAudit(
+      actor,
+      'report_exported',
+      { reportType, fileName, includeInternalFinancials },
+      plan
+    );
+    this.persist();
+    await repoAppendAuditLog(entry);
   }
 }
 

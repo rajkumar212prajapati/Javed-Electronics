@@ -110,6 +110,10 @@ function buildHeaders(preview?: AffiliatePreviewScope, extra?: Record<string, st
   return headers;
 }
 
+function fetchWithCredentials(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return fetch(input, { ...init, credentials: 'include' });
+}
+
 async function handleJson<T>(res: Response): Promise<T> {
   let payload: any = null;
   try {
@@ -148,7 +152,7 @@ export const affiliateApi = {
     } = {},
     preview?: AffiliatePreviewScope
   ): Promise<AffiliateDashboardResponse> {
-    const res = await fetch(`/api/affiliate/dashboard${toQueryString(filters)}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/dashboard${toQueryString(filters)}`, {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -159,7 +163,7 @@ export const affiliateApi = {
     params: { sortBy?: string; period?: string } = {},
     preview?: AffiliatePreviewScope
   ): Promise<{ leaderboard: LeaderboardEntry[] }> {
-    const res = await fetch(`/api/affiliate/leaderboard${toQueryString(params)}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/leaderboard${toQueryString(params)}`, {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -167,7 +171,7 @@ export const affiliateApi = {
   },
 
   async getLiability(preview?: AffiliatePreviewScope): Promise<{ liability: FinancialLiabilitySummary }> {
-    const res = await fetch('/api/affiliate/liability', {
+    const res = await fetchWithCredentials('/api/affiliate/liability', {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -175,7 +179,7 @@ export const affiliateApi = {
   },
 
   async listNotifications(preview?: AffiliatePreviewScope): Promise<{ notifications: InfluencerNotificationRecord[] }> {
-    const res = await fetch('/api/affiliate/notifications', {
+    const res = await fetchWithCredentials('/api/affiliate/notifications', {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -183,7 +187,7 @@ export const affiliateApi = {
   },
 
   async markNotificationRead(id: string, preview?: AffiliatePreviewScope): Promise<{ ok: boolean }> {
-    const res = await fetch(`/api/affiliate/notifications/${encodeURIComponent(id)}/read`, {
+    const res = await fetchWithCredentials(`/api/affiliate/notifications/${encodeURIComponent(id)}/read`, {
       method: 'POST',
       headers: buildHeaders(preview),
     });
@@ -191,7 +195,7 @@ export const affiliateApi = {
   },
 
   async listAuditLogs(limit = 150, preview?: AffiliatePreviewScope): Promise<{ logs: InfluencerAuditLogRecord[] }> {
-    const res = await fetch(`/api/affiliate/audit-logs?limit=${limit}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/audit-logs?limit=${limit}`, {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -200,7 +204,7 @@ export const affiliateApi = {
 
   // Global Settings
   async getSettings(preview?: AffiliatePreviewScope): Promise<{ settings: InfluencerGlobalSettings }> {
-    const res = await fetch('/api/affiliate/settings', {
+    const res = await fetchWithCredentials('/api/affiliate/settings', {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -211,7 +215,7 @@ export const affiliateApi = {
     patch: Partial<InfluencerGlobalSettings>,
     preview?: AffiliatePreviewScope
   ): Promise<{ settings: InfluencerGlobalSettings }> {
-    const res = await fetch('/api/affiliate/settings', {
+    const res = await fetchWithCredentials('/api/affiliate/settings', {
       method: 'PUT',
       headers: buildHeaders(preview),
       body: JSON.stringify(patch),
@@ -221,7 +225,7 @@ export const affiliateApi = {
 
   // Managers
   async listManagers(preview?: AffiliatePreviewScope): Promise<{ managers: InfluencerManagerRecord[] }> {
-    const res = await fetch('/api/affiliate/managers', {
+    const res = await fetchWithCredentials('/api/affiliate/managers', {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -232,7 +236,7 @@ export const affiliateApi = {
     payload: Partial<InfluencerManagerRecord>,
     preview?: AffiliatePreviewScope
   ): Promise<{ manager: InfluencerManagerRecord }> {
-    const res = await fetch('/api/affiliate/managers', {
+    const res = await fetchWithCredentials('/api/affiliate/managers', {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -245,7 +249,7 @@ export const affiliateApi = {
     patch: Partial<InfluencerManagerRecord>,
     preview?: AffiliatePreviewScope
   ): Promise<{ manager: InfluencerManagerRecord }> {
-    const res = await fetch(`/api/affiliate/managers/${encodeURIComponent(managerId)}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/managers/${encodeURIComponent(managerId)}`, {
       method: 'PATCH',
       headers: buildHeaders(preview),
       body: JSON.stringify(patch),
@@ -258,7 +262,7 @@ export const affiliateApi = {
     query: { search?: string; status?: string; managerId?: string } = {},
     preview?: AffiliatePreviewScope
   ): Promise<{ influencers: InfluencerListItem[] }> {
-    const res = await fetch(`/api/affiliate/influencers${toQueryString(query)}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/influencers${toQueryString(query)}`, {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -266,7 +270,7 @@ export const affiliateApi = {
   },
 
   async getInfluencerDetail(id: string, preview?: AffiliatePreviewScope): Promise<{ detail: any }> {
-    const res = await fetch(`/api/affiliate/influencers/${encodeURIComponent(id)}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/influencers/${encodeURIComponent(id)}`, {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -277,7 +281,7 @@ export const affiliateApi = {
     payload: Partial<InfluencerRecord>,
     preview?: AffiliatePreviewScope
   ): Promise<{ influencer: InfluencerRecord }> {
-    const res = await fetch('/api/affiliate/influencers', {
+    const res = await fetchWithCredentials('/api/affiliate/influencers', {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -290,7 +294,7 @@ export const affiliateApi = {
     patch: Partial<InfluencerRecord>,
     preview?: AffiliatePreviewScope
   ): Promise<{ influencer: InfluencerRecord }> {
-    const res = await fetch(`/api/affiliate/influencers/${encodeURIComponent(id)}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/influencers/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: buildHeaders(preview),
       body: JSON.stringify(patch),
@@ -304,7 +308,7 @@ export const affiliateApi = {
     reason: string,
     preview?: AffiliatePreviewScope
   ): Promise<{ influencer: InfluencerRecord }> {
-    const res = await fetch(`/api/affiliate/influencers/${encodeURIComponent(influencerId)}/assign-manager`, {
+    const res = await fetchWithCredentials(`/api/affiliate/influencers/${encodeURIComponent(influencerId)}/assign-manager`, {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify({ managerId, reason }),
@@ -317,7 +321,7 @@ export const affiliateApi = {
     note: string,
     preview?: AffiliatePreviewScope
   ): Promise<{ influencer: InfluencerRecord }> {
-    const res = await fetch(`/api/affiliate/influencers/${encodeURIComponent(influencerId)}/notes`, {
+    const res = await fetchWithCredentials(`/api/affiliate/influencers/${encodeURIComponent(influencerId)}/notes`, {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify({ note }),
@@ -327,7 +331,7 @@ export const affiliateApi = {
 
   // Referral Links
   async listLinks(influencerId?: string, preview?: AffiliatePreviewScope): Promise<{ links: ReferralLinkRecord[] }> {
-    const res = await fetch(`/api/affiliate/links${toQueryString({ influencerId })}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/links${toQueryString({ influencerId })}`, {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -342,7 +346,7 @@ export const affiliateApi = {
     },
     preview?: AffiliatePreviewScope
   ): Promise<{ link: ReferralLinkRecord }> {
-    const res = await fetch('/api/affiliate/links', {
+    const res = await fetchWithCredentials('/api/affiliate/links', {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -355,7 +359,7 @@ export const affiliateApi = {
     patch: Partial<ReferralLinkRecord>,
     preview?: AffiliatePreviewScope
   ): Promise<{ link: ReferralLinkRecord }> {
-    const res = await fetch(`/api/affiliate/links/${encodeURIComponent(linkId)}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/links/${encodeURIComponent(linkId)}`, {
       method: 'PATCH',
       headers: buildHeaders(preview),
       body: JSON.stringify(patch),
@@ -365,7 +369,7 @@ export const affiliateApi = {
 
   // Commission Rules
   async listCommissionRules(preview?: AffiliatePreviewScope): Promise<{ rules: CommissionRuleRecord[] }> {
-    const res = await fetch('/api/affiliate/commission-rules', {
+    const res = await fetchWithCredentials('/api/affiliate/commission-rules', {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -376,7 +380,7 @@ export const affiliateApi = {
     ruleId?: string,
     preview?: AffiliatePreviewScope
   ): Promise<{ versions: CommissionRuleVersionRecord[] }> {
-    const res = await fetch(`/api/affiliate/commission-rules/versions${toQueryString({ ruleId })}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/commission-rules/versions${toQueryString({ ruleId })}`, {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -391,7 +395,7 @@ export const affiliateApi = {
     const url = isUpdate
       ? `/api/affiliate/commission-rules/${encodeURIComponent(payload.id!)}`
       : '/api/affiliate/commission-rules';
-    const res = await fetch(url, {
+    const res = await fetchWithCredentials(url, {
       method: isUpdate ? 'PUT' : 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -410,7 +414,7 @@ export const affiliateApi = {
     },
     preview?: AffiliatePreviewScope
   ): Promise<{ preview: any }> {
-    const res = await fetch('/api/affiliate/commission-rules/preview', {
+    const res = await fetchWithCredentials('/api/affiliate/commission-rules/preview', {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -420,7 +424,7 @@ export const affiliateApi = {
 
   // Order Lifecycle
   async processOrderLifecycle(payload: Record<string, unknown>, preview?: AffiliatePreviewScope): Promise<any> {
-    const res = await fetch('/api/affiliate/orders/lifecycle', {
+    const res = await fetchWithCredentials('/api/affiliate/orders/lifecycle', {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -430,7 +434,7 @@ export const affiliateApi = {
 
   // Deductions & Bonuses
   async listDeductionRules(preview?: AffiliatePreviewScope): Promise<{ deductionRules: DeductionRuleTemplate[] }> {
-    const res = await fetch('/api/affiliate/deduction-rules', {
+    const res = await fetchWithCredentials('/api/affiliate/deduction-rules', {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -451,7 +455,7 @@ export const affiliateApi = {
     },
     preview?: AffiliatePreviewScope
   ): Promise<{ transaction: CommissionTransactionRecord; wallet: InfluencerWalletRecord }> {
-    const res = await fetch('/api/affiliate/adjustments', {
+    const res = await fetchWithCredentials('/api/affiliate/adjustments', {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -461,7 +465,7 @@ export const affiliateApi = {
 
   // Campaigns
   async listCampaigns(preview?: AffiliatePreviewScope): Promise<{ campaigns: CampaignWithPerf[] }> {
-    const res = await fetch('/api/affiliate/campaigns', {
+    const res = await fetchWithCredentials('/api/affiliate/campaigns', {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -476,7 +480,7 @@ export const affiliateApi = {
     const url = isUpdate
       ? `/api/affiliate/campaigns/${encodeURIComponent(payload.id!)}`
       : '/api/affiliate/campaigns';
-    const res = await fetch(url, {
+    const res = await fetchWithCredentials(url, {
       method: isUpdate ? 'PUT' : 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -486,7 +490,7 @@ export const affiliateApi = {
 
   // Payouts
   async listPayouts(status?: string, preview?: AffiliatePreviewScope): Promise<{ payouts: PayoutRequestRecord[] }> {
-    const res = await fetch(`/api/affiliate/payouts${toQueryString({ status })}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/payouts${toQueryString({ status })}`, {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -497,7 +501,7 @@ export const affiliateApi = {
     payload: { influencerId?: string; amount: number; payoutMethod?: PayoutMethod; idempotencyKey?: string },
     preview?: AffiliatePreviewScope
   ): Promise<{ request: PayoutRequestRecord; wallet: InfluencerWalletRecord }> {
-    const res = await fetch('/api/affiliate/payouts/request', {
+    const res = await fetchWithCredentials('/api/affiliate/payouts/request', {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -516,7 +520,7 @@ export const affiliateApi = {
     },
     preview?: AffiliatePreviewScope
   ): Promise<{ request: PayoutRequestRecord; wallet: InfluencerWalletRecord }> {
-    const res = await fetch(`/api/affiliate/payouts/${encodeURIComponent(payoutId)}/review`, {
+    const res = await fetchWithCredentials(`/api/affiliate/payouts/${encodeURIComponent(payoutId)}/review`, {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -526,7 +530,7 @@ export const affiliateApi = {
 
   // Fraud Flags
   async listFraudFlags(preview?: AffiliatePreviewScope): Promise<{ flags: FraudFlagRecord[] }> {
-    const res = await fetch('/api/affiliate/fraud-flags', {
+    const res = await fetchWithCredentials('/api/affiliate/fraud-flags', {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -538,7 +542,7 @@ export const affiliateApi = {
     payload: { status: FraudFlagStatus; resolutionNotes: string },
     preview?: AffiliatePreviewScope
   ): Promise<{ flag: FraudFlagRecord }> {
-    const res = await fetch(`/api/affiliate/fraud-flags/${encodeURIComponent(flagId)}/resolve`, {
+    const res = await fetchWithCredentials(`/api/affiliate/fraud-flags/${encodeURIComponent(flagId)}/resolve`, {
       method: 'POST',
       headers: buildHeaders(preview),
       body: JSON.stringify(payload),
@@ -560,7 +564,7 @@ export const affiliateApi = {
     },
     preview?: AffiliatePreviewScope
   ): Promise<void> {
-    const res = await fetch(`/api/affiliate/reports/export${toQueryString(params)}`, {
+    const res = await fetchWithCredentials(`/api/affiliate/reports/export${toQueryString(params)}`, {
       cache: 'no-store',
       headers: buildHeaders(preview),
     });
@@ -660,7 +664,7 @@ export async function captureStorefrontReferralFromUrl(): Promise<void> {
     sessionStorage.setItem(STORAGE_KEY_REF, JSON.stringify(payload));
     localStorage.setItem(STORAGE_KEY_REF, JSON.stringify(payload));
 
-    await fetch('/api/affiliate/track/click', {
+    await fetchWithCredentials('/api/affiliate/track/click', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -706,7 +710,7 @@ export async function recordStorefrontAffiliateConversion(order: {
     if (!attr?.referralCode && !order.couponCode) {
       return { attributed: false };
     }
-    const res = await fetch('/api/affiliate/track/conversion', {
+    const res = await fetchWithCredentials('/api/affiliate/track/conversion', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -734,7 +738,7 @@ export async function syncStorefrontAffiliateOrderStatus(
   status: 'delivered' | 'cancelled' | 'returned'
 ): Promise<void> {
   try {
-    await fetch('/api/affiliate/orders/lifecycle', {
+    await fetchWithCredentials('/api/affiliate/orders/lifecycle', {
       method: 'POST',
       headers: buildHeaders(),
       body: JSON.stringify({
