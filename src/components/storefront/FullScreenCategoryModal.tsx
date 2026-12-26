@@ -346,52 +346,36 @@ export const FullScreenCategoryModal: React.FC = () => {
           {activeCatId === 'all' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm sm:text-base font-black text-slate-900">
-                  Shop by Category ({visibleCategories.length})
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                  Shop by Category
                 </h2>
-                <span className="text-xs text-slate-500 font-medium">
-                  Tap a category to view all its items &amp; subcategories
-                </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
-                {visibleCategories.map((cat) => {
-                  const count = products.filter(
-                    (p) => isStorefrontVisibleProduct(p) && p.categoryId === cat.id
-                  ).length;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => handleSelectCategory(cat.id)}
-                      className="group bg-white hover:bg-indigo-50/40 rounded-2xl border border-slate-200 hover:border-indigo-300 p-2.5 text-left transition-all shadow-2xs hover:shadow-md cursor-pointer flex flex-col justify-between"
-                    >
-                      <div className="w-full h-24 rounded-xl bg-slate-100 overflow-hidden mb-2 relative">
-                        {cat.imageUrl ? (
-                          <img
-                            src={cat.imageUrl}
-                            alt={cat.name}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-indigo-600 bg-indigo-50">
-                            {renderCategoryIconByName(cat.iconName, 'w-8 h-8')}
-                          </div>
-                        )}
-                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-slate-900/80 text-white text-[10px] font-bold">
-                          {count} items
+                {visibleCategories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleSelectCategory(cat.id)}
+                    className="group bg-white hover:bg-slate-50 rounded-xl border border-slate-200 hover:border-slate-300 p-2 text-center transition-colors cursor-pointer flex flex-col items-center"
+                  >
+                    <div className="w-full aspect-[4/3] rounded-lg bg-slate-100 overflow-hidden mb-2 flex items-center justify-center">
+                      {cat.imageUrl ? (
+                        <img
+                          src={cat.imageUrl}
+                          alt={cat.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <span className="text-sm font-bold uppercase text-slate-500">
+                          {cat.name.slice(0, 2)}
                         </span>
-                      </div>
-                      <div>
-                        <h3 className="text-xs font-extrabold text-slate-900 group-hover:text-indigo-700 truncate">
-                          {cat.name}
-                        </h3>
-                        <p className="text-[10px] text-slate-500 truncate">
-                          {(cat.subCategories || []).length} Subcategories
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
+                      )}
+                    </div>
+                    <h3 className="w-full text-xs font-semibold text-slate-900 truncate">
+                      {cat.name}
+                    </h3>
+                  </button>
+                ))}
               </div>
             </div>
           )}

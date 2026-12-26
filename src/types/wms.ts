@@ -96,6 +96,15 @@ export interface WmsPicklistItem {
   skipped?: boolean;
   pickedContainerType?: 'pouch' | 'carton';
   pickedContainerId?: string;
+  isShortMarked?: boolean;
+  shortQuantity?: number;
+  shortReason?: 'short_qty' | 'damaged';
+  swapRequestId?: string;
+  swapStatus?: 'pending_customer' | 'accepted' | 'rejected_refunded';
+  swappedFromSku?: string;
+  swappedFromName?: string;
+  isCustomerAdded?: boolean;
+  customerAddedAt?: string;
 }
 
 export interface WmsPackingDetails {

@@ -205,6 +205,15 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
   const { confirmAction } = useActionConfirmation();
 
   const isSuperAdmin = currentRole === 'super_admin';
+  const canManageFormats =
+    currentUser?.role === 'super_admin' ||
+    [
+      'super_admin',
+      'category_manager',
+      'catalogue_manager',
+      'catalogue_staff',
+      'inventory_manager',
+    ].includes(currentRole);
 
   const [activeView, setActiveView] = useState<'formats' | 'categories'>('formats');
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -274,9 +283,78 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
   }, [categoryFormats, categories, getFormatForCategory]);
 
   // Open Admin Format Editor for Creating New Format
-  const handleOpenCreateFormat = (presetType?: 'television' | 'blank') => {
+  const handleOpenCreateFormat = (presetType?: 'television' | 'blank' | 'selected') => {
     setEditingFormatId(null);
-    if (presetType === 'television') {
+    const selectedCat = categories.find((c) => c.id === selectedUploadCategoryId);
+    const selectedSub = selectedCat?.subCategories?.find((sc) => sc.id === selectedUploadSubCategoryId);
+    const isTvSelected =
+      presetType === 'television' ||
+      (presetType === 'selected' &&
+        /tv|television|display/i.test(`${selectedCat?.id || ''} ${selectedCat?.name || ''}`));
+
+    if (presetType === 'selected' && selectedCat) {
+      setFmtCategoryId(selectedCat.id);
+      setFmtCustomCatName(selectedCat.name);
+      setFmtSubCategoryId(selectedSub?.id || '');
+      setFmtSubCategoryName(selectedSub?.name || '');
+      setFmtTitle(
+        selectedSub
+          ? `${selectedSub.name} Listing Format`
+          : `${selectedCat.name} Listing Format`
+      );
+      setFmtDescription(
+        `Mandatory product listing format for ${selectedCat.name}${selectedSub ? ` - ${selectedSub.name}` : ''}.`
+      );
+      setFmtHsnCode(isTvSelected ? '8528' : '8517');
+      setFmtGstRate(18);
+      setFmtFields(
+        isTvSelected
+          ? [...DEFAULT_TELEVISION_PRESET_FIELDS]
+          : [
+              { ...MANDATORY_EAN_FORMAT_FIELD, id: `ean_${Date.now()}` },
+              {
+                id: `fld_brand_${Date.now()}`,
+                key: 'brand',
+                label: 'Brand',
+                type: 'text',
+                required: true,
+                placeholder: 'e.g. Samsung, Apple, Sony, LG',
+                sampleValue: 'Samsung',
+                group: 'identity',
+              },
+              {
+                id: `fld_name_${Date.now()}`,
+                key: 'product_name',
+                label: 'Product Name',
+                type: 'text',
+                required: true,
+                placeholder: 'Enter product title',
+                sampleValue: `${selectedCat.name} Model`,
+                group: 'identity',
+              },
+              {
+                id: `fld_part_${Date.now()}`,
+                key: 'part_number',
+                label: 'Model / Part Number',
+                type: 'text',
+                required: true,
+                placeholder: 'e.g. MODEL-2026',
+                sampleValue: 'MODEL-2026',
+                group: 'identity',
+              },
+              {
+                id: `fld_warranty_${Date.now()}`,
+                key: 'warranty_info',
+                label: 'Warranty Info',
+                type: 'text',
+                required: true,
+                placeholder: 'e.g. 1 Year Manufacturer Warranty',
+                sampleValue: '1 Year Manufacturer Warranty',
+                group: 'compliance',
+              },
+            ]
+      );
+    } else if (isTvSelected) {
       setFmtCategoryId('tvs_accessories');
       setFmtCustomCatName('Smart TVs & Media');
       setFmtSubCategoryId('4k_qled_oled_tv');
@@ -834,10 +912,10 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
             <span>Open Format</span>
           </button>
 
-          {isSuperAdmin && (
+          {canManageFormats && (
             <button
               type="button"
-              onClick={() => handleOpenCreateFormat('television')}
+              onClick={() => handleOpenCreateFormat('selected')}
               className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" />
@@ -870,7 +948,19 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
       {activeView === 'formats' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs divide-y divide-slate-100 overflow-hidden">
           {categoryFormats.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-500">No formats created.</div>
+            <div className="p-6 text-center space-y-3">
+              <div className="text-xs text-slate-500">No formats created yet.</div>
+              {canManageFormats && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreateFormat('selected')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create New Format</span>
+                </button>
+              )}
+            </div>
           ) : (
             categoryFormats.map((format) => (
               <div
@@ -893,7 +983,7 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {!isSuperAdmin && (
+                  {!canManageFormats && (
                     <button
                       type="button"
                       onClick={() => handleOpenUploadModalForCategory(format.categoryId, format.subCategoryId)}
@@ -903,7 +993,7 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
                     </button>
                   )}
 
-                  {isSuperAdmin && (
+                  {canManageFormats && (
                     <>
                       <button
                         type="button"

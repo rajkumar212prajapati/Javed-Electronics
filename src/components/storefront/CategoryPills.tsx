@@ -1,12 +1,8 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { ProductCategory } from '../../types';
-import { renderCategoryIconByName } from '../admin/CategoryMasterManager';
 import { getVisibleSortedCategories } from '../../services/categoryCatalogService';
-import { isStorefrontVisibleProduct } from '../../utils/productVisibility';
-import { isProductAvailableInOutlets } from '../../utils/locationServiceability';
 import {
-  LayoutGrid,
   Tag,
   Plus,
   Check,
@@ -16,7 +12,6 @@ import {
 export const CategoryPills: React.FC = () => {
   const {
     categories,
-    products,
     selectedCategory,
     setSelectedCategory,
     selectedSubCategory,
@@ -25,11 +20,7 @@ export const CategoryPills: React.FC = () => {
     addCategory,
     isAuthenticated,
     currentRole,
-    customerLocation,
-    locationServiceability,
   } = useStore();
-  const hasLocationFilter = Boolean(customerLocation);
-  const serviceableOutletIds = locationServiceability.serviceableOutletIds;
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [customCatInput, setCustomCatInput] = useState('');
   const [customFeedback, setCustomFeedback] = useState<string | null>(null);
@@ -106,26 +97,19 @@ export const CategoryPills: React.FC = () => {
         >
           {visibleCategories.map((cat) => {
             const isSelected = selectedCategory === cat.id;
-            const itemCount = products.filter(
-              (p) =>
-                isStorefrontVisibleProduct(p) &&
-                isProductAvailableInOutlets(p, serviceableOutletIds, hasLocationFilter) &&
-                p.categoryId === cat.id
-            ).length;
-            const subCount = (cat.subCategories || []).length;
 
             return (
               <button
                 key={cat.id}
                 type="button"
                 onClick={() => handleCategoryClick(cat.id)}
-                className={`group w-[118px] sm:w-[142px] md:w-[152px] shrink-0 snap-start rounded-2xl border p-2 sm:p-2.5 text-center transition-all cursor-pointer flex flex-col items-center justify-between ${
+                className={`group w-[118px] sm:w-[142px] md:w-[152px] shrink-0 snap-start rounded-xl border p-2 text-center transition-colors cursor-pointer flex flex-col items-center ${
                   isSelected
-                    ? 'bg-blue-50/80 border-blue-600 ring-2 ring-blue-500/20 shadow-xs'
-                    : 'bg-slate-50/70 hover:bg-white border-slate-200/90 hover:border-blue-300 hover:shadow-sm'
+                    ? 'bg-slate-900 border-slate-900 text-white'
+                    : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-900 hover:border-slate-300'
                 }`}
               >
-                <div className="w-full aspect-[4/3] rounded-xl overflow-hidden bg-white border border-slate-200/70 mb-2 relative flex items-center justify-center">
+                <div className="w-full aspect-[4/3] rounded-lg overflow-hidden bg-slate-100 mb-2 flex items-center justify-center">
                   {cat.imageUrl ? (
                     <img
                       src={cat.imageUrl}
@@ -133,27 +117,19 @@ export const CategoryPills: React.FC = () => {
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   ) : (
-                    <div className="text-indigo-600">
-                      {renderCategoryIconByName(cat.iconName, 'w-7 h-7')}
-                    </div>
+                    <span className="text-sm font-bold uppercase text-slate-500">
+                      {cat.name.slice(0, 2)}
+                    </span>
                   )}
-                  <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-lg bg-white/90 backdrop-blur-xs text-indigo-600 shadow-2xs flex items-center justify-center">
-                    {renderCategoryIconByName(cat.iconName, 'w-3.5 h-3.5')}
-                  </span>
                 </div>
 
-                <div className="w-full min-w-0">
-                  <h3
-                    className={`text-xs font-extrabold truncate ${
-                      isSelected ? 'text-blue-700' : 'text-slate-900 group-hover:text-blue-600'
-                    }`}
-                  >
-                    {cat.name}
-                  </h3>
-                  <p className="text-[10px] font-semibold text-slate-500 truncate mt-0.5">
-                    {subCount > 0 ? `${subCount} Subcategories` : `${itemCount} Items`}
-                  </p>
-                </div>
+                <h3
+                  className={`w-full text-xs font-semibold truncate ${
+                    isSelected ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {cat.name}
+                </h3>
               </button>
             );
           })}
@@ -164,14 +140,13 @@ export const CategoryPills: React.FC = () => {
           <button
             type="button"
             onClick={() => handleCategoryClick('all')}
-            className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               selectedCategory === 'all'
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? 'bg-slate-900 text-white'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>All Products</span>
+            All Products
           </button>
 
           {selectedCategory !== 'all' && currentSubCategories.length > 0 && (

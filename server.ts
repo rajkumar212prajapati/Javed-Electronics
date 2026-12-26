@@ -44,11 +44,44 @@ import type { DeviceActor } from './src/server/deviceService.ts';
 import { whatsappCrmService } from './src/server/whatsappCrmService.ts';
 import type { WhatsAppActor } from './src/server/whatsappCrmService.ts';
 import * as complianceService from './src/server/complianceService.ts';
+import {
+  loadStoreBranding,
+  rollbackStoreBranding,
+  saveStoreBranding,
+} from './src/server/storeBrandingRepo.ts';
+import {
+  OPS_COLLECTIONS,
+  PUBLIC_OPS_COLLECTIONS,
+  deleteOpsRecord,
+  listOpsCollection,
+  loadOpsBootstrap,
+  resolveOpsCollectionKey,
+  upsertOpsCollectionMany,
+  upsertOpsRecord,
+} from './src/server/operationsSupabaseRepo.ts';
+import type { OpsCollectionKey } from './src/server/operationsSupabaseRepo.ts';
 import * as supportInquiryService from './src/server/supportInquiryService.ts';
 import { darkStoreService } from './src/server/darkStoreService.ts';
 import type { ExpansionActor } from './src/server/darkStoreService.ts';
 import { generateExpansionReport } from './src/server/darkStoreExports.ts';
 import type { ExpansionReportType } from './src/types/darkStoreExpansion.ts';
+import {
+  customerRecordToProfile,
+  repoAuthenticateCustomer,
+  repoCreateCustomer,
+  repoDeleteBrand,
+  repoDeleteCategory,
+  repoDeleteProduct,
+  repoFindCustomerByEmailOrPhone,
+  repoListBrands,
+  repoListCategories,
+  repoListCustomers,
+  repoListProducts,
+  repoSyncAllBrands,
+  repoUpsertBrand,
+  repoUpsertCategory,
+  repoUpsertProduct,
+} from './src/server/catalogCustomerSupabaseRepo.ts';
 import { affiliateService } from './src/server/affiliateService.ts';
 import type { AffiliateActor } from './src/server/affiliateService.ts';
 import { generateAffiliateReport } from './src/server/affiliateExports.ts';
@@ -6420,8 +6453,211 @@ if (process.env.WHATSAPP_TEST_ISOLATED === '1' || process.env.RBAC_TEST_MODE ===
 // ============================================================================
 const complianceWriteLimiter = createRateLimiter(60, 15 * 60 * 1000);
 
-app.get('/api/compliance/public-profile', (_req, res) => {
-  return res.json({ ok: true, profile: complianceService.getPublicComplianceProfile() });
+// STORE BRANDING & FOOTER SETTINGS APIs (Supabase-backed with local fallback)
+app.get('/api/store/branding', async (_req, res) => {
+  try {
+    const data = await loadStoreBranding();
+    return res.json({ ok: true, settings: data.settings, persistenceMode: data.persistenceMode });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Unable to load store branding.' });
+  }
+});
+
+app.get('/api/admin/store/branding', requireRbacPermission('system_settings', 'view'), async (_req, res) => {
+  try {
+    const data = await loadStoreBranding();
+    return res.json({
+      ok: true,
+      settings: data.settings,
+      history: data.history,
+      persistenceMode: data.persistenceMode,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Unable to load admin store branding.' });
+  }
+});
+
+app.put('/api/admin/store/branding', requireRbacPermission('system_settings', 'configure'), async (req, res) => {
+  try {
+    const actor = getLegalActorFromRequest(req);
+    const body = (req.body || {}) as { settings?: Record<string, unknown>; reason?: string };
+    const patch = body.settings && typeof body.settings === 'object' ? body.settings : req.body || {};
+    const reason = typeof body.reason === 'string' && body.reason.trim()
+      ? body.reason.trim()
+      : 'Updated store branding & footer settings';
+    const result = await saveStoreBranding(patch, actor.name || 'Super Admin', reason);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    appendServerAuditLog({
+      userId: actor.id,
+      userName: actor.name,
+      role: actor.role,
+      eventType: 'config_change',
+      action: 'store_branding.updated',
+      module: 'system_settings',
+      ipAddress: getClientIp(req),
+      status: 'success',
+      detail: `Updated store branding settings v${result.settings.version} (mode=${result.persistenceMode})`,
+    });
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Unable to save store branding.' });
+  }
+});
+
+app.post('/api/admin/store/branding/rollback', requireRbacPermission('system_settings', 'configure'), async (req, res) => {
+  try {
+    const actor = getLegalActorFromRequest(req);
+    const version = Number(req.body?.version);
+    if (!Number.isFinite(version) || version < 1) {
+      return res.status(400).json({ ok: false, error: 'Valid branding version number is required.' });
+    }
+    const result = await rollbackStoreBranding(version, actor.name || 'Super Admin');
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    appendServerAuditLog({
+      userId: actor.id,
+      userName: actor.name,
+      role: actor.role,
+      eventType: 'config_change',
+      action: 'store_branding.rollback',
+      module: 'system_settings',
+      ipAddress: getClientIp(req),
+      status: 'success',
+      detail: `Rolled back store branding to v${version} (new version v${result.settings.version})`,
+    });
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Unable to rollback store branding.' });
+  }
+});
+
+app.get('/api/compliance/public-profile', async (_req, res) => {
+  const profile = await complianceService.getPublicComplianceProfileAsync();
+  return res.json({ ok: true, profile });
+});
+
+// ============================================================================
+// UNIFIED OPERATIONS, OUTLETS, SELLERS, SUPPLIERS, WMS, MOTHER HUB & COMMERCE
+// ============================================================================
+const OPS_VIEW_CHECKS: Array<{ module: RbacModuleId; action: PermissionAction }> = [
+  { module: 'admin_overview', action: 'view' },
+  { module: 'outlets', action: 'view' },
+  { module: 'warehouse_wms', action: 'view' },
+  { module: 'inventory', action: 'view' },
+  { module: 'vendor_portal', action: 'view' },
+  { module: 'orders', action: 'view' },
+  { module: 'dispatch', action: 'view' },
+  { module: 'finance', action: 'view' },
+  { module: 'returns_refunds', action: 'view' },
+  { module: 'marketing_studio', action: 'view' },
+  { module: 'system_settings', action: 'view' },
+];
+
+const OPS_EDIT_CHECKS: Array<{ module: RbacModuleId; action: PermissionAction }> = [
+  { module: 'outlets', action: 'edit' },
+  { module: 'outlets', action: 'configure' },
+  { module: 'warehouse_wms', action: 'edit' },
+  { module: 'inventory', action: 'edit' },
+  { module: 'vendor_portal', action: 'edit' },
+  { module: 'orders', action: 'edit' },
+  { module: 'dispatch', action: 'edit' },
+  { module: 'finance', action: 'edit' },
+  { module: 'returns_refunds', action: 'edit' },
+  { module: 'marketing_studio', action: 'edit' },
+  { module: 'system_settings', action: 'configure' },
+];
+
+app.get('/api/ops/bootstrap/public', async (_req, res) => {
+  try {
+    const data = await loadOpsBootstrap(PUBLIC_OPS_COLLECTIONS);
+    // Filter public outlets to active storefront records & reviews to approved
+    const outlets = (data.collections.outlets || []).filter(
+      (o) => o.isActive !== false && o.status !== 'inactive' && o.status !== 'suspended'
+    );
+    const reviews = (data.collections.productReviews || []).filter(
+      (r) => !r.status || r.status === 'approved' || r.status === 'published'
+    );
+    return res.json({
+      ok: true,
+      persistenceMode: data.persistenceMode,
+      collections: {
+        outlets,
+        ownershipModels: data.collections.ownershipModels || [],
+        pickupCounters: data.collections.pickupCounters || [],
+        coupons: data.collections.coupons || [],
+        productReviews: reviews,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Unable to load public store data.' });
+  }
+});
+
+app.get('/api/admin/ops/bootstrap', requireRbacAnyPermission(OPS_VIEW_CHECKS), async (_req, res) => {
+  try {
+    const allKeys = Object.keys(OPS_COLLECTIONS) as OpsCollectionKey[];
+    const data = await loadOpsBootstrap(allKeys);
+    return res.json({ ok: true, persistenceMode: data.persistenceMode, collections: data.collections });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, error: err?.message || 'Unable to load operations data.' });
+  }
+});
+
+// Standalone Suppliers CRUD endpoints (convenience aliases over suppliers table)
+app.get('/api/admin/suppliers', requireRbacAnyPermission(OPS_VIEW_CHECKS), async (_req, res) => {
+  const data = await listOpsCollection('suppliers');
+  return res.json({ ok: true, suppliers: data.items, persistenceMode: data.persistenceMode });
+});
+
+app.put('/api/admin/suppliers/:id', requireRbacAnyPermission(OPS_EDIT_CHECKS), async (req, res) => {
+  const actor = getLegalActorFromRequest(req);
+  const result = await upsertOpsRecord('suppliers', String(req.params.id || ''), req.body || {}, actor.name || 'Admin');
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.delete('/api/admin/suppliers/:id', requireRbacAnyPermission(OPS_EDIT_CHECKS), async (req, res) => {
+  const result = await deleteOpsRecord('suppliers', String(req.params.id || ''));
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json(result);
+});
+
+app.get('/api/admin/ops/:collection', requireRbacAnyPermission(OPS_VIEW_CHECKS), async (req, res) => {
+  const key = resolveOpsCollectionKey(String(req.params.collection || ''));
+  if (!key) return res.status(404).json({ ok: false, error: 'Unknown operations collection.' });
+  const data = await listOpsCollection(key);
+  return res.json({ ok: true, collection: key, items: data.items, persistenceMode: data.persistenceMode });
+});
+
+app.put('/api/admin/ops/:collection', requireRbacAnyPermission(OPS_EDIT_CHECKS), async (req, res) => {
+  const key = resolveOpsCollectionKey(String(req.params.collection || ''));
+  if (!key) return res.status(404).json({ ok: false, error: 'Unknown operations collection.' });
+  const actor = getLegalActorFromRequest(req);
+  const items = Array.isArray(req.body?.items) ? req.body.items : Array.isArray(req.body) ? req.body : null;
+  if (!items) return res.status(400).json({ ok: false, error: 'Expected { items: [...] } array body.' });
+  const result = await upsertOpsCollectionMany(key, items, actor.name || 'Admin');
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, collection: key, count: result.count, persistenceMode: result.persistenceMode });
+});
+
+app.put('/api/admin/ops/:collection/:id', requireRbacAnyPermission(OPS_EDIT_CHECKS), async (req, res) => {
+  const key = resolveOpsCollectionKey(String(req.params.collection || ''));
+  if (!key) return res.status(404).json({ ok: false, error: 'Unknown operations collection.' });
+  const actor = getLegalActorFromRequest(req);
+  const result = await upsertOpsRecord(key, String(req.params.id || ''), req.body || {}, actor.name || 'Admin');
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, collection: key, item: result.item, persistenceMode: result.persistenceMode });
+});
+
+app.delete('/api/admin/ops/:collection/:id', requireRbacAnyPermission(OPS_EDIT_CHECKS), async (req, res) => {
+  const key = resolveOpsCollectionKey(String(req.params.collection || ''));
+  if (!key) return res.status(404).json({ ok: false, error: 'Unknown operations collection.' });
+  const result = await deleteOpsRecord(key, String(req.params.id || ''));
+  if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+  return res.json({ ok: true, collection: key, persistenceMode: result.persistenceMode });
 });
 
 app.get('/api/compliance/integrations', (_req, res) => {
@@ -6622,14 +6858,18 @@ app.post('/api/compliance/reviews/report', complianceWriteLimiter, (req, res) =>
 });
 
 // ADMIN RBAC-PROTECTED COMPLIANCE GOVERNANCE ROUTES
-app.get('/api/admin/compliance/profile', requireRbacPermission('legal_compliance', 'view'), (_req, res) => {
-  return res.json({ ok: true, profile: complianceService.getPublicComplianceProfile() });
+app.get('/api/admin/compliance/profile', requireRbacPermission('legal_compliance', 'view'), async (_req, res) => {
+  const profile = await complianceService.getPublicComplianceProfileAsync();
+  return res.json({ ok: true, profile });
 });
 
-app.put('/api/admin/compliance/profile', requireRbacPermission('legal_compliance', 'configure'), (req, res) => {
+app.put('/api/admin/compliance/profile', requireRbacPermission('legal_compliance', 'configure'), async (req, res) => {
   try {
     const actor = getLegalActorFromRequest(req);
-    const profile = complianceService.updateBusinessComplianceProfile(req.body || {}, actor);
+    const { profile, persistenceMode } = await complianceService.updateBusinessComplianceProfileAsync(
+      req.body || {},
+      actor
+    );
     appendServerAuditLog({
       userId: actor.id,
       userName: actor.name,
@@ -6639,9 +6879,9 @@ app.put('/api/admin/compliance/profile', requireRbacPermission('legal_compliance
       module: 'legal_compliance',
       ipAddress: getClientIp(req),
       status: 'success',
-      detail: `Updated verified Business Identity & Grievance Officer profile (BusinessVerified=${profile.isBusinessIdentityVerified}, OfficerVerified=${profile.isGrievanceOfficerVerified})`,
+      detail: `Updated verified Business Identity & Grievance Officer profile (BusinessVerified=${profile.isBusinessIdentityVerified}, OfficerVerified=${profile.isGrievanceOfficerVerified}, mode=${persistenceMode})`,
     });
-    return res.json({ ok: true, profile });
+    return res.json({ ok: true, profile, persistenceMode });
   } catch (err: any) {
     return res.status(400).json({ ok: false, error: err?.message || 'Unable to update compliance profile.' });
   }
@@ -9753,19 +9993,25 @@ app.post('/api/auth/firebase-phone/customer-login', adminAuthLimiter, async (req
     return res.status(verification.status).json({ ok: false, error: verification.error });
   }
 
+  const remoteCustomerRes = await repoFindCustomerByEmailOrPhone(undefined, verification.mobile10);
+  const remoteCustomer = remoteCustomerRes.status === 'ok' ? remoteCustomerRes.data : null;
+
   const matched = INITIAL_ACCOUNTS.find((acc) => {
     if (acc.role !== 'customer') return false;
     return extractIndian10Digits(acc.phone) === verification.mobile10;
   });
 
-  if (matched && (matched.isActive === false || (matched.accountStatus && matched.accountStatus !== 'active'))) {
+  if (remoteCustomer && (remoteCustomer.isActive === false || remoteCustomer.approvalStatus === 'suspended')) {
+    return res.status(403).json({ ok: false, error: 'Customer account is not active.' });
+  }
+  if (!remoteCustomer && matched && (matched.isActive === false || (matched.accountStatus && matched.accountStatus !== 'active'))) {
     return res.status(403).json({ ok: false, error: 'Customer account is not active.' });
   }
 
   const subject: ServerOrderSubject = {
-    id: matched?.id || `fb_${verification.firebaseUid}`,
-    name: matched?.name || String(body.displayName || 'Verified Customer').trim().slice(0, 80),
-    email: matched?.email || `${verification.mobile10}@phone.jemart.local`,
+    id: remoteCustomer?.id || matched?.id || `fb_${verification.firebaseUid}`,
+    name: remoteCustomer?.name || matched?.name || String(body.displayName || 'Verified Customer').trim().slice(0, 80),
+    email: remoteCustomer?.email || matched?.email || `${verification.mobile10}@phone.jemart.local`,
     phone: verification.mobile10,
     role: 'customer',
     isAuthenticated: true,
@@ -9796,6 +10042,282 @@ app.post('/api/auth/firebase-phone/customer-login', adminAuthLimiter, async (req
     phoneNumberE164: verification.phoneNumberE164,
     firebaseUid: verification.firebaseUid,
     subject,
+  });
+});
+
+// ============================================================================
+// CATALOG (CATEGORIES, BRANDS, PRODUCTS) & CUSTOMER ACCOUNT PERSISTENCE API
+// Backed by Supabase PostgreSQL (public.categories, public.brands, public.products,
+// public.user_profiles). Graceful unavailable mode when tables aren't migrated.
+// ============================================================================
+
+function formatCatalogDbError(raw: string): string {
+  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+  return isProd ? 'Unable to save data to database right now. Please try again.' : raw;
+}
+
+function canViewUnpublishedCatalog(req: express.Request): boolean {
+  const subject = resolveServerRbacSubject(req);
+  if (!subject) return false;
+  if (subject.role === 'super_admin') return true;
+  return evaluateAccess(subject, 'catalogue', 'view', serverRbacRoles).allowed;
+}
+
+app.get('/api/catalog/bootstrap', async (req, res) => {
+  try {
+    const includeAll = canViewUnpublishedCatalog(req);
+    const [catRes, brandRes, prodRes] = await Promise.all([
+      repoListCategories(includeAll),
+      repoListBrands(includeAll),
+      repoListProducts(includeAll),
+    ]);
+    const anySupabase = catRes.status === 'ok' || brandRes.status === 'ok' || prodRes.status === 'ok';
+    return res.json({
+      ok: true,
+      persistenceMode: anySupabase ? 'supabase' : 'unavailable',
+      categories: catRes.status === 'ok' ? catRes.data : null,
+      brands: brandRes.status === 'ok' ? brandRes.data : null,
+      products: prodRes.status === 'ok' ? prodRes.data : null,
+    });
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Failed to load catalog.' });
+  }
+});
+
+app.get('/api/catalog/categories', async (req, res) => {
+  const r = await repoListCategories(canViewUnpublishedCatalog(req));
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', categories: r.status === 'ok' ? r.data : null });
+});
+
+app.get('/api/catalog/brands', async (req, res) => {
+  const r = await repoListBrands(canViewUnpublishedCatalog(req));
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', brands: r.status === 'ok' ? r.data : null });
+});
+
+app.get('/api/catalog/products', async (req, res) => {
+  const r = await repoListProducts(canViewUnpublishedCatalog(req));
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', products: r.status === 'ok' ? r.data : null });
+});
+
+// Admin Category CRUD
+app.post('/api/admin/catalog/categories', requireRbacPermission('catalogue', 'create'), async (req, res) => {
+  const r = await repoUpsertCategory(req.body || {});
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.status(201).json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', category: r.status === 'ok' ? r.data : req.body });
+});
+
+app.put('/api/admin/catalog/categories/:id', requireRbacPermission('catalogue', 'edit'), async (req, res) => {
+  const payload = { ...(req.body || {}), id: String(req.params.id) };
+  const r = await repoUpsertCategory(payload);
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', category: r.status === 'ok' ? r.data : payload });
+});
+
+app.delete('/api/admin/catalog/categories/:id', requireRbacPermission('catalogue', 'delete'), async (req, res) => {
+  const r = await repoDeleteCategory(String(req.params.id));
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', deletedId: String(req.params.id) });
+});
+
+// Admin Brand CRUD + full list sync (HomepageLayoutManager)
+app.put('/api/admin/catalog/brands', requireRbacPermission('catalogue', 'edit'), async (req, res) => {
+  const brands = Array.isArray(req.body?.brands) ? req.body.brands : [];
+  const r = await repoSyncAllBrands(brands);
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', brands: r.status === 'ok' ? r.data : brands });
+});
+
+app.post('/api/admin/catalog/brands', requireRbacPermission('catalogue', 'create'), async (req, res) => {
+  const r = await repoUpsertBrand(req.body || {});
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.status(201).json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', brand: r.status === 'ok' ? r.data : req.body });
+});
+
+app.put('/api/admin/catalog/brands/:id', requireRbacPermission('catalogue', 'edit'), async (req, res) => {
+  const payload = { ...(req.body || {}), id: String(req.params.id) };
+  const r = await repoUpsertBrand(payload);
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', brand: r.status === 'ok' ? r.data : payload });
+});
+
+app.delete('/api/admin/catalog/brands/:id', requireRbacPermission('catalogue', 'delete'), async (req, res) => {
+  const r = await repoDeleteBrand(String(req.params.id));
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', deletedId: String(req.params.id) });
+});
+
+// Admin Product CRUD
+app.post('/api/admin/catalog/products', requireRbacPermission('catalogue', 'create'), async (req, res) => {
+  const r = await repoUpsertProduct(req.body || {});
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.status(201).json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', product: r.status === 'ok' ? r.data : req.body });
+});
+
+app.put('/api/admin/catalog/products/:id', requireRbacPermission('catalogue', 'edit'), async (req, res) => {
+  const payload = { ...(req.body || {}), id: String(req.params.id) };
+  const r = await repoUpsertProduct(payload);
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', product: r.status === 'ok' ? r.data : payload });
+});
+
+app.delete('/api/admin/catalog/products/:id', requireRbacPermission('catalogue', 'delete'), async (req, res) => {
+  const r = await repoDeleteProduct(String(req.params.id));
+  if (r.status === 'error') return res.status(500).json({ ok: false, error: formatCatalogDbError(r.error) });
+  return res.json({ ok: true, persistenceMode: r.status === 'ok' ? 'supabase' : 'unavailable', deletedId: String(req.params.id) });
+});
+
+// Customer Registration, Login & Admin Directory
+app.post('/api/customers/register', adminAuthLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  const rawEmail = String(body.email || '').trim().toLowerCase();
+  const phone = String(body.phone || '').trim();
+  const password = String(body.password || '');
+  const phone10 = extractIndian10Digits(phone);
+
+  if (name.length < 2) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid full name.' });
+  }
+  if (phone10.length < 10) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid 10-digit mobile number.' });
+  }
+  const email = rawEmail || `${phone10}@phone.jemart.local`;
+  if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid email address.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ ok: false, error: 'Password must be at least 6 characters.' });
+  }
+
+  const existing = await repoFindCustomerByEmailOrPhone(rawEmail || undefined, phone);
+  if (existing.status === 'ok' && existing.data) {
+    return res.status(409).json({
+      ok: false,
+      error: 'An account with this email ID or mobile number already exists.',
+    });
+  }
+  if (existing.status === 'error') {
+    return res.status(500).json({ ok: false, error: formatCatalogDbError(existing.error) });
+  }
+
+  const created = await repoCreateCustomer({
+    id: body.id ? String(body.id) : undefined,
+    name,
+    email,
+    phone,
+    isMobileOnWhatsapp: Boolean(body.isMobileOnWhatsapp),
+    whatsappNumber: body.whatsappNumber ? String(body.whatsappNumber) : undefined,
+    password,
+    state: body.state ? String(body.state) : undefined,
+    district: body.district ? String(body.district) : undefined,
+    city: body.city ? String(body.city) : undefined,
+    pincode: body.pincode ? String(body.pincode) : undefined,
+    addressLine: body.addressLine ? String(body.addressLine) : undefined,
+  });
+
+  if (created.status === 'unavailable') {
+    return res.json({ ok: true, persistenceMode: 'unavailable' });
+  }
+  if (created.status === 'error') {
+    if (created.code === '23505') {
+      return res.status(409).json({ ok: false, error: 'An account with this email ID already exists.' });
+    }
+    return res.status(500).json({ ok: false, error: formatCatalogDbError(created.error) });
+  }
+
+  const customer = created.data;
+  const profile = customerRecordToProfile(customer);
+  const subject: ServerOrderSubject = {
+    id: customer.id,
+    name: customer.name,
+    email: customer.email,
+    phone: extractIndian10Digits(customer.phone) || customer.phone,
+    role: 'customer',
+    isAuthenticated: true,
+    isActive: true,
+    adminApprovalStatus: 'approved',
+  };
+  const token = issueRbacBearerToken(subject);
+  setCrossSubdomainSessionCookie(req, res, token);
+
+  return res.status(201).json({
+    ok: true,
+    persistenceMode: 'supabase',
+    customer,
+    user: profile,
+    token,
+  });
+});
+
+app.post('/api/customers/login', adminAuthLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const identifier = String(req.body?.identifier || req.body?.email || req.body?.phone || '').trim();
+  const password = String(req.body?.password || '');
+  if (!identifier || !password) {
+    return res.status(400).json({ ok: false, error: 'Email/mobile and password are required.' });
+  }
+
+  const authRes = await repoAuthenticateCustomer(identifier, password);
+  if (authRes.status === 'unavailable') {
+    return res.json({ ok: false, persistenceMode: 'unavailable', error: 'Database authentication not configured.' });
+  }
+  if (authRes.status === 'error') {
+    return res.status(500).json({ ok: false, error: formatCatalogDbError(authRes.error) });
+  }
+  if (!authRes.data.ok) {
+    return res.status(401).json({ ok: false, persistenceMode: 'supabase', error: authRes.data.error });
+  }
+
+  const customer = authRes.data.customer;
+  const profile = customerRecordToProfile(customer);
+  const subject: ServerOrderSubject = {
+    id: customer.id,
+    name: customer.name,
+    email: customer.email,
+    phone: extractIndian10Digits(customer.phone) || customer.phone,
+    role: 'customer',
+    isAuthenticated: true,
+    isActive: true,
+    adminApprovalStatus: 'approved',
+  };
+  const token = issueRbacBearerToken(subject);
+  setCrossSubdomainSessionCookie(req, res, token);
+
+  return res.json({
+    ok: true,
+    persistenceMode: 'supabase',
+    customer,
+    user: profile,
+    token,
+  });
+});
+
+app.get('/api/admin/customers', async (req, res) => {
+  const subject = resolveServerRbacSubject(req);
+  if (!subject) {
+    return res.status(401).json({ ok: false, error: 'Authentication required.' });
+  }
+  const canRead =
+    subject.role === 'super_admin' ||
+    evaluateAccess(subject, 'rbac_security', 'view', serverRbacRoles).allowed ||
+    evaluateAccess(subject, 'whatsapp_crm', 'view', serverRbacRoles).allowed;
+  if (!canRead) {
+    return res.status(403).json({ ok: false, error: 'Permission denied to view customer directory.' });
+  }
+
+  const limit = req.query.limit ? Number(req.query.limit) : 500;
+  const listRes = await repoListCustomers(limit);
+  if (listRes.status === 'error') {
+    return res.status(500).json({ ok: false, error: formatCatalogDbError(listRes.error) });
+  }
+  return res.json({
+    ok: true,
+    persistenceMode: listRes.status === 'ok' ? 'supabase' : 'unavailable',
+    customers: listRes.status === 'ok' ? listRes.data : [],
   });
 });
 

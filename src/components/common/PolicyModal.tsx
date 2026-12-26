@@ -149,8 +149,15 @@ export const PolicyModal: React.FC = () => {
         .catch(() => {});
     }
 
+    const onProfileUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<BusinessComplianceProfile>).detail;
+      if (active && detail) setComplianceProfile(detail);
+    };
+    window.addEventListener('jemart:compliance-profile-updated', onProfileUpdated);
+
     return () => {
       active = false;
+      window.removeEventListener('jemart:compliance-profile-updated', onProfileUpdated);
     };
   }, [activeModal, selectedPolicyType, isAuthenticated, currentUser?.id]);
 

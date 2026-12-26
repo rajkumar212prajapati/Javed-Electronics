@@ -72,13 +72,16 @@ export interface AutoplaySilentVideoProps {
   poster?: string;
   alt?: string;
   className?: string;
+  /** Plays forward to the end, smoothly reverses back to the start, and repeats endlessly. */
+  boomerang?: boolean;
 }
 
 /**
  * Control-free, continuously looping, muted autoplay video.
- * - Never renders play, pause, forward, rewind, seekbar, or playback buttons.
+ * - Never renders play, pause, forward, rewind, seekbar, audio, or stop buttons.
+ * - Supports optional boomerang (forward <-> reverse) endless loop for product reels.
  * - Uses pointer-events-none so clicking anywhere on the video passes directly
- *   to the parent card or banner container (redirecting to the product page).
+ *   to the parent card or gallery container.
  * - Falls back gracefully to the poster image if the video source fails.
  */
 export const AutoplaySilentVideo: React.FC<AutoplaySilentVideoProps> = ({
@@ -86,24 +89,104 @@ export const AutoplaySilentVideo: React.FC<AutoplaySilentVideoProps> = ({
   poster,
   alt = 'Product Video',
   className = 'w-full h-full object-cover',
+  boomerang = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const reversingRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
+  const lastTsRef = useRef<number>(0);
   const [hasError, setHasError] = useState(false);
 
   useEffect(() => {
     setHasError(false);
+    reversingRef.current = false;
     const el = videoRef.current;
     if (!el) return;
+
+    const cancelRaf = () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+
     el.muted = true;
     el.defaultMuted = true;
-    el.loop = true;
-    const playPromise = el.play();
-    if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch(() => {
-        // Ignore browser autoplay rejection if tab is backgrounded
-      });
+    el.volume = 0;
+    el.loop = !boomerang;
+
+    const startForward = () => {
+      cancelRaf();
+      reversingRef.current = false;
+      el.muted = true;
+      el.volume = 0;
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          // Ignore browser autoplay rejection if tab is backgrounded
+        });
+      }
+    };
+
+    const stepReverse = (ts: number) => {
+      if (!reversingRef.current) return;
+      const prev = lastTsRef.current || ts;
+      lastTsRef.current = ts;
+      const dt = Math.min(0.05, Math.max(0.016, (ts - prev) / 1000));
+
+      if (!el.seeking) {
+        const nextTime = el.currentTime - dt;
+        if (nextTime <= 0.04) {
+          el.currentTime = 0;
+          startForward();
+          return;
+        }
+        el.currentTime = nextTime;
+      }
+      rafRef.current = requestAnimationFrame(stepReverse);
+    };
+
+    const startReverse = () => {
+      if (reversingRef.current) return;
+      if (!Number.isFinite(el.duration) || el.duration <= 0.15) {
+        el.currentTime = 0;
+        startForward();
+        return;
+      }
+      reversingRef.current = true;
+      el.pause();
+      lastTsRef.current = performance.now();
+      rafRef.current = requestAnimationFrame(stepReverse);
+    };
+
+    const handleTimeUpdate = () => {
+      if (!boomerang || reversingRef.current) return;
+      if (Number.isFinite(el.duration) && el.duration > 0.25 && el.currentTime >= el.duration - 0.08) {
+        startReverse();
+      }
+    };
+
+    const handleEnded = () => {
+      if (!boomerang) return;
+      startReverse();
+    };
+
+    if (boomerang) {
+      el.addEventListener('timeupdate', handleTimeUpdate);
+      el.addEventListener('ended', handleEnded);
     }
-  }, [src]);
+
+    startForward();
+
+    return () => {
+      cancelRaf();
+      reversingRef.current = false;
+      if (boomerang) {
+        el.removeEventListener('timeupdate', handleTimeUpdate);
+        el.removeEventListener('ended', handleEnded);
+      }
+    };
+  }, [src, boomerang]);
 
   if (hasError && poster) {
     return (
@@ -121,7 +204,7 @@ export const AutoplaySilentVideo: React.FC<AutoplaySilentVideoProps> = ({
       src={src}
       poster={poster}
       autoPlay
-      loop
+      loop={!boomerang}
       muted
       playsInline
       controls={false}
@@ -133,6 +216,7 @@ export const AutoplaySilentVideo: React.FC<AutoplaySilentVideoProps> = ({
       tabIndex={-1}
       onContextMenu={(e) => e.preventDefault()}
       onPause={(e) => {
+        if (reversingRef.current) return;
         const target = e.currentTarget;
         if (!target.ended) {
           target.play().catch(() => {});

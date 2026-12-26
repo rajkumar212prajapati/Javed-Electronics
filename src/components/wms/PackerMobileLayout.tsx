@@ -53,6 +53,7 @@ import {
   Product,
 } from '../../types';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { WmsSwapItemModal } from './WmsSwapItemModal';
 import { useStore } from '../../context/StoreContext';
 import { getProductEans, matchesProductEan } from '../../utils/ean';
 
@@ -179,10 +180,13 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
 }) => {
   const {
     products,
+    orders,
     settings,
     wmsPicklists: contextPicklists,
     updatePicklistItemQuantity,
     skipPicklistItem,
+    requestOrderItemSwap,
+    markOrderItemShortAndRefund,
     markPicklistPacked,
     pickupCounters,
     motherHubTots,
@@ -209,6 +213,11 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
   const [activeTab, setActiveTab] = useState<PackerTab>('modules');
   const [selectedModule, setSelectedModule] = useState<PackerModule>(null);
   const [inventoryOption, setInventoryOption] = useState<InventoryOptionType>(null);
+  const [swapTarget, setSwapTarget] = useState<{
+    orderId: string;
+    picklistId: string;
+    item: any;
+  } | null>(null);
 
   // Packer shift & duty status (Online vs Offline)
   const [isOnline, setIsOnline] = useState<boolean>(() => {
@@ -3947,10 +3956,10 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
           };
 
           const allItemsVerified = currentPickItems.every(
-            (i) => (i.quantityPicked || 0) >= i.quantityRequired
+            (i) => i.isShortMarked || (i.quantityPicked || 0) >= i.quantityRequired
           );
           const skippedItems = currentPickItems.filter(
-            (it) => it.skipped && (it.quantityPicked || 0) < it.quantityRequired
+            (it) => !it.isShortMarked && it.skipped && (it.quantityPicked || 0) < it.quantityRequired
           );
           const isCurrentItemSkipped =
             !!currentPickItem.skipped &&
@@ -4156,17 +4165,62 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                 </div>
               </div>
 
-              {/* Centered Skip SKU Button (Only if current item is not yet verified) */}
+              {/* Centered Skip SKU & Swap/Short Buttons (Only if current item is not yet verified) */}
               {!isCurrentItemPicked && (
-                <div className="flex justify-center pt-1">
-                  <button
-                    type="button"
-                    onClick={handleSkipSku}
-                    className="px-6 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold flex items-center gap-2 cursor-pointer transition shadow-2xs border border-slate-200"
-                  >
-                    <SkipForward className="w-4 h-4 text-slate-600" />
-                    <span>Skip SKU</span>
-                  </button>
+                <div className="space-y-2 pt-1">
+                  {(currentPickItem.isCustomerAdded ||
+                    currentPickItem.swappedFromSku ||
+                    currentPickItem.swapStatus === 'pending_customer' ||
+                    currentPickItem.isShortMarked) && (
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {currentPickItem.isCustomerAdded && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-extrabold uppercase">
+                          Added by Customer
+                        </span>
+                      )}
+                      {currentPickItem.swappedFromSku && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold uppercase">
+                          Swapped from {currentPickItem.swappedFromSku}
+                        </span>
+                      )}
+                      {currentPickItem.swapStatus === 'pending_customer' && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold uppercase">
+                          Swap Pending Customer
+                        </span>
+                      )}
+                      {currentPickItem.isShortMarked && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-extrabold uppercase">
+                          Marked Short
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div className="flex justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSkipSku}
+                      className="px-5 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold flex items-center gap-2 cursor-pointer transition shadow-2xs border border-slate-200"
+                    >
+                      <SkipForward className="w-4 h-4 text-slate-600" />
+                      <span>Skip SKU</span>
+                    </button>
+                    {!currentPickItem.isShortMarked && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSwapTarget({
+                            orderId: currentOutboundPicklist.orderId,
+                            picklistId: currentOutboundPicklist.id,
+                            item: currentPickItem,
+                          })
+                        }
+                        className="px-5 py-2.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-extrabold flex items-center gap-2 cursor-pointer transition shadow-2xs border border-amber-300"
+                      >
+                        <ArrowLeftRight className="w-4 h-4 text-amber-700" />
+                        <span>Swap / Short</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -7496,6 +7550,41 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
           setCameraSession(null);
         }}
       />
+
+      {swapTarget && (() => {
+        const linkedOrder = orders.find((o) => o.id === swapTarget.orderId);
+        const orderItem = linkedOrder?.items.find((i) => i.productId === swapTarget.item.productId);
+        const origPrice =
+          orderItem?.unitPrice ||
+          products.find((p) => p.id === swapTarget.item.productId)?.regularPrice ||
+          0;
+        const maxQty = Math.max(
+          1,
+          (swapTarget.item.quantityRequired || 1) - (swapTarget.item.quantityPicked || 0)
+        );
+        return (
+          <WmsSwapItemModal
+            orderId={swapTarget.orderId}
+            picklistId={swapTarget.picklistId}
+            picklistItem={swapTarget.item}
+            originalUnitPrice={origPrice}
+            maxQty={maxQty}
+            products={products}
+            actorName={activeOperator?.name || 'Packer'}
+            onClose={() => setSwapTarget(null)}
+            onRequestSwap={(params) => {
+              const res = requestOrderItemSwap(params);
+              if (res.success) showToast(res.message);
+              return res;
+            }}
+            onMarkShortRefund={(params) => {
+              const res = markOrderItemShortAndRefund(params);
+              if (res.success) showToast(res.message);
+              return res;
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

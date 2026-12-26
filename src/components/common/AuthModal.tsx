@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
-import { INDIAN_STATES_AND_UTS } from '../../utils/indiaStates';
 import {
   fetchPublishedLegalDocuments,
   submitUserLegalConsent,
@@ -20,14 +19,11 @@ import {
   AlertCircle,
   ArrowRight,
   ShoppingBag,
-  MessageCircle,
   Smartphone,
+  MapPin,
 } from 'lucide-react';
 import { FirebaseMobileVerificationBox } from './FirebaseMobileVerificationBox';
-import { FirebaseEmailVerificationBox } from './FirebaseEmailVerificationBox';
-import { useVerificationPolicy } from '../../services/verificationPolicyService';
 import type { VerifiedFirebasePhoneResult } from '../../services/firebasePhoneAuth';
-import type { VerifiedFirebaseEmailResult } from '../../services/firebaseEmailAuth';
 
 /**
  * Dedicated Customer Login & Customer Registration Page / Modal.
@@ -51,7 +47,6 @@ export const AuthModal: React.FC = () => {
   const [authMode, setAuthMode] = useState<'customer_login' | 'customer_register'>(
     authInitialMode === 'customer_register' ? 'customer_register' : 'customer_login'
   );
-  const { policy: verificationPolicy } = useVerificationPolicy();
   const [loginMethod, setLoginMethod] = useState<'password' | 'firebase_mobile'>('password');
   const [mobileLoginPhone, setMobileLoginPhone] = useState('');
   const [mobileLoginVerified, setMobileLoginVerified] = useState(false);
@@ -64,29 +59,14 @@ export const AuthModal: React.FC = () => {
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  // Customer Registration form fields & verification state
+  // Simplified Customer Registration form fields (verification & extra details moved to Profile page)
   const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regEmailVerified, setRegEmailVerified] = useState(false);
-  const [regEmailVerifiedLabel, setRegEmailVerifiedLabel] = useState<string | null>(null);
-  const [, setRegEmailProofToken] = useState<string | null>(null);
   const [regPhone, setRegPhone] = useState('');
-  const [regPhoneVerified, setRegPhoneVerified] = useState(false);
-  const [regPhoneE164, setRegPhoneE164] = useState<string | null>(null);
-  const [, setRegPhoneProofToken] = useState<string | null>(null);
-  const [isMobileOnWhatsapp, setIsMobileOnWhatsapp] = useState(false);
-  const [regWhatsappNumber, setRegWhatsappNumber] = useState('');
+  const [regCity, setRegCity] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [regCity, setRegCity] = useState('Nalasopara');
-  const [regState, setRegState] = useState('Maharashtra');
-  const [regDistrict, setRegDistrict] = useState('');
-  const [regPincode, setRegPincode] = useState('401209');
-  const [regAddress, setRegAddress] = useState('');
 
   // Mandatory Legal Terms & Privacy Policy consent state (ALWAYS unchecked by default)
   const [acceptedMandatoryTerms, setAcceptedMandatoryTerms] = useState(false);
-  // Optional Marketing & Promotional Alerts consent state (ALWAYS separate & unchecked by default)
-  const [acceptedMarketingConsent, setAcceptedMarketingConsent] = useState(false);
   const [mandatoryLegalDocs, setMandatoryLegalDocs] = useState<PublishedLegalDocumentView[]>([]);
   const [previewLegalDoc, setPreviewLegalDoc] = useState<PublishedLegalDocumentView | null>(null);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
@@ -104,7 +84,6 @@ export const AuthModal: React.FC = () => {
       setAuthMode(authInitialMode === 'customer_register' ? 'customer_register' : 'customer_login');
       setStatusMessage(null);
       setAcceptedMandatoryTerms(false);
-      setAcceptedMarketingConsent(false);
       fetchPublishedLegalDocuments({ mandatoryOnly: true, role: 'customer' })
         .then((docs) => setMandatoryLegalDocs(docs))
         .catch(() => {
@@ -120,12 +99,6 @@ export const AuthModal: React.FC = () => {
     setStatusMessage(null);
     setMobileLoginVerified(false);
     setMobileLoginE164(null);
-    setRegPhoneVerified(false);
-    setRegPhoneE164(null);
-    setRegPhoneProofToken(null);
-    setRegEmailVerified(false);
-    setRegEmailVerifiedLabel(null);
-    setRegEmailProofToken(null);
   };
 
   const switchAuthMode = (mode: 'customer_login' | 'customer_register') => {
@@ -237,13 +210,25 @@ export const AuthModal: React.FC = () => {
     }
   };
 
-  // Complete Customer Registration after real Firebase Email & Mobile verification
+  // Quick Customer Registration (OTP & email verification + extra details moved to Profile page)
   const handleCustomerRegisterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setStatusMessage(null);
 
-    if (!regName.trim() || !regEmail.trim() || !regPhone.trim() || !regPassword.trim()) {
-      setStatusMessage({ type: 'error', text: 'Please fill in all required registration fields.' });
+    if (!regName.trim() || !regPhone.trim() || !regCity.trim() || !regPassword.trim()) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Please fill in Customer Name, Mobile Number, City, and Password.',
+      });
+      return;
+    }
+
+    const phoneDigits = regPhone.replace(/\D/g, '');
+    if (phoneDigits.length < 10) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Please enter a valid 10-digit mobile number.',
+      });
       return;
     }
 
@@ -260,34 +245,11 @@ export const AuthModal: React.FC = () => {
       return;
     }
 
-    if (verificationPolicy.requireEmailVerification && !regEmailVerified) {
-      setStatusMessage({
-        type: 'error',
-        text: 'Please verify your email address via Firebase Email Verification before registering.',
-      });
-      return;
-    }
-
-    if (verificationPolicy.requireMobileVerification && !regPhoneVerified) {
-      setStatusMessage({
-        type: 'error',
-        text: 'Please verify your mobile number via Firebase SMS OTP before continuing.',
-      });
-      return;
-    }
-
     const res = registerCustomer({
-      name: regName,
-      email: regEmail,
-      phone: regPhone,
-      isMobileOnWhatsapp,
-      whatsappNumber: isMobileOnWhatsapp ? regPhone : regWhatsappNumber.trim() || undefined,
+      name: regName.trim(),
+      phone: regPhone.trim(),
+      city: regCity.trim(),
       password: regPassword,
-      state: regState,
-      district: regDistrict,
-      city: regCity,
-      pincode: regPincode,
-      addressLine: regAddress,
     });
 
     if (res.success) {
@@ -298,13 +260,17 @@ export const AuthModal: React.FC = () => {
           void submitUserLegalConsent({
             userId: res.user.id,
             userName: res.user.name,
-            userIdentifier: res.user.email || regEmail,
+            userIdentifier: res.user.phone || regPhone.trim(),
             userRole: res.user.role || 'customer',
             versionIds,
             explicitlyChecked: true,
-          }).catch(() => {
-            // If offline/transient failure, LegalConsentGateModal will prompt cleanly
-          });
+          })
+            .then(() => {
+              window.dispatchEvent(new CustomEvent('jemart:legal-consent-updated'));
+            })
+            .catch(() => {
+              // If offline/transient failure, LegalConsentGateModal will prompt cleanly
+            });
         }
         void recordUserGranularConsent({
           userId: res.user.id,
@@ -319,29 +285,14 @@ export const AuthModal: React.FC = () => {
           ),
           explicitlyChecked: true,
         }).catch(() => {});
-        if (acceptedMarketingConsent) {
-          void recordUserGranularConsent({
-            userId: res.user.id,
-            userRole: res.user.role || 'customer',
-            purpose: 'marketing_whatsapp',
-            isMandatory: false,
-            sourceForm: 'customer_registration_modal',
-            policyType: 'privacy',
-            policyVersionId: mandatoryLegalDocs.find((d) => d.documentType === 'privacy')?.versionId || null,
-            policyVersionLabel: String(
-              mandatoryLegalDocs.find((d) => d.documentType === 'privacy')?.versionNumber || '1.0'
-            ),
-            explicitlyChecked: true,
-          }).catch(() => {});
-        }
       }
       setStatusMessage({
         type: 'success',
-        text: `Email and mobile verified! Welcome, ${res.user?.name || regName}.`,
+        text: `Welcome, ${res.user?.name || regName}! Account created.`,
       });
       setTimeout(() => {
         handleClose();
-      }, 900);
+      }, 950);
     } else {
       setStatusMessage({ type: 'error', text: res.message });
     }
@@ -360,11 +311,11 @@ export const AuthModal: React.FC = () => {
               <h3 className="text-base font-extrabold text-slate-900">
                 {authMode === 'customer_login' ? 'Customer Sign In' : 'Create Customer Account'}
               </h3>
-              <p className="text-xs text-slate-500">
-                {authMode === 'customer_login'
-                  ? 'Access your orders, wishlist & fast doorstep delivery'
-                  : 'Register for quick checkout, warranty tracking & rewards'}
-              </p>
+              {authMode === 'customer_login' && (
+                <p className="text-xs text-slate-500">
+                  Access your orders, wishlist &amp; fast doorstep delivery
+                </p>
+              )}
             </div>
           </div>
 
@@ -378,7 +329,7 @@ export const AuthModal: React.FC = () => {
         </div>
 
         {/* Redirect Notice when gated from Orders / Tracking */}
-        {orderSecurityNotice && !statusMessage && (
+        {authMode === 'customer_login' && orderSecurityNotice && !statusMessage && (
           <div className="mx-4 sm:mx-6 mt-4 p-3 rounded-xl text-xs font-semibold flex items-center gap-2 bg-blue-50 text-blue-800 border border-blue-200">
             <Lock className="w-4 h-4 text-blue-600 shrink-0" />
             <span>{orderSecurityNotice}</span>
@@ -542,380 +493,154 @@ export const AuthModal: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 2: CUSTOMER SELF-REGISTRATION WITH REAL FIREBASE EMAIL & MOBILE VERIFICATION */}
+          {/* TAB 2: QUICK CUSTOMER REGISTRATION (Verification & Extra Details in Profile) */}
           {authMode === 'customer_register' && (
             <div>
-              <form onSubmit={handleCustomerRegisterSubmit} className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Full Name <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={regName}
-                        onChange={(e) => setRegName(e.target.value)}
-                        placeholder="e.g. Rahul Sharma"
-                        className="w-full text-xs pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                        required
-                      />
-                    </div>
-                  </div>
+              <form onSubmit={handleCustomerRegisterSubmit} className="space-y-3.5">
 
-                  <div className="space-y-3">
-                    {verificationPolicy.requireEmailVerification ? (
-                      <FirebaseEmailVerificationBox
-                        purpose="customer_registration"
-                        label="Email Address Verification *"
-                        email={regEmail}
-                        onEmailChange={(val) => {
-                          setRegEmail(val);
-                          setRegEmailVerified(false);
-                          setRegEmailVerifiedLabel(null);
-                          setRegEmailProofToken(null);
-                        }}
-                        password={regPassword}
-                        onPasswordChange={setRegPassword}
-                        showInlinePasswordIfEmpty={true}
-                        isVerified={regEmailVerified}
-                        verifiedEmailLabel={regEmailVerifiedLabel}
-                        onVerified={(res: VerifiedFirebaseEmailResult) => {
-                          setRegEmailVerified(true);
-                          setRegEmailVerifiedLabel(res.email);
-                          setRegEmail(res.email);
-                          setRegEmailProofToken(res.emailVerificationProofToken);
-                          setStatusMessage({
-                            type: 'success',
-                            text: `Email ${res.email} verified via Firebase Auth.`,
-                          });
-                        }}
-                        onInvalidateVerification={() => {
-                          setRegEmailVerified(false);
-                          setRegEmailVerifiedLabel(null);
-                          setRegEmailProofToken(null);
-                        }}
-                        onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
-                      />
-                    ) : (
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <label className="block text-xs font-semibold text-slate-700">
-                            Email Address <span className="text-rose-500">*</span>
-                          </label>
-                          <span className="text-[10.5px] font-medium text-amber-700">
-                            Verification bypassed by Admin
-                          </span>
-                        </div>
-                        <div className="relative">
-                          <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="email"
-                            value={regEmail}
-                            onChange={(e) => setRegEmail(e.target.value)}
-                            placeholder="name@example.com"
-                            className="w-full text-xs pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                            required
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {verificationPolicy.requireMobileVerification ? (
-                      <FirebaseMobileVerificationBox
-                        purpose="customer_registration"
-                        role="customer"
-                        displayName={regName}
-                        email={regEmail}
-                        label="Mobile Phone Verification *"
-                        actionButtonText="Verify Mobile OTP"
-                        mobileNumber={regPhone}
-                        onMobileNumberChange={(val) => {
-                          setRegPhone(val);
-                          setRegPhoneVerified(false);
-                          setRegPhoneE164(null);
-                          setRegPhoneProofToken(null);
-                        }}
-                        isVerified={regPhoneVerified}
-                        verifiedPhoneLabel={regPhoneE164}
-                        onVerified={(res) => {
-                          setRegPhoneVerified(true);
-                          setRegPhoneE164(res.phoneNumberE164);
-                          setRegPhoneProofToken(res.phoneVerificationProofToken);
-                          setStatusMessage({
-                            type: 'success',
-                            text: `Mobile ${res.phoneNumberE164} verified via Firebase Phone Auth.`,
-                          });
-                        }}
-                        onInvalidateVerification={() => {
-                          setRegPhoneVerified(false);
-                          setRegPhoneE164(null);
-                          setRegPhoneProofToken(null);
-                        }}
-                        onError={(msg) => setStatusMessage({ type: 'error', text: msg })}
-                      />
-                    ) : (
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <label className="block text-xs font-semibold text-slate-700">
-                            Mobile Number <span className="text-rose-500">*</span>
-                          </label>
-                          <span className="text-[10.5px] font-medium text-amber-700">
-                            OTP bypassed by Admin
-                          </span>
-                        </div>
-                        <div className="relative">
-                          <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="tel"
-                            value={regPhone}
-                            onChange={(e) => setRegPhone(e.target.value)}
-                            placeholder="+91 98390 12345"
-                            className="w-full text-xs pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-600"
-                            required
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* WhatsApp Number Availability Checkbox + Optional Separate WhatsApp Number */}
-                  <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/90 space-y-2.5">
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={isMobileOnWhatsapp}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setIsMobileOnWhatsapp(checked);
-                          if (checked) {
-                            setRegWhatsappNumber('');
-                          }
-                        }}
-                        className="mt-0.5 w-4 h-4 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>Is this mobile number on WhatsApp?</span>
-                        </span>
-                        <p className="text-[10px] text-slate-600 mt-0.5">
-                          {isMobileOnWhatsapp
-                            ? 'Great! We will use your mobile number for WhatsApp order & support updates.'
-                            : 'Leave unchecked to enter a different WhatsApp number below (optional).'}
-                        </p>
-                      </div>
-                    </label>
-
-                    {!isMobileOnWhatsapp && (
-                      <div className="pt-1 border-t border-emerald-200/70">
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                          WhatsApp Number{' '}
-                          <span className="text-slate-400 font-normal">(Optional)</span>
-                        </label>
-                        <div className="relative">
-                          <MessageCircle className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="tel"
-                            value={regWhatsappNumber}
-                            onChange={(e) => setRegWhatsappNumber(e.target.value)}
-                            placeholder="+91 98390 12345 (Optional)"
-                            className="w-full text-xs pl-9 pr-3 py-2 bg-white border border-emerald-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Create Password (minimum 6 characters) <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        placeholder="Create a secure password"
-                        className="w-full text-xs pl-9 pr-10 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        State Name <span className="text-rose-500">*</span>
-                      </label>
-                      <select
-                        required
-                        value={regState}
-                        onChange={(e) => setRegState(e.target.value)}
-                        className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900"
-                      >
-                        {INDIAN_STATES_AND_UTS.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        District Name <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={regDistrict}
-                        onChange={(e) => setRegDistrict(e.target.value)}
-                        placeholder="e.g. Palghar"
-                        className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">City</label>
-                      <input
-                        type="text"
-                        value={regCity}
-                        onChange={(e) => setRegCity(e.target.value)}
-                        placeholder="Nalasopara"
-                        className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">PIN Code</label>
-                      <input
-                        type="text"
-                        value={regPincode}
-                        onChange={(e) => setRegPincode(e.target.value)}
-                        placeholder="401209"
-                        className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Street / Building Address
-                    </label>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Customer Name <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      value={regAddress}
-                      onChange={(e) => setRegAddress(e.target.value)}
-                      placeholder="House / Flat No., Landmark"
-                      className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      placeholder="e.g. Rahul Sharma"
+                      className="w-full text-xs pl-9 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      required
                     />
                   </div>
+                </div>
 
-                  {/* Mandatory Terms & Conditions + Privacy Policy Consent Checkbox (Unchecked by Default) */}
-                  <div className="p-3 rounded-xl bg-blue-50/60 border border-blue-200/90">
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={acceptedMandatoryTerms}
-                        onChange={(e) => {
-                          setAcceptedMandatoryTerms(e.target.checked);
-                          setStatusMessage(null);
-                        }}
-                        className="mt-0.5 w-4 h-4 rounded border-blue-400 text-blue-700 focus:ring-blue-600 cursor-pointer shrink-0"
-                        required
-                      />
-                      <span className="text-[11px] sm:text-xs text-slate-800 leading-relaxed">
-                        I have read and agree to the{' '}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            const doc =
-                              mandatoryLegalDocs.find((d) => d.documentType === 'terms') ||
-                              mandatoryLegalDocs[0] ||
-                              null;
-                            if (doc) setPreviewLegalDoc(doc);
-                          }}
-                          className="font-bold text-blue-700 underline hover:text-blue-900 cursor-pointer"
-                        >
-                          Terms &amp; Conditions
-                        </button>{' '}
-                        and{' '}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            const doc =
-                              mandatoryLegalDocs.find((d) => d.documentType === 'privacy') ||
-                              mandatoryLegalDocs[1] ||
-                              mandatoryLegalDocs[0] ||
-                              null;
-                            if (doc) setPreviewLegalDoc(doc);
-                          }}
-                          className="font-bold text-blue-700 underline hover:text-blue-900 cursor-pointer"
-                        >
-                          Privacy and Policy
-                        </button>{' '}
-                        of Javed Electronics.
-                      </span>
-                    </label>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Mobile Number <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="tel"
+                      value={regPhone}
+                      onChange={(e) => setRegPhone(e.target.value)}
+                      placeholder="+91 98390 12345"
+                      className="w-full text-xs pl-9 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      required
+                    />
                   </div>
+                </div>
 
-                  {/* Separate Optional Marketing & Promotional Updates Consent (Unchecked by Default - DPDP Sec. 6) */}
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={acceptedMarketingConsent}
-                        onChange={(e) => setAcceptedMarketingConsent(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600 cursor-pointer shrink-0"
-                      />
-                      <span className="text-[11px] text-slate-600 leading-relaxed">
-                        <strong className="text-slate-800">Optional:</strong> Send me promotional
-                        offers, festival deals, and newsletter updates via WhatsApp/Email. You can
-                        withdraw this optional consent anytime from your Privacy &amp; Data settings.
-                      </span>
-                    </label>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    City <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={regCity}
+                      onChange={(e) => setRegCity(e.target.value)}
+                      placeholder="e.g. Mumbai / Nalasopara / Lucknow"
+                      className="w-full text-xs pl-9 pr-3 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      required
+                    />
                   </div>
+                </div>
 
-                  <button
-                    type="submit"
-                    disabled={
-                      !acceptedMandatoryTerms ||
-                      (verificationPolicy.requireEmailVerification && !regEmailVerified) ||
-                      (verificationPolicy.requireMobileVerification && !regPhoneVerified)
-                    }
-                    className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 mt-2"
-                  >
-                    <span>
-                      {verificationPolicy.requireEmailVerification ||
-                      verificationPolicy.requireMobileVerification
-                        ? 'Create Verified Account'
-                        : 'Create Account'}
-                    </span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-
-                  <div className="text-center pt-1">
-                    <span className="text-xs text-slate-500">Already have an account? </span>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Password (minimum 6 characters) <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      placeholder="Create a secure password"
+                      className="w-full text-xs pl-9 pr-10 py-2.5 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      required
+                    />
                     <button
                       type="button"
-                      onClick={() => switchAuthMode('customer_login')}
-                      className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
-                      Sign In here
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
-                </form>
+                </div>
+
+                {/* Mandatory Terms & Conditions + Privacy Policy Consent Checkbox (Unchecked by Default) */}
+                <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1">
+                  <input
+                    type="checkbox"
+                    checked={acceptedMandatoryTerms}
+                    onChange={(e) => {
+                      setAcceptedMandatoryTerms(e.target.checked);
+                      setStatusMessage(null);
+                    }}
+                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600 cursor-pointer shrink-0"
+                    required
+                  />
+                  <span className="text-xs text-slate-600 leading-relaxed">
+                    I agree to the{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        const doc =
+                          mandatoryLegalDocs.find((d) => d.documentType === 'terms') ||
+                          mandatoryLegalDocs[0] ||
+                          null;
+                        if (doc) setPreviewLegalDoc(doc);
+                      }}
+                      className="font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Terms &amp; Conditions
+                    </button>{' '}
+                    and{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        const doc =
+                          mandatoryLegalDocs.find((d) => d.documentType === 'privacy') ||
+                          mandatoryLegalDocs[1] ||
+                          mandatoryLegalDocs[0] ||
+                          null;
+                        if (doc) setPreviewLegalDoc(doc);
+                      }}
+                      className="font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Privacy Policy
+                    </button>
+                    .
+                  </span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={!acceptedMandatoryTerms}
+                  className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 mt-2"
+                >
+                  <span>Create Customer Account</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+
+                <div className="text-center pt-1">
+                  <span className="text-xs text-slate-500">Already have an account? </span>
+                  <button
+                    type="button"
+                    onClick={() => switchAuthMode('customer_login')}
+                    className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    Sign In here
+                  </button>
+                </div>
+              </form>
             </div>
           )}
         </div>

@@ -6,20 +6,18 @@ import { formatINR } from '../../utils/currency';
 import { AutoplaySilentVideo, isVideoMediaUrl } from '../common/AutoplaySilentVideo';
 import {
   ArrowLeft,
-  Sparkles,
   ShieldCheck,
   Clock,
-  Tag,
   Filter,
   CheckCircle2,
   Share2,
   ShoppingBag,
-  Zap,
-  Flame,
-  Gift,
-  Building2,
-  Calendar,
 } from 'lucide-react';
+
+function cleanPromoText(text?: string): string {
+  if (!text) return '';
+  return text.replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').replace(/\s+/g, ' ').trim();
+}
 
 export const PromotionalLandingPageModal: React.FC = () => {
   const {
@@ -199,21 +197,12 @@ export const PromotionalLandingPageModal: React.FC = () => {
           ) : null}
 
           <div className="relative z-10 space-y-3 max-w-3xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-white/20 backdrop-blur-md text-amber-300 border border-white/20">
-                {promo.badgeText || 'SPECIAL PROMOTION'}
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-black/30 backdrop-blur-md text-slate-200">
-                ⚡ {settings.assuredBadgeName || 'JE Assured'} Verified Deals
-              </span>
-            </div>
-
-            <h1 className="text-xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-tight">
-              {promo.bannerHeadline}
+            <h1 className="text-xl sm:text-3xl lg:text-4xl font-bold tracking-tight leading-tight">
+              {cleanPromoText(promo.bannerHeadline)}
             </h1>
 
             <p className="text-xs sm:text-sm text-slate-100 max-w-2xl leading-relaxed">
-              {promo.bannerSubtext}
+              {cleanPromoText(promo.bannerSubtext)}
             </p>
           </div>
 
@@ -243,9 +232,8 @@ export const PromotionalLandingPageModal: React.FC = () => {
 
         {/* Running Ticker / Promotional Text Banner */}
         {promo.promotionalTickerText && (
-          <div className="p-3 bg-linear-to-r from-amber-500/10 via-pink-500/10 to-indigo-500/10 border border-amber-300/40 rounded-xl flex items-center gap-2.5 text-xs text-slate-900 font-bold">
-            <Zap className="w-4 h-4 text-amber-600 shrink-0" />
-            <span className="truncate">{promo.promotionalTickerText}</span>
+          <div className="p-3 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-800 font-medium">
+            <span className="truncate block">{cleanPromoText(promo.promotionalTickerText)}</span>
           </div>
         )}
 

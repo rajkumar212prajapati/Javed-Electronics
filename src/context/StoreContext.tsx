@@ -11,6 +11,17 @@ import {
   mergeSupabaseCategoriesWithExisting,
 } from '../services/categoryCatalogService';
 import {
+  fetchCatalogBootstrapFromServer,
+  syncUpsertCategoryToServer,
+  syncDeleteCategoryOnServer,
+  syncBrandsListToServer,
+  syncUpsertProductToServer,
+  syncDeleteProductOnServer,
+  syncCustomerRegistrationToServer,
+  fetchAdminCustomersFromServer,
+  mergeServerCustomersIntoAccounts,
+} from '../services/catalogCustomerApi';
+import {
   DEFAULT_SERVICE_CATEGORIES,
   DEFAULT_SERVICE_TERMS,
   INITIAL_SERVICE_LISTINGS,
@@ -42,6 +53,13 @@ import {
   resolveOpaqueOrderToken,
   sanitizeOrderUrlInBrowser,
 } from '../utils/orderSecurity';
+import {
+  canCustomerAddItemBeforePack,
+  computeOrderFinancials,
+  getActiveItemQty,
+  getEffectiveProductPrice,
+  getSwapReasonLabel,
+} from '../utils/orderFulfillmentOps';
 import {
   generateTemporaryOperationalPassword,
   hashAccountPassword,
@@ -195,6 +213,9 @@ import {
   DispatchFulfillmentType,
   SellerDeliveryRequest,
   OrderStatusHistoryItem,
+  OrderItem,
+  OrderItemSwapRequest,
+  OrderSwapReason,
   RiderRemittanceSubmission,
   CarrierCodSettlement,
   ShiprocketSyncResult,
@@ -421,7 +442,6 @@ import {
   INITIAL_BRANDING_HISTORY,
   INITIAL_BUSINESS_RULES,
   INITIAL_DOCUMENTS,
-  INITIAL_VERIFIED_REVIEWS,
   INITIAL_TRUST_PROFILES,
   INITIAL_SHOP_PERFORMANCES,
   INITIAL_WHATSAPP_SUBMISSIONS,
@@ -457,6 +477,12 @@ import {
   INITIAL_MOTHER_HUB_TOTS,
   INITIAL_MOTHER_HUB_PICKLISTS,
 } from '../data/supplyChainMockData';
+import { fetchPublicStoreBranding } from '../services/storeBrandingApi';
+import {
+  fetchAdminOpsBootstrap,
+  fetchPublicOpsBootstrap,
+  syncOpsCollectionToServer,
+} from '../services/operationsSyncApi';
 
 interface StoreContextType {
   // Master data
@@ -519,7 +545,7 @@ interface StoreContextType {
     additionalRoles?: string[];
     storeId?: string;
   }) => { success: boolean; message: string; role?: Role };
-  registerCustomer: (data: { name: string; email: string; phone: string; isMobileOnWhatsapp?: boolean; whatsappNumber?: string; password: string; state?: string; district?: string; city?: string; pincode?: string; addressLine?: string }) => { success: boolean; message: string; user?: UserProfile };
+  registerCustomer: (data: { name: string; email?: string; phone: string; isMobileOnWhatsapp?: boolean; whatsappNumber?: string; password: string; state?: string; district?: string; city?: string; pincode?: string; addressLine?: string }) => { success: boolean; message: string; user?: UserProfile };
   initiateCustomerSignupOtp: (data: { name: string; email: string; phone: string; isMobileOnWhatsapp?: boolean; whatsappNumber?: string; password: string; state?: string; district?: string; city?: string; pincode?: string; addressLine?: string }) => { success: boolean; message: string; otpCode?: string; resendSeconds?: number };
   resendCustomerSignupOtp: (email: string) => { success: boolean; message: string; otpCode?: string; resendSeconds?: number };
   verifyCustomerSignupOtp: (email: string, enteredOtp: string) => { success: boolean; message: string; user?: UserProfile };
@@ -1011,7 +1037,27 @@ interface StoreContextType {
   // User actions
   toggleWishlist: (productId: string) => void;
   addSavedAddress: (address: Omit<Address, 'id'>) => void;
-  updateUserProfile: (updates: Partial<Pick<UserProfile, 'name' | 'phone' | 'email'>>) => { success: boolean; message: string };
+  updateUserProfile: (
+    updates: Partial<
+      Pick<
+        UserProfile,
+        | 'name'
+        | 'phone'
+        | 'email'
+        | 'isMobileOnWhatsapp'
+        | 'whatsappNumber'
+        | 'state'
+        | 'district'
+        | 'city'
+        | 'pincode'
+        | 'residentialAddress'
+        | 'isPhoneVerified'
+        | 'phoneVerifiedAt'
+        | 'isEmailVerified'
+        | 'emailVerifiedAt'
+      >
+    >
+  ) => { success: boolean; message: string };
   deleteSavedAddress: (addressId: string) => void;
   setDefaultAddress: (addressId: string) => void;
   redeemReferralCode: (code: string) => { success: boolean; message: string; bonusAdded?: number };
@@ -1101,6 +1147,7 @@ interface StoreContextType {
   brandingHistory: BrandingHistoryEntry[];
   updateBrandingSettings: (settings: Partial<BrandingSettings>, reason?: string) => void;
   rollbackBrandingSettings: (version: number) => void;
+  applyBrandingSnapshot: (settings: BrandingSettings, history?: BrandingHistoryEntry[]) => void;
 
   // MODULE 5: Business Rules & Policies
   businessRules: BusinessRule[];
@@ -1534,6 +1581,38 @@ interface StoreContextType {
   scanVerifyPicklistItem: (picklistId: string, itemId: string, scannedBarcode: string) => { success: boolean; message: string; allVerified: boolean };
   updatePicklistItemQuantity: (picklistId: string, itemId: string, quantity: number) => { success: boolean; allVerified: boolean };
   skipPicklistItem: (picklistId: string, itemId: string) => { success: boolean };
+  requestOrderItemSwap: (params: {
+    orderId: string;
+    picklistId?: string;
+    originalProductId: string;
+    affectedQuantity: number;
+    reason: OrderSwapReason;
+    suggestedProductId?: string;
+    storeNote?: string;
+    requestedBy?: string;
+  }) => { success: boolean; message: string; swapRequest?: OrderItemSwapRequest };
+  markOrderItemShortAndRefund: (params: {
+    orderId: string;
+    originalProductId: string;
+    affectedQuantity: number;
+    reason: OrderSwapReason;
+    swapRequestId?: string;
+    note?: string;
+    actorName?: string;
+  }) => { success: boolean; message: string; refundAmount?: number };
+  respondToOrderItemSwap: (params: {
+    orderId: string;
+    swapRequestId: string;
+    decision: 'accept' | 'reject';
+    replacementProductId?: string;
+    customerNote?: string;
+  }) => { success: boolean; message: string };
+  addExtraItemToOrderBeforePack: (params: {
+    orderId: string;
+    productId: string;
+    quantity: number;
+    customerNote?: string;
+  }) => { success: boolean; message: string };
   markPicklistPacked: (picklistId: string, packingDetails: WmsPackingDetails) => { success: boolean; message: string };
   suggestPutawayBin: (productId: string, quantity: number, category: ProductCategory) => { suggestedBin: WarehouseBin; reason: string } | null;
   confirmPutaway: (taskId: string, targetBinId: string, scannedBinBarcode?: string) => { success: boolean; message: string };
@@ -3411,10 +3490,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return saved ? JSON.parse(saved) : INITIAL_DOCUMENTS;
   });
 
-  // MODULE 7 & 8: Verified Product Reviews
+  // MODULE 7 & 8: Verified Product Reviews (genuine delivered-buyer reviews only — no seeded mock reviews)
   const [productReviews, setProductReviews] = useState<ProductReview[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY_PREFIX}productReviews`);
-    return saved ? JSON.parse(saved) : INITIAL_VERIFIED_REVIEWS;
+    if (!saved) return [];
+    try {
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return [];
+      const legacyMockIds = new Set(['rev_001', 'rev_002', 'rev_003', 'rev_004']);
+      return parsed.filter(
+        (r: ProductReview) => r && r.isVerifiedPurchase === true && !legacyMockIds.has(r.id)
+      );
+    } catch {
+      return [];
+    }
   });
 
   // MODULE 9: User Trust Segmentation & Appeals
@@ -4689,6 +4778,83 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
+  // Hydrate categories, products, and brands from server-backed Supabase PostgreSQL when available
+  useEffect(() => {
+    let active = true;
+    void fetchCatalogBootstrapFromServer()
+      .then((res) => {
+        if (!active || !res || res.persistenceMode !== 'supabase') return;
+
+        if (Array.isArray(res.categories) && res.categories.length > 0) {
+          setCategories((prev) => {
+            const mergedMap = new Map<ProductCategory, CategoryItem>();
+            for (const item of prev) {
+              mergedMap.set(item.id, item);
+            }
+            for (const remote of res.categories!) {
+              const existing = mergedMap.get(remote.id);
+              mergedMap.set(remote.id, existing ? { ...existing, ...remote } : remote);
+            }
+            return Array.from(mergedMap.values());
+          });
+        }
+
+        if (Array.isArray(res.products) && res.products.length > 0) {
+          setProducts((prev) => {
+            const byId = new Map<string, Product>();
+            for (const prod of res.products!) {
+              byId.set(prod.id, prod);
+            }
+            for (const local of prev) {
+              if (!byId.has(local.id)) {
+                byId.set(local.id, local);
+              }
+            }
+            return Array.from(byId.values());
+          });
+        }
+
+        if (Array.isArray(res.brands) && res.brands.length > 0) {
+          setHomepageSettings((prev) => {
+            const next = { ...prev, brands: res.brands! };
+            saveStoredHomepageSettings(next);
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        // Keep existing local catalog when server API is unreachable
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Hydrate customer directory for authorized admin/staff roles from Supabase PostgreSQL
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const allowedRoles: Role[] = [
+      'super_admin',
+      'crm_manager',
+      'crm_agent',
+      'crm_viewer',
+    ];
+    if (!allowedRoles.includes(currentRole)) return;
+
+    let active = true;
+    void fetchAdminCustomersFromServer()
+      .then((remoteCustomers) => {
+        if (!active || !remoteCustomers || remoteCustomers.length === 0) return;
+        setAccounts((prev) => mergeServerCustomersIntoAccounts(prev, remoteCustomers));
+      })
+      .catch(() => {
+        // Keep existing accounts if customer API is unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, currentRole]);
+
   useEffect(() => {
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}outlets`, JSON.stringify(outlets));
   }, [outlets]);
@@ -5034,6 +5200,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     safeLocalStorageSetItem(`${STORAGE_KEY_PREFIX}brandingHistory`, JSON.stringify(brandingHistory));
   }, [brandingHistory]);
+
+  // Hydrate store branding/footer settings from server (Supabase) on mount and live updates
+  useEffect(() => {
+    let active = true;
+    void fetchPublicStoreBranding().then((res) => {
+      if (active && res?.settings) {
+        setBrandingSettings(res.settings);
+      }
+    });
+    const onBrandingUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<BrandingSettings>).detail;
+      if (detail && typeof detail === 'object') {
+        setBrandingSettings(detail);
+      }
+    };
+    window.addEventListener('jemart:branding-updated', onBrandingUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('jemart:branding-updated', onBrandingUpdated);
+    };
+  }, []);
 
   // Removed insecure unauthenticated ?trackOrder= deep-link bypass.
   // Order URL inspection, sanitization, and authentication gating are enforced below
@@ -9483,6 +9670,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     setProducts((prev) => [product, ...prev]);
     syncProductEansToRegistry(product);
+    void syncUpsertProductToServer(product);
 
     // Initial stock movement only if created by Store with opening stock
     if (!isCatalogueOrAdmin && product.stock.onHand > 0) {
@@ -9566,6 +9754,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       eanNumbers: normalizedEans,
     };
 
+    const baseStockForPersist = existingProduct
+      ? isCatalogueOrAdmin
+        ? {
+            ...existingProduct.stock,
+            minStockLevel: updated.stock?.minStockLevel ?? existingProduct.stock.minStockLevel,
+          }
+        : updated.stock
+      : updated.stock;
+
+    const persistedProduct: Product = isStoreRole
+      ? {
+          ...updatedWithEans,
+          stock: baseStockForPersist,
+          approvalStatus: 'pending',
+          approvalFeedback: 'Product edited by Store — Pending Catalogue Manager review & approval.',
+          submittedBy: {
+            userId: currentUser.id || 'usr_store',
+            userName: currentUser.name || 'Store Manager',
+            role: currentRole,
+            storeName: activeOutlet?.name || 'Store Outlet',
+            submittedAt: new Date().toISOString(),
+            actionType: 'edited',
+          },
+        }
+      : {
+          ...updatedWithEans,
+          stock: baseStockForPersist,
+          approvalStatus: updated.approvalStatus === 'pending' ? 'approved' : (updated.approvalStatus || 'approved'),
+        };
+
     setProducts((prev) =>
       prev.map((p) => {
         if (p.id !== updated.id) return p;
@@ -9584,25 +9802,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             stock: safeStock,
             approvalStatus: 'pending',
             approvalFeedback: 'Product edited by Store — Pending Catalogue Manager review & approval.',
-            submittedBy: {
-              userId: currentUser.id || 'usr_store',
-              userName: currentUser.name || 'Store Manager',
-              role: currentRole,
-              storeName: activeOutlet?.name || 'Store Outlet',
-              submittedAt: new Date().toISOString(),
-              actionType: 'edited',
-            },
+            submittedBy: persistedProduct.submittedBy,
           };
         }
 
         return {
           ...updatedWithEans,
           stock: safeStock,
-          approvalStatus: updated.approvalStatus === 'pending' ? 'approved' : (updated.approvalStatus || 'approved'),
+          approvalStatus: persistedProduct.approvalStatus,
         };
       })
     );
     syncProductEansToRegistry(updatedWithEans);
+    void syncUpsertProductToServer(persistedProduct);
 
     // Detect Price Drop or Sale Activation and notify customers
     if (existingProduct) {
@@ -9661,6 +9873,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     const target = products.find((p) => p.id === productId);
     setProducts((prev) => prev.filter((p) => p.id !== productId));
+    void syncDeleteProductOnServer(productId);
     setCart((prev) => prev.filter((item) => item.productId !== productId));
     setWishlist((prev) => prev.filter((id) => id !== productId));
     logRbacAudit({
@@ -10478,7 +10691,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  const updateUserProfile = (updates: Partial<Pick<UserProfile, 'name' | 'phone' | 'email'>>) => {
+  const updateUserProfile = (
+    updates: Partial<
+      Pick<
+        UserProfile,
+        | 'name'
+        | 'phone'
+        | 'email'
+        | 'isMobileOnWhatsapp'
+        | 'whatsappNumber'
+        | 'state'
+        | 'district'
+        | 'city'
+        | 'pincode'
+        | 'residentialAddress'
+        | 'isPhoneVerified'
+        | 'phoneVerifiedAt'
+        | 'isEmailVerified'
+        | 'emailVerifiedAt'
+      >
+    >
+  ) => {
     const linkedAccount = accounts.find(
       (a) =>
         a.id === currentUser.id ||
@@ -10503,7 +10736,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? [{ value: updates.phone, label: 'mobile number' }]
             : [],
         emails:
-          updates.email && normalizeEmailForCheck(updates.email) !== prevNormEmail
+          updates.email &&
+          updates.email.trim() !== '' &&
+          normalizeEmailForCheck(updates.email) !== prevNormEmail
             ? [{ value: updates.email, label: 'email ID' }]
             : [],
       },
@@ -10521,9 +10756,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
     }
 
+    const phoneChanged =
+      updates.phone !== undefined &&
+      normalizeMobileForCheck(updates.phone) !== prevNormPhone;
+    const emailChanged =
+      updates.email !== undefined &&
+      normalizeEmailForCheck(updates.email) !== prevNormEmail;
+
+    const normalizedUpdates: typeof updates = {
+      ...updates,
+      ...(updates.email !== undefined ? { email: updates.email.trim().toLowerCase() } : {}),
+      ...(phoneChanged && updates.isPhoneVerified === undefined
+        ? { isPhoneVerified: false, phoneVerifiedAt: undefined }
+        : {}),
+      ...(emailChanged && updates.isEmailVerified === undefined
+        ? { isEmailVerified: false, emailVerifiedAt: undefined }
+        : {}),
+    };
+
     setCurrentUser((prev) => ({
       ...prev,
-      ...updates,
+      ...normalizedUpdates,
     }));
     if (linkedAccount) {
       setAccounts((prev) =>
@@ -10531,9 +10784,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           acc.id === linkedAccount.id
             ? {
                 ...acc,
-                name: updates.name ?? acc.name,
-                phone: updates.phone ?? acc.phone,
-                email: updates.email ? updates.email.trim().toLowerCase() : acc.email,
+                name: normalizedUpdates.name ?? acc.name,
+                phone: normalizedUpdates.phone ?? acc.phone,
+                email:
+                  normalizedUpdates.email !== undefined ? normalizedUpdates.email : acc.email,
+                isMobileOnWhatsapp:
+                  normalizedUpdates.isMobileOnWhatsapp ?? acc.isMobileOnWhatsapp,
+                whatsappNumber:
+                  normalizedUpdates.whatsappNumber !== undefined
+                    ? normalizedUpdates.whatsappNumber
+                    : acc.whatsappNumber,
+                state: normalizedUpdates.state ?? acc.state,
+                district: normalizedUpdates.district ?? acc.district,
+                city: normalizedUpdates.city ?? acc.city,
+                pincode: normalizedUpdates.pincode ?? acc.pincode,
+                isPhoneVerified:
+                  normalizedUpdates.isPhoneVerified !== undefined
+                    ? normalizedUpdates.isPhoneVerified
+                    : acc.isPhoneVerified,
+                phoneVerifiedAt:
+                  normalizedUpdates.phoneVerifiedAt !== undefined
+                    ? normalizedUpdates.phoneVerifiedAt
+                    : acc.phoneVerifiedAt,
+                isEmailVerified:
+                  normalizedUpdates.isEmailVerified !== undefined
+                    ? normalizedUpdates.isEmailVerified
+                    : acc.isEmailVerified,
+                emailVerifiedAt:
+                  normalizedUpdates.emailVerifiedAt !== undefined
+                    ? normalizedUpdates.emailVerifiedAt
+                    : acc.emailVerifiedAt,
               }
             : acc
         )
@@ -11534,7 +11814,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const registerCustomer = (data: {
     name: string;
-    email: string;
+    email?: string;
     phone: string;
     isMobileOnWhatsapp?: boolean;
     whatsappNumber?: string;
@@ -11545,12 +11825,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pincode?: string;
     addressLine?: string;
   }): { success: boolean; message: string; user?: UserProfile } => {
-    const cleanEmail = data.email.trim().toLowerCase();
+    const cleanEmail = (data.email || '').trim().toLowerCase();
     const cleanPhone = data.phone.trim();
+    const phoneDigits = cleanPhone.replace(/\D/g, '').slice(-10);
+    const serverEmail = cleanEmail || `${phoneDigits || Date.now()}@phone.jemart.local`;
 
     const dup = findPlatformDuplicateIdentity({
       phones: [{ value: cleanPhone, label: 'mobile number' }],
-      emails: [{ value: cleanEmail, label: 'email ID' }],
+      emails: cleanEmail ? [{ value: cleanEmail, label: 'email ID' }] : [],
     });
     if (dup.duplicate) {
       return {
@@ -11577,8 +11859,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       password: hashAccountPassword(data.password.trim()),
       role: 'customer',
       referralCode: refCode,
-      state: data.state,
-      district: data.district,
+      state: data.state?.trim() || undefined,
+      district: data.district?.trim() || undefined,
+      city: data.city?.trim() || undefined,
+      pincode: data.pincode?.trim() || undefined,
+      isPhoneVerified: false,
+      isEmailVerified: false,
       createdAt: new Date().toISOString(),
       lastLoginAt: new Date().toISOString(),
       isActive: true,
@@ -11610,6 +11896,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       whatsappNumber: resolvedWhatsapp,
       role: 'customer',
       referralCode: refCode,
+      state: data.state?.trim() || undefined,
+      district: data.district?.trim() || undefined,
+      city: data.city?.trim() || undefined,
+      pincode: data.pincode?.trim() || undefined,
+      isPhoneVerified: false,
+      isEmailVerified: false,
       savedAddresses: newAddress ? [newAddress] : [],
       rewardBalance: 150, // Welcome signup bonus
     };
@@ -11618,10 +11910,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentRoleState('customer');
     setIsAuthenticated(true);
 
+    void syncCustomerRegistrationToServer({
+      id: newAccId,
+      name: data.name.trim(),
+      email: serverEmail,
+      phone: cleanPhone,
+      isMobileOnWhatsapp: Boolean(data.isMobileOnWhatsapp),
+      whatsappNumber: resolvedWhatsapp,
+      password: data.password.trim(),
+      state: data.state,
+      district: data.district,
+      city: data.city,
+      pincode: data.pincode,
+      addressLine: data.addressLine,
+    });
+
     void registerDeviceLoginSession({
       userId: profile.id,
       userName: profile.name,
-      userEmail: profile.email,
+      userEmail: serverEmail,
       userRole: 'customer',
       eventKind: 'register',
     });
@@ -14045,6 +14352,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     setCategories((prev) => [...prev, newCategoryItem]);
+    void syncUpsertCategoryToServer(newCategoryItem);
 
     // Also keep businessCategories in sync
     const code = `CAT-${cleanName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'NEW'}-${Math.floor(10 + Math.random() * 90)}`;
@@ -14105,6 +14413,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         message: 'Unauthorized: Only Super Admin or Catalogue Manager can update categories and commission slabs.',
       };
     }
+    const existingCategory = categories.find((c) => c.id === categoryId);
+    const mergedCategory: CategoryItem | null = existingCategory
+      ? { ...existingCategory, ...updates, id: existingCategory.id }
+      : null;
     setCategories((prev) =>
       prev.map((c) => {
         if (c.id !== categoryId) return c;
@@ -14115,6 +14427,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       })
     );
+    if (mergedCategory) {
+      void syncUpsertCategoryToServer(mergedCategory);
+    }
     if (updates.name || updates.commissionStructure || updates.description || updates.iconName) {
       setBusinessCategories((prev) =>
         prev.map((bc) => {
@@ -14147,6 +14462,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     const target = categories.find((c) => c.id === categoryId);
     setCategories((prev) => prev.filter((c) => c.id !== categoryId));
+    void syncDeleteCategoryOnServer(categoryId);
     if (selectedCategory === categoryId) {
       setSelectedCategory('all');
     }
@@ -15023,6 +15339,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
+  const applyBrandingSnapshot = (nextSettings: BrandingSettings, nextHistory?: BrandingHistoryEntry[]) => {
+    setBrandingSettings(nextSettings);
+    if (Array.isArray(nextHistory)) {
+      setBrandingHistory(nextHistory);
+    }
+  };
+
   // MODULE 5: Business Rules Methods
   const updateBusinessRule = (updatedRule: BusinessRule, reason: string) => {
     setBusinessRules((prev) =>
@@ -15189,12 +15512,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const totalCompletedOrders = (baseMap[productId] || 15) + completedCount;
 
     const approvedReviews = productReviews.filter(
-      (r) => r.productId === productId && r.moderationStatus === 'approved'
+      (r) =>
+        r.productId === productId &&
+        r.isVerifiedPurchase === true &&
+        r.moderationStatus === 'approved'
     );
     const avgRating =
       approvedReviews.length > 0
         ? approvedReviews.reduce((sum, r) => sum + r.rating, 0) / approvedReviews.length
-        : 4.8;
+        : 0;
 
     return {
       totalCompletedOrders,
@@ -15427,6 +15753,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       saveStoredHomepageSettings(next);
       return next;
     });
+    if (Array.isArray(updates.brands)) {
+      void syncBrandsListToServer(updates.brands);
+    }
   };
 
   const updateHomepageSection = (sectionId: HomepageSectionType, updates: Partial<HomepageSection>) => {
@@ -15657,6 +15986,245 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.setItem('electro_outlet_compliance_v1', JSON.stringify(outletCompliance));
     } catch (e) {}
   }, [outletCompliance]);
+
+  // ============================================================================
+  // UNIFIED SUPABASE BACKEND HYDRATION & DEBOUNCED CHANGE SYNC
+  // Covers: Stores/Outlets, Sellers/Participants, Ownership Models, Franchise,
+  // Store Charges/Payouts, Compliance, Warehouses/WMS, Mother Hubs, B2B Dealers,
+  // Supply Chain, Orders, Returns/Exchanges, Stock Movements/Transfers, Barcodes,
+  // Coupons, Reviews, Financial Ledger & Payout Items.
+  // ============================================================================
+  const opsHydratedRef = useRef(false);
+  const opsSyncedSnapshotsRef = useRef<Record<string, string>>({});
+
+  // 1. Public Storefront Hydration (Outlets, Ownership Models, Pickup Counters, Coupons, Reviews)
+  useEffect(() => {
+    let active = true;
+    void fetchPublicOpsBootstrap()
+      .then((res) => {
+        if (!active || !res?.collections) return;
+        const c = res.collections;
+        if (Array.isArray(c.outlets) && c.outlets.length > 0) {
+          setOutlets(c.outlets as unknown as Outlet[]);
+        }
+        if (Array.isArray(c.ownershipModels) && c.ownershipModels.length > 0) {
+          setOwnershipModels(c.ownershipModels as unknown as OutletOwnershipRules[]);
+        }
+        if (Array.isArray(c.pickupCounters) && c.pickupCounters.length > 0) {
+          setPickupCounters(c.pickupCounters as unknown as PickupCounter[]);
+        }
+        if (Array.isArray(c.coupons) && c.coupons.length > 0) {
+          setCoupons(c.coupons as unknown as Coupon[]);
+        }
+        if (Array.isArray(c.productReviews)) {
+          const legacyMockIds = new Set(['rev_001', 'rev_002', 'rev_003', 'rev_004']);
+          setProductReviews(
+            (c.productReviews as unknown as ProductReview[]).filter(
+              (r) => r && r.isVerifiedPurchase === true && !legacyMockIds.has(r.id)
+            )
+          );
+        }
+      })
+      .catch(() => {
+        // Keep local defaults when offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // 2. Operational / Admin Full Hydration
+  useEffect(() => {
+    if (!isAuthenticated || currentRole === 'customer') {
+      opsHydratedRef.current = false;
+      return;
+    }
+    let active = true;
+    void fetchAdminOpsBootstrap()
+      .then((res) => {
+        if (!active) return;
+        if (!res?.collections) {
+          opsHydratedRef.current = true;
+          return;
+        }
+        const c = res.collections;
+        const applyArray = <T,>(
+          key: string,
+          setter: React.Dispatch<React.SetStateAction<T[]>>,
+          fallbackCurrent: T[]
+        ) => {
+          const remote = c[key];
+          if (Array.isArray(remote) && remote.length > 0) {
+            opsSyncedSnapshotsRef.current[key] = JSON.stringify(remote);
+            setter(remote as unknown as T[]);
+          } else {
+            // Remember current snapshot so we only sync when user edits (or seed on next change)
+            opsSyncedSnapshotsRef.current[key] = JSON.stringify(fallbackCurrent);
+          }
+        };
+
+        applyArray('outlets', setOutlets, outlets);
+        applyArray('ownershipModels', setOwnershipModels, ownershipModels);
+        applyArray('participants', setParticipants, participants);
+        applyArray('franchiseAgreements', setFranchiseAgreements, franchiseAgreements);
+        applyArray('storePayoutRequests', setStorePayoutRequests, storePayoutRequests);
+        applyArray('outletCompliance', setOutletCompliance, outletCompliance);
+        applyArray('pickupCounters', setPickupCounters, pickupCounters);
+        applyArray('categoryFormats', setCategoryFormats, categoryFormats);
+        if (Array.isArray(c.storeChargeSettings) && c.storeChargeSettings.length > 0) {
+          const obj = c.storeChargeSettings[0] as unknown as StoreChargeSettings;
+          opsSyncedSnapshotsRef.current.storeChargeSettings = JSON.stringify([obj]);
+          setStoreChargeSettings(obj);
+        } else {
+          opsSyncedSnapshotsRef.current.storeChargeSettings = JSON.stringify([storeChargeSettings]);
+        }
+
+        // Warehouse & WMS
+        applyArray('wmsWarehouses', setWmsWarehouses, wmsWarehouses);
+        applyArray('wmsAisles', setWmsAisles, wmsAisles);
+        applyArray('wmsRacks', setWmsRacks, wmsRacks);
+        applyArray('wmsBins', setWmsBins, wmsBins);
+        applyArray('wmsStaff', setWmsStaff, wmsStaff);
+        applyArray('wmsPackerRequests', setWmsPackerRequests, wmsPackerRequests);
+        applyArray('wmsPicklists', setWmsPicklists, wmsPicklists);
+        applyArray('wmsInboundShipments', setWmsInboundShipments, wmsInboundShipments);
+        applyArray('wmsPutawayTasks', setWmsPutawayTasks, wmsPutawayTasks);
+        applyArray('wmsHierarchyRequests', setWmsHierarchyRequests, wmsHierarchyRequests);
+        applyArray('wmsTransactionLogs', setWmsTransactionLogs, wmsTransactionLogs);
+
+        // Mother Hubs & B2B Supply Chain
+        applyArray('motherHubs', setMotherHubs, motherHubs);
+        applyArray('b2bDealers', setB2BDealers, b2bDealers);
+        applyArray('supplyChainPOs', setSupplyChainPOs, supplyChainPOs);
+        applyArray('supplyChainSettlements', setSupplyChainSettlements, supplyChainSettlements);
+        applyArray('motherHubPallets', setMotherHubPallets, motherHubPallets);
+        applyArray('motherHubTots', setMotherHubTots, motherHubTots);
+        applyArray('motherHubPicklists', setMotherHubPicklists, motherHubPicklists);
+
+        // Commerce, Orders, Stock, Coupons, Reviews & Finance
+        applyArray('orders', setOrders, orders);
+        applyArray('returnExchangeRequests', setReturnExchangeRequests, returnExchangeRequests);
+        applyArray('stockMovements', setStockMovements, stockMovements);
+        applyArray('stockTransfers', setStockTransfers, stockTransfers);
+        applyArray('barcodeRecords', setBarcodeRecords, barcodeRecords);
+        applyArray('coupons', setCoupons, coupons);
+        if (Array.isArray(c.productReviews)) {
+          const legacyMockIds = new Set(['rev_001', 'rev_002', 'rev_003', 'rev_004']);
+          setProductReviews(
+            (c.productReviews as unknown as ProductReview[]).filter(
+              (r) => r && r.isVerifiedPurchase === true && !legacyMockIds.has(r.id)
+            )
+          );
+        }
+        applyArray('financialLedger', setFinancialLedger, financialLedger);
+        applyArray('payoutItems', setPayoutItems, payoutItems);
+
+        opsHydratedRef.current = true;
+      })
+      .catch(() => {
+        opsHydratedRef.current = false;
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, currentRole]);
+
+  // 3. Debounced Sync of Changed Operational Collections -> Express -> Supabase
+  useEffect(() => {
+    if (!isAuthenticated || currentRole === 'customer' || !opsHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      const entries: Array<[string, unknown[]]> = [
+        ['outlets', outlets],
+        ['ownershipModels', ownershipModels],
+        ['participants', participants],
+        ['franchiseAgreements', franchiseAgreements],
+        ['storeChargeSettings', [storeChargeSettings]],
+        ['storePayoutRequests', storePayoutRequests],
+        ['outletCompliance', outletCompliance],
+        ['pickupCounters', pickupCounters],
+        ['categoryFormats', categoryFormats],
+        ['wmsWarehouses', wmsWarehouses],
+        ['wmsAisles', wmsAisles],
+        ['wmsRacks', wmsRacks],
+        ['wmsBins', wmsBins],
+        ['wmsStaff', wmsStaff],
+        ['wmsPackerRequests', wmsPackerRequests],
+        ['wmsPicklists', wmsPicklists],
+        ['wmsInboundShipments', wmsInboundShipments],
+        ['wmsPutawayTasks', wmsPutawayTasks],
+        ['wmsHierarchyRequests', wmsHierarchyRequests],
+        ['wmsTransactionLogs', wmsTransactionLogs],
+        ['motherHubs', motherHubs],
+        ['b2bDealers', b2bDealers],
+        ['supplyChainPOs', supplyChainPOs],
+        ['supplyChainSettlements', supplyChainSettlements],
+        ['motherHubPallets', motherHubPallets],
+        ['motherHubTots', motherHubTots],
+        ['motherHubPicklists', motherHubPicklists],
+        ['orders', orders],
+        ['returnExchangeRequests', returnExchangeRequests],
+        ['stockMovements', stockMovements],
+        ['stockTransfers', stockTransfers],
+        ['barcodeRecords', barcodeRecords],
+        ['coupons', coupons],
+        ['productReviews', productReviews],
+        ['financialLedger', financialLedger],
+        ['payoutItems', payoutItems],
+      ];
+
+      for (const [key, list] of entries) {
+        let serialized: string;
+        try {
+          serialized = JSON.stringify(list);
+        } catch {
+          continue;
+        }
+        if (opsSyncedSnapshotsRef.current[key] === serialized) continue;
+        opsSyncedSnapshotsRef.current[key] = serialized;
+        void syncOpsCollectionToServer(key, list);
+      }
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [
+    isAuthenticated,
+    currentRole,
+    outlets,
+    ownershipModels,
+    participants,
+    franchiseAgreements,
+    storeChargeSettings,
+    storePayoutRequests,
+    outletCompliance,
+    pickupCounters,
+    categoryFormats,
+    wmsWarehouses,
+    wmsAisles,
+    wmsRacks,
+    wmsBins,
+    wmsStaff,
+    wmsPackerRequests,
+    wmsPicklists,
+    wmsInboundShipments,
+    wmsPutawayTasks,
+    wmsHierarchyRequests,
+    wmsTransactionLogs,
+    motherHubs,
+    b2bDealers,
+    supplyChainPOs,
+    supplyChainSettlements,
+    motherHubPallets,
+    motherHubTots,
+    motherHubPicklists,
+    orders,
+    returnExchangeRequests,
+    stockMovements,
+    stockTransfers,
+    barcodeRecords,
+    coupons,
+    productReviews,
+    financialLedger,
+    payoutItems,
+  ]);
 
   const updateLifecycleSla = (metricKey: keyof OrderLifecycleSlaConfig, updates: Partial<SlaThresholdRange>) => {
     setSopSlaConfig((prev) => ({
@@ -19340,7 +19908,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
 
         const totalPicked = updatedItems.reduce((acc, it) => acc + it.quantityPicked, 0);
-        const isNowAllVerified = updatedItems.every((it) => it.isVerified && it.quantityPicked >= it.quantityRequired);
+        const isNowAllVerified = updatedItems.every(
+          (it) => it.isShortMarked || (it.isVerified && it.quantityPicked >= it.quantityRequired)
+        );
         if (isNowAllVerified) {
           allVerified = true;
         }
@@ -19411,7 +19981,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         const totalPicked = updatedItems.reduce((acc, it) => acc + it.quantityPicked, 0);
         const isNowAllVerified = updatedItems.every(
-          (it) => it.quantityPicked >= it.quantityRequired
+          (it) => it.isShortMarked || it.quantityPicked >= it.quantityRequired
         );
         if (isNowAllVerified) {
           allVerified = true;
@@ -19462,6 +20032,811 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return { success: true };
   };
 
+  // Helper to resolve a target warehouse bin for newly swapped or customer-added items
+  const findBestBinForProduct = (warehouseId: string, product: Product) => {
+    let targetBin = wmsBins.find(
+      (b) =>
+        b.warehouseId === warehouseId &&
+        b.items.some((binIt) => binIt.productId === product.id || binIt.sku === product.sku)
+    );
+    if (!targetBin) {
+      targetBin = wmsBins.find(
+        (b) =>
+          b.warehouseId === warehouseId &&
+          b.allowedCategories.includes(product.categoryId) &&
+          b.currentOccupancyUnits < b.maxCapacityUnits
+      );
+    }
+    if (!targetBin) {
+      targetBin = wmsBins.find((b) => b.warehouseId === warehouseId) || wmsBins[0];
+    }
+    return targetBin;
+  };
+
+  const requestOrderItemSwap = (params: {
+    orderId: string;
+    picklistId?: string;
+    originalProductId: string;
+    affectedQuantity: number;
+    reason: OrderSwapReason;
+    suggestedProductId?: string;
+    storeNote?: string;
+    requestedBy?: string;
+  }): { success: boolean; message: string; swapRequest?: OrderItemSwapRequest } => {
+    const order = orders.find((o) => o.id === params.orderId);
+    if (!order) return { success: false, message: 'Order not found.' };
+    if (!canCustomerAddItemBeforePack(order.orderStatus)) {
+      return {
+        success: false,
+        message: 'Order is already packed or dispatched. Swap requests are locked.',
+      };
+    }
+
+    const origItem = order.items.find((i) => i.productId === params.originalProductId);
+    if (!origItem) return { success: false, message: 'Order item not found.' };
+
+    const activeQty = getActiveItemQty(origItem);
+    const affectedQty = Math.min(Math.max(1, Math.floor(params.affectedQuantity || 1)), activeQty);
+    if (affectedQty <= 0) {
+      return { success: false, message: 'This item has no remaining active quantity to swap.' };
+    }
+
+    const suggestedProduct = params.suggestedProductId
+      ? products.find((p) => p.id === params.suggestedProductId)
+      : undefined;
+    const suggestedUnitPrice = suggestedProduct
+      ? getEffectiveProductPrice(suggestedProduct)
+      : undefined;
+
+    const nowIso = new Date().toISOString();
+    const actor = params.requestedBy || currentUser?.name || 'Store / WMS Team';
+    const linkedPicklist =
+      (params.picklistId ? wmsPicklists.find((p) => p.id === params.picklistId) : undefined) ||
+      wmsPicklists.find((p) => p.orderId === order.id);
+
+    const swapId = `SWP-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`;
+    const priceDifference =
+      suggestedUnitPrice !== undefined
+        ? Math.round((suggestedUnitPrice - origItem.unitPrice) * affectedQty * 100) / 100
+        : undefined;
+
+    const newSwapRequest: OrderItemSwapRequest = {
+      id: swapId,
+      orderId: order.id,
+      picklistId: linkedPicklist?.id,
+      originalProductId: origItem.productId,
+      originalProductName: origItem.productName,
+      originalSku: origItem.sku,
+      originalImage: origItem.image,
+      originalUnitPrice: origItem.unitPrice,
+      affectedQuantity: affectedQty,
+      reason: params.reason,
+      storeNote: params.storeNote?.trim() || undefined,
+      suggestedProductId: suggestedProduct?.id,
+      suggestedProductName: suggestedProduct?.name,
+      suggestedSku: suggestedProduct?.sku,
+      suggestedImage: suggestedProduct?.images?.[0],
+      suggestedUnitPrice,
+      priceDifference,
+      status: 'pending_customer',
+      requestedBy: actor,
+      requestedAt: nowIso,
+    };
+
+    const reasonLabel = getSwapReasonLabel(params.reason);
+    const historyNote = suggestedProduct
+      ? `Store requested item swap for ${affectedQty}x ${origItem.productName} (${reasonLabel}). Suggested replacement: ${suggestedProduct.name}. Waiting for customer response.`
+      : `Store flagged ${affectedQty}x ${origItem.productName} (${reasonLabel}) and requested customer to choose a replacement or accept short refund.`;
+
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== order.id) return o;
+        const existingSwaps = (o.swapRequests || []).filter(
+          (r) => !(r.originalProductId === origItem.productId && r.status === 'pending_customer')
+        );
+        return {
+          ...o,
+          swapRequests: [newSwapRequest, ...existingSwaps],
+          statusHistory: [
+            ...o.statusHistory,
+            {
+              status: o.orderStatus,
+              timestamp: nowIso,
+              note: historyNote,
+              updatedBy: actor,
+            },
+          ],
+        };
+      })
+    );
+
+    if (linkedPicklist) {
+      setWmsPicklists((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== linkedPicklist.id) return pl;
+          return {
+            ...pl,
+            items: pl.items.map((it) =>
+              it.productId === origItem.productId
+                ? {
+                    ...it,
+                    swapRequestId: swapId,
+                    swapStatus: 'pending_customer',
+                    shortReason: params.reason,
+                    shortQuantity: affectedQty,
+                  }
+                : it
+            ),
+          };
+        })
+      );
+    }
+
+    addWmsTransactionLogEntry({
+      category: 'order_picking',
+      action: 'Swap Requested',
+      referenceId: order.id,
+      title: `Swap Request Sent (${reasonLabel})`,
+      description: `${affectedQty}x ${origItem.productName}${
+        suggestedProduct ? ` → suggested ${suggestedProduct.name}` : ''
+      }. Awaiting customer approval on Order Tracking page.`,
+      operatorName: actor,
+      status: 'pending_approval',
+      metadata: { orderId: order.id, picklistId: linkedPicklist?.id, swapRequestId: swapId },
+    });
+
+    return {
+      success: true,
+      message: `Swap request sent to customer for ${affectedQty}x ${origItem.productName}.`,
+      swapRequest: newSwapRequest,
+    };
+  };
+
+  const markOrderItemShortAndRefund = (params: {
+    orderId: string;
+    originalProductId: string;
+    affectedQuantity: number;
+    reason: OrderSwapReason;
+    swapRequestId?: string;
+    note?: string;
+    actorName?: string;
+  }): { success: boolean; message: string; refundAmount?: number } => {
+    const order = orders.find((o) => o.id === params.orderId);
+    if (!order) return { success: false, message: 'Order not found.' };
+    if (!canCustomerAddItemBeforePack(order.orderStatus)) {
+      return {
+        success: false,
+        message: 'Order is already packed or dispatched. Item cannot be marked short.',
+      };
+    }
+
+    const origItem = order.items.find((i) => i.productId === params.originalProductId);
+    if (!origItem) return { success: false, message: 'Order item not found.' };
+
+    const activeQty = getActiveItemQty(origItem);
+    const shortQty = Math.min(Math.max(1, Math.floor(params.affectedQuantity || 1)), activeQty);
+    if (shortQty <= 0) {
+      return { success: false, message: 'No remaining active quantity to mark short.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const actor = params.actorName || currentUser?.name || 'Store / WMS Team';
+    const refundAmount = Math.round(shortQty * origItem.unitPrice * 100) / 100;
+    const isCod = order.paymentMethod === 'cod' || order.paymentMethod === 'store_pickup_pay';
+    const refundStatus: 'cod_adjusted' | 'processed' = isCod ? 'cod_adjusted' : 'processed';
+    const refundRef = `RFD-SHT-${Date.now().toString().slice(-6)}`;
+    const reasonLabel = getSwapReasonLabel(params.reason);
+
+    const nextItems: OrderItem[] = order.items.map((it) => {
+      if (it.productId !== origItem.productId) return it;
+      const newCancelled = (it.cancelledQuantity || 0) + shortQty;
+      const newActive = Math.max(0, it.quantity - newCancelled);
+      return {
+        ...it,
+        cancelledQuantity: newCancelled,
+        activeQuantity: newActive,
+        cancellationReason: params.reason === 'damaged' ? 'damaged' : 'short_stock',
+        disposition: params.reason === 'damaged' ? 'scrap_damaged' : 'stock_discrepancy',
+        cancellationNote: params.note?.trim() || `${reasonLabel} — marked short & refunded.`,
+        cancelledAt: nowIso,
+        cancelledBy: actor,
+        total: Math.round(newActive * it.unitPrice * 100) / 100,
+      };
+    });
+
+    const totals = computeOrderFinancials(order, nextItems);
+    const allItemsShort = nextItems.every((it) => getActiveItemQty(it) === 0);
+
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== order.id) return o;
+        const existingSwaps = o.swapRequests || [];
+        let matchedSwap = false;
+        const updatedSwaps = existingSwaps.map((r) => {
+          const isMatch = params.swapRequestId
+            ? r.id === params.swapRequestId
+            : r.originalProductId === origItem.productId && r.status === 'pending_customer';
+          if (!isMatch) return r;
+          matchedSwap = true;
+          return {
+            ...r,
+            status: 'rejected_refunded' as const,
+            refundAmount,
+            refundStatus,
+            refundReference: refundRef,
+            resolvedAt: nowIso,
+            resolvedBy: actor,
+            customerNote: params.note?.trim() || r.customerNote,
+          };
+        });
+
+        const finalSwaps = matchedSwap
+          ? updatedSwaps
+          : [
+              {
+                id: `SWP-SHT-${Date.now().toString().slice(-6)}`,
+                orderId: o.id,
+                originalProductId: origItem.productId,
+                originalProductName: origItem.productName,
+                originalSku: origItem.sku,
+                originalImage: origItem.image,
+                originalUnitPrice: origItem.unitPrice,
+                affectedQuantity: shortQty,
+                reason: params.reason,
+                storeNote: params.note?.trim() || `${reasonLabel} — marked short directly by store.`,
+                refundAmount,
+                refundStatus,
+                refundReference: refundRef,
+                status: 'rejected_refunded' as const,
+                requestedBy: actor,
+                requestedAt: nowIso,
+                resolvedAt: nowIso,
+                resolvedBy: actor,
+              },
+              ...updatedSwaps,
+            ];
+
+        return {
+          ...o,
+          items: nextItems,
+          ...totals,
+          orderStatus: allItemsShort ? 'cancelled' : o.orderStatus,
+          refundedAmount: Math.round(((o.refundedAmount || 0) + refundAmount) * 100) / 100,
+          refundStatus: isCod ? 'cod_adjusted' : 'processed',
+          swapRequests: finalSwaps,
+          statusHistory: [
+            ...o.statusHistory,
+            {
+              status: allItemsShort ? 'cancelled' : o.orderStatus,
+              timestamp: nowIso,
+              note: `${shortQty}x ${origItem.productName} marked SHORT (${reasonLabel}). ${
+                isCod
+                  ? `COD payable reduced by ₹${refundAmount.toLocaleString('en-IN')}.`
+                  : `Refund of ₹${refundAmount.toLocaleString('en-IN')} initiated (Ref: ${refundRef}).`
+              }`,
+              updatedBy: actor,
+            },
+          ],
+        };
+      })
+    );
+
+    const linkedPicklist = wmsPicklists.find((p) => p.orderId === order.id);
+    if (linkedPicklist) {
+      setWmsPicklists((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== linkedPicklist.id) return pl;
+          const updatedItems = pl.items.map((it) => {
+            if (it.productId !== origItem.productId) return it;
+            const remainingReq = Math.max(0, it.quantityRequired - shortQty);
+            const isFullyShort = remainingReq === 0;
+            return {
+              ...it,
+              quantityRequired: remainingReq,
+              quantityPicked: Math.min(it.quantityPicked, remainingReq),
+              isShortMarked: isFullyShort,
+              isVerified: isFullyShort ? true : it.quantityPicked >= remainingReq,
+              shortQuantity: (it.shortQuantity || 0) + shortQty,
+              shortReason: params.reason,
+              swapStatus: 'rejected_refunded' as const,
+            };
+          });
+          const totalReq = updatedItems.reduce((sum, it) => sum + it.quantityRequired, 0);
+          const totalPicked = updatedItems.reduce((sum, it) => sum + it.quantityPicked, 0);
+          const allReady = updatedItems.every((it) => it.isShortMarked || it.isVerified);
+          return {
+            ...pl,
+            items: updatedItems,
+            totalUnitsRequired: totalReq,
+            totalUnitsPicked: totalPicked,
+            status:
+              pl.status === 'packed' || pl.status === 'ready_for_dispatch'
+                ? pl.status
+                : allReady && totalReq > 0
+                ? 'picked'
+                : pl.status,
+          };
+        })
+      );
+    }
+
+    addWmsTransactionLogEntry({
+      category: 'order_picking',
+      action: 'Item Marked Short & Refunded',
+      referenceId: order.id,
+      title: `Short Qty Marked: ${shortQty}x ${origItem.sku}`,
+      description: `${reasonLabel}. ${
+        isCod
+          ? `COD total adjusted by -₹${refundAmount.toLocaleString('en-IN')}.`
+          : `Prepaid refund ₹${refundAmount.toLocaleString('en-IN')} (${refundRef}).`
+      }`,
+      operatorName: actor,
+      status: 'completed',
+      metadata: { orderId: order.id, picklistId: linkedPicklist?.id, refundAmount, refundRef },
+    });
+
+    return {
+      success: true,
+      message: `${shortQty}x ${origItem.productName} marked short. ${
+        isCod
+          ? `COD bill reduced by ₹${refundAmount.toLocaleString('en-IN')}.`
+          : `Refund of ₹${refundAmount.toLocaleString('en-IN')} processed (Ref: ${refundRef}).`
+      }`,
+      refundAmount,
+    };
+  };
+
+  const respondToOrderItemSwap = (params: {
+    orderId: string;
+    swapRequestId: string;
+    decision: 'accept' | 'reject';
+    replacementProductId?: string;
+    customerNote?: string;
+  }): { success: boolean; message: string } => {
+    const order = orders.find((o) => o.id === params.orderId);
+    if (!order) return { success: false, message: 'Order not found.' };
+    if (!canCustomerAddItemBeforePack(order.orderStatus)) {
+      return {
+        success: false,
+        message: 'Order is already packed or dispatched. Swap can no longer be modified.',
+      };
+    }
+
+    const req = (order.swapRequests || []).find((r) => r.id === params.swapRequestId);
+    if (!req) return { success: false, message: 'Swap request not found.' };
+    if (req.status !== 'pending_customer') {
+      return { success: false, message: 'This swap request has already been resolved.' };
+    }
+
+    if (params.decision === 'reject') {
+      return markOrderItemShortAndRefund({
+        orderId: order.id,
+        originalProductId: req.originalProductId,
+        affectedQuantity: req.affectedQuantity,
+        reason: req.reason,
+        swapRequestId: req.id,
+        note: params.customerNote || 'Customer rejected swap — marked short & refunded.',
+        actorName: `${order.customer.name} (Customer)`,
+      });
+    }
+
+    // Accept swap
+    const chosenId = params.replacementProductId || req.suggestedProductId;
+    const replacementProduct = chosenId ? products.find((p) => p.id === chosenId) : undefined;
+    if (!replacementProduct) {
+      return { success: false, message: 'Please select a valid replacement product to accept swap.' };
+    }
+
+    const origItem = order.items.find((i) => i.productId === req.originalProductId);
+    if (!origItem) return { success: false, message: 'Original order item not found.' };
+
+    const nowIso = new Date().toISOString();
+    const actor = `${order.customer.name} (Customer)`;
+    const repUnitPrice = getEffectiveProductPrice(replacementProduct);
+    const qty = req.affectedQuantity;
+    const priceDiff = Math.round((repUnitPrice - origItem.unitPrice) * qty * 100) / 100;
+    const isCod = order.paymentMethod === 'cod' || order.paymentMethod === 'store_pickup_pay';
+    const refundForLowerPrice = priceDiff < 0 ? Math.abs(priceDiff) : 0;
+    const refundRef = refundForLowerPrice > 0 ? `RFD-SWP-${Date.now().toString().slice(-6)}` : undefined;
+
+    let nextItems: OrderItem[] = order.items.map((it) => {
+      if (it.productId !== req.originalProductId) return it;
+      const newCancelled = (it.cancelledQuantity || 0) + qty;
+      const newActive = Math.max(0, it.quantity - newCancelled);
+      return {
+        ...it,
+        cancelledQuantity: newCancelled,
+        activeQuantity: newActive,
+        cancellationReason: req.reason === 'damaged' ? 'damaged' : 'short_stock',
+        cancellationNote: `Swapped with ${replacementProduct.name} (Ref: ${req.id})`,
+        cancelledAt: nowIso,
+        cancelledBy: actor,
+        total: Math.round(newActive * it.unitPrice * 100) / 100,
+      };
+    });
+
+    const existingRepIdx = nextItems.findIndex(
+      (it) => it.productId === replacementProduct.id && getActiveItemQty(it) > 0
+    );
+    if (existingRepIdx >= 0) {
+      nextItems = nextItems.map((it, idx) => {
+        if (idx !== existingRepIdx) return it;
+        const newQty = it.quantity + qty;
+        const newActive = getActiveItemQty(it) + qty;
+        return {
+          ...it,
+          quantity: newQty,
+          activeQuantity: newActive,
+          total: Math.round(newActive * it.unitPrice * 100) / 100,
+          swappedFromProductId: req.originalProductId,
+          swappedFromProductName: req.originalProductName,
+          swapRequestId: req.id,
+        };
+      });
+    } else {
+      nextItems.push({
+        productId: replacementProduct.id,
+        productName: replacementProduct.name,
+        sku: replacementProduct.sku,
+        brand: replacementProduct.brand,
+        image: replacementProduct.images?.[0] || origItem.image,
+        quantity: qty,
+        activeQuantity: qty,
+        mrp: replacementProduct.mrp,
+        unitPrice: repUnitPrice,
+        purchaseCost: replacementProduct.purchaseCost || repUnitPrice * 0.8,
+        gstRate: replacementProduct.gstRate ?? 18,
+        hsnCode: replacementProduct.hsnCode,
+        total: Math.round(qty * repUnitPrice * 100) / 100,
+        fulfilledByOutletId: order.outletId,
+        fulfilledByOutletName: order.outletName,
+        swappedFromProductId: req.originalProductId,
+        swappedFromProductName: req.originalProductName,
+        swapRequestId: req.id,
+      });
+    }
+
+    const totals = computeOrderFinancials(order, nextItems);
+
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== order.id) return o;
+        return {
+          ...o,
+          items: nextItems,
+          ...totals,
+          refundedAmount:
+            refundForLowerPrice > 0
+              ? Math.round(((o.refundedAmount || 0) + refundForLowerPrice) * 100) / 100
+              : o.refundedAmount,
+          refundStatus:
+            refundForLowerPrice > 0 ? (isCod ? 'cod_adjusted' : 'processed') : o.refundStatus,
+          swapRequests: (o.swapRequests || []).map((r) =>
+            r.id === req.id
+              ? {
+                  ...r,
+                  status: 'accepted' as const,
+                  chosenProductId: replacementProduct.id,
+                  chosenProductName: replacementProduct.name,
+                  chosenSku: replacementProduct.sku,
+                  chosenImage: replacementProduct.images?.[0],
+                  chosenUnitPrice: repUnitPrice,
+                  priceDifference: priceDiff,
+                  refundAmount: refundForLowerPrice > 0 ? refundForLowerPrice : undefined,
+                  refundStatus:
+                    refundForLowerPrice > 0 ? (isCod ? 'cod_adjusted' : 'processed') : 'none',
+                  refundReference: refundRef,
+                  resolvedAt: nowIso,
+                  resolvedBy: actor,
+                  customerNote: params.customerNote?.trim() || undefined,
+                }
+              : r
+          ),
+          statusHistory: [
+            ...o.statusHistory,
+            {
+              status: o.orderStatus,
+              timestamp: nowIso,
+              note: `Customer accepted swap: ${qty}x ${req.originalProductName} → ${qty}x ${replacementProduct.name}.${
+                priceDiff < 0
+                  ? ` Difference ₹${refundForLowerPrice.toLocaleString('en-IN')} refunded.`
+                  : priceDiff > 0
+                  ? ` Price difference +₹${priceDiff.toLocaleString('en-IN')} added to order total.`
+                  : ''
+              }`,
+              updatedBy: actor,
+            },
+          ],
+        };
+      })
+    );
+
+    const linkedPicklist = wmsPicklists.find((p) => p.orderId === order.id);
+    if (linkedPicklist) {
+      const targetBin = findBestBinForProduct(linkedPicklist.warehouseId, replacementProduct);
+      const barcode = replacementProduct.barcode || replacementProduct.sku;
+
+      setWmsPicklists((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== linkedPicklist.id) return pl;
+          let updatedItems = pl.items.map((it) => {
+            if (it.productId !== req.originalProductId) return it;
+            const remainingReq = Math.max(0, it.quantityRequired - qty);
+            const isFullyReplaced = remainingReq === 0;
+            return {
+              ...it,
+              quantityRequired: remainingReq,
+              quantityPicked: Math.min(it.quantityPicked, remainingReq),
+              isShortMarked: isFullyReplaced,
+              isVerified: isFullyReplaced ? true : it.quantityPicked >= remainingReq,
+              swapStatus: 'accepted' as const,
+            };
+          });
+
+          const existingRepPick = updatedItems.find((it) => it.productId === replacementProduct.id);
+          if (existingRepPick) {
+            updatedItems = updatedItems.map((it) =>
+              it.productId === replacementProduct.id
+                ? {
+                    ...it,
+                    quantityRequired: it.quantityRequired + qty,
+                    isVerified: false,
+                    isShortMarked: false,
+                    swappedFromSku: req.originalSku,
+                    swappedFromName: req.originalProductName,
+                    swapRequestId: req.id,
+                    swapStatus: 'accepted' as const,
+                  }
+                : it
+            );
+          } else {
+            updatedItems.push({
+              id: `pick-swap-${order.id}-${Date.now().toString().slice(-5)}`,
+              productId: replacementProduct.id,
+              sku: replacementProduct.sku,
+              barcode,
+              productName: replacementProduct.name,
+              category: replacementProduct.categoryId,
+              image: replacementProduct.images?.[0],
+              quantityRequired: qty,
+              quantityPicked: 0,
+              sourceBinCode: targetBin ? targetBin.binCode : 'A01-R01-B01',
+              sourceBinId: targetBin ? targetBin.id : 'bin_hzt_a01_r01_b01',
+              aisleCode: targetBin ? targetBin.aisleCode : 'A01',
+              rackCode: targetBin ? targetBin.rackCode : 'R01',
+              isVerified: false,
+              swappedFromSku: req.originalSku,
+              swappedFromName: req.originalProductName,
+              swapRequestId: req.id,
+              swapStatus: 'accepted',
+            });
+          }
+
+          const totalReq = updatedItems.reduce((sum, it) => sum + it.quantityRequired, 0);
+          const totalPicked = updatedItems.reduce((sum, it) => sum + it.quantityPicked, 0);
+          return {
+            ...pl,
+            items: updatedItems,
+            totalUnitsRequired: totalReq,
+            totalUnitsPicked: totalPicked,
+            status:
+              pl.status === 'packed' || pl.status === 'ready_for_dispatch' ? pl.status : 'picking',
+          };
+        })
+      );
+    }
+
+    addWmsTransactionLogEntry({
+      category: 'order_picking',
+      action: 'Swap Accepted',
+      referenceId: order.id,
+      title: `Customer Accepted Swap → ${replacementProduct.sku}`,
+      description: `${qty}x ${req.originalProductName} swapped with ${qty}x ${replacementProduct.name}. Picklist updated automatically.`,
+      operatorName: actor,
+      status: 'completed',
+      metadata: { orderId: order.id, picklistId: linkedPicklist?.id, swapRequestId: req.id, priceDiff },
+    });
+
+    return {
+      success: true,
+      message: `Swap confirmed! ${qty}x ${replacementProduct.name} added to your order and WMS picklist updated.`,
+    };
+  };
+
+  const addExtraItemToOrderBeforePack = (params: {
+    orderId: string;
+    productId: string;
+    quantity: number;
+    customerNote?: string;
+  }): { success: boolean; message: string } => {
+    const order = orders.find((o) => o.id === params.orderId);
+    if (!order) return { success: false, message: 'Order not found.' };
+    if (!canCustomerAddItemBeforePack(order.orderStatus)) {
+      return {
+        success: false,
+        message: 'Order is already packed or dispatched. Extra items cannot be added now.',
+      };
+    }
+
+    const product = products.find((p) => p.id === params.productId);
+    if (!product) return { success: false, message: 'Selected product not found.' };
+
+    const addQty = Math.max(1, Math.floor(params.quantity || 1));
+    const availableStock = Math.max(0, (product.stock?.onHand ?? 0) - (product.stock?.reserved ?? 0));
+    if (availableStock > 0 && addQty > availableStock) {
+      return {
+        success: false,
+        message: `Only ${availableStock} unit(s) of ${product.name} available in stock.`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const actor = `${order.customer.name} (Customer)`;
+    const unitPrice = getEffectiveProductPrice(product);
+
+    let nextItems: OrderItem[];
+    const existingIdx = order.items.findIndex(
+      (it) => it.productId === product.id && !it.isAddedAfterOrder && getActiveItemQty(it) > 0
+    );
+    const existingAddedIdx = order.items.findIndex(
+      (it) => it.productId === product.id && it.isAddedAfterOrder
+    );
+
+    if (existingAddedIdx >= 0) {
+      nextItems = order.items.map((it, idx) => {
+        if (idx !== existingAddedIdx) return it;
+        const newQty = it.quantity + addQty;
+        const newActive = getActiveItemQty(it) + addQty;
+        return {
+          ...it,
+          quantity: newQty,
+          activeQuantity: newActive,
+          total: Math.round(newActive * it.unitPrice * 100) / 100,
+          addedAfterOrderAt: nowIso,
+        };
+      });
+    } else if (existingIdx >= 0) {
+      nextItems = order.items.map((it, idx) => {
+        if (idx !== existingIdx) return it;
+        const newQty = it.quantity + addQty;
+        const newActive = getActiveItemQty(it) + addQty;
+        return {
+          ...it,
+          quantity: newQty,
+          activeQuantity: newActive,
+          total: Math.round(newActive * it.unitPrice * 100) / 100,
+          isAddedAfterOrder: true,
+          addedAfterOrderAt: nowIso,
+        };
+      });
+    } else {
+      nextItems = [
+        ...order.items,
+        {
+          productId: product.id,
+          productName: product.name,
+          sku: product.sku,
+          brand: product.brand,
+          image: product.images?.[0] || '',
+          quantity: addQty,
+          activeQuantity: addQty,
+          mrp: product.mrp,
+          unitPrice,
+          purchaseCost: product.purchaseCost || unitPrice * 0.8,
+          gstRate: product.gstRate ?? 18,
+          hsnCode: product.hsnCode,
+          total: Math.round(addQty * unitPrice * 100) / 100,
+          fulfilledByOutletId: order.outletId,
+          fulfilledByOutletName: order.outletName,
+          isAddedAfterOrder: true,
+          addedAfterOrderAt: nowIso,
+        },
+      ];
+    }
+
+    const totals = computeOrderFinancials(order, nextItems);
+    const addedLineAmount = Math.round(addQty * unitPrice * 100) / 100;
+
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== order.id) return o;
+        return {
+          ...o,
+          items: nextItems,
+          ...totals,
+          customerAddedItemsCount: (o.customerAddedItemsCount || 0) + addQty,
+          statusHistory: [
+            ...o.statusHistory,
+            {
+              status: o.orderStatus,
+              timestamp: nowIso,
+              note: `Customer added extra item before packing: ${addQty}x ${product.name} (+₹${addedLineAmount.toLocaleString('en-IN')}).${
+                params.customerNote?.trim() ? ` Note: ${params.customerNote.trim()}` : ''
+              }`,
+              updatedBy: actor,
+            },
+          ],
+        };
+      })
+    );
+
+    const linkedPicklist = wmsPicklists.find((p) => p.orderId === order.id);
+    if (linkedPicklist) {
+      const targetBin = findBestBinForProduct(linkedPicklist.warehouseId, product);
+      const barcode = product.barcode || product.sku;
+
+      setWmsPicklists((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== linkedPicklist.id) return pl;
+          const existingPickIdx = pl.items.findIndex((it) => it.productId === product.id);
+          let updatedItems: WmsPicklistItem[];
+          if (existingPickIdx >= 0) {
+            updatedItems = pl.items.map((it, idx) =>
+              idx === existingPickIdx
+                ? {
+                    ...it,
+                    quantityRequired: it.quantityRequired + addQty,
+                    isVerified: false,
+                    isShortMarked: false,
+                    isCustomerAdded: true,
+                    customerAddedAt: nowIso,
+                  }
+                : it
+            );
+          } else {
+            updatedItems = [
+              ...pl.items,
+              {
+                id: `pick-add-${order.id}-${Date.now().toString().slice(-5)}`,
+                productId: product.id,
+                sku: product.sku,
+                barcode,
+                productName: product.name,
+                category: product.categoryId,
+                image: product.images?.[0],
+                quantityRequired: addQty,
+                quantityPicked: 0,
+                sourceBinCode: targetBin ? targetBin.binCode : 'A01-R01-B01',
+                sourceBinId: targetBin ? targetBin.id : 'bin_hzt_a01_r01_b01',
+                aisleCode: targetBin ? targetBin.aisleCode : 'A01',
+                rackCode: targetBin ? targetBin.rackCode : 'R01',
+                isVerified: false,
+                isCustomerAdded: true,
+                customerAddedAt: nowIso,
+              },
+            ];
+          }
+          const totalReq = updatedItems.reduce((sum, it) => sum + it.quantityRequired, 0);
+          const totalPicked = updatedItems.reduce((sum, it) => sum + it.quantityPicked, 0);
+          return {
+            ...pl,
+            items: updatedItems,
+            totalUnitsRequired: totalReq,
+            totalUnitsPicked: totalPicked,
+            status:
+              pl.status === 'packed' || pl.status === 'ready_for_dispatch' ? pl.status : 'picking',
+          };
+        })
+      );
+    }
+
+    addWmsTransactionLogEntry({
+      category: 'order_picking',
+      action: 'Customer Added Extra Item',
+      referenceId: order.id,
+      title: `Extra Item Added: +${addQty}x ${product.sku}`,
+      description: `${product.name} added by customer before packing (+₹${addedLineAmount.toLocaleString('en-IN')}). Picklist updated for picking.`,
+      operatorName: actor,
+      status: 'in_progress',
+      metadata: { orderId: order.id, picklistId: linkedPicklist?.id, productId: product.id, addQty },
+    });
+
+    return {
+      success: true,
+      message: `Added ${addQty}x ${product.name} to Order #${order.id}! WMS picklist updated automatically.`,
+    };
+  };
+
   const markPicklistPacked = (picklistId: string, packingDetails: WmsPackingDetails) => {
     const pl = wmsPicklists.find((p) => p.id === picklistId);
     if (!pl) return { success: false, message: 'Picklist not found.' };
@@ -19490,10 +20865,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       pickupCounterName: selectedCounter?.counterName || packingDetails.pickupCounterName,
     };
 
-    // Deduct physical inventory from bins
+    // Deduct physical inventory from bins (skip items marked short/swapped-out)
     setWmsBins((prevBins) => {
       const cloned = JSON.parse(JSON.stringify(prevBins)) as WarehouseBin[];
       pl.items.forEach((item) => {
+        if (item.isShortMarked || item.quantityRequired <= 0) return;
         const bin = cloned.find((b) => b.id === item.sourceBinId || b.binCode === item.sourceBinCode);
         if (bin) {
           bin.currentOccupancyUnits = Math.max(0, bin.currentOccupancyUnits - item.quantityRequired);
@@ -28093,6 +29469,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         brandingHistory,
         updateBrandingSettings,
         rollbackBrandingSettings,
+        applyBrandingSnapshot,
 
         // MODULE 5: Business Rules & Policies
         businessRules,
@@ -28302,6 +29679,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         scanVerifyPicklistItem,
         updatePicklistItemQuantity,
         skipPicklistItem,
+        requestOrderItemSwap,
+        markOrderItemShortAndRefund,
+        respondToOrderItemSwap,
+        addExtraItemToOrderBeforePack,
         markPicklistPacked,
         suggestPutawayBin,
         confirmPutaway,

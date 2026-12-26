@@ -2,18 +2,13 @@ import React, { useMemo } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { PromoHomepagePlacement, PromotionalPage } from '../../types';
 import { isPromotionalPageCurrentlyActive } from '../../utils/promotionalEngine';
-import {
-  Sparkles,
-  Zap,
-  Flame,
-  Tag,
-  Clock,
-  Gift,
-  ArrowRight,
-  ShieldCheck,
-  Percent,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { AutoplaySilentVideo, isVideoMediaUrl } from '../common/AutoplaySilentVideo';
+
+function cleanPromoText(text?: string): string {
+  if (!text) return '';
+  return text.replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').replace(/\s+/g, ' ').trim();
+}
 
 interface PromotionalHomepageSlotProps {
   position: PromoHomepagePlacement;
@@ -107,25 +102,6 @@ export const PromotionalHomepageSlot: React.FC<PromotionalHomepageSlotProps> = (
     }
   };
 
-  const renderIcon = (iconName?: string) => {
-    switch (iconName) {
-      case 'Zap':
-        return <Zap className="w-4 h-4 text-amber-300" />;
-      case 'Flame':
-        return <Flame className="w-4 h-4 text-rose-400" />;
-      case 'Gift':
-        return <Gift className="w-4 h-4 text-pink-300" />;
-      case 'Clock':
-        return <Clock className="w-4 h-4 text-blue-300" />;
-      case 'Percent':
-        return <Percent className="w-4 h-4 text-emerald-300" />;
-      case 'Tag':
-        return <Tag className="w-4 h-4 text-indigo-300" />;
-      default:
-        return <Sparkles className="w-4 h-4 text-amber-300" />;
-    }
-  };
-
   // ==========================================
   // TOP POSITION (Announcements / Top Marquee Banner)
   // ==========================================
@@ -141,76 +117,45 @@ export const PromotionalHomepageSlot: React.FC<PromotionalHomepageSlotProps> = (
       if (topBannerVideoUrl) {
         return (
           <div className="w-full max-w-7xl mx-auto px-2.5 sm:px-4 pt-2.5 relative z-20">
-            <div
+            <button
+              type="button"
               onClick={() => handleOpenLinkedProduct(primaryBanner.productId)}
-              className="group relative rounded-2xl overflow-hidden cursor-pointer shadow-md border border-slate-700/70 min-h-[110px] sm:min-h-[140px] bg-slate-950 flex items-center justify-between px-4 sm:px-6 py-4"
+              aria-label={primaryBanner.productName || primaryBanner.headline}
+              className="relative block w-full rounded-2xl overflow-hidden cursor-pointer border border-slate-200 bg-slate-100 h-28 sm:h-36 md:h-44"
             >
               <AutoplaySilentVideo
                 src={topBannerVideoUrl}
                 poster={primaryBanner.productImage || primaryBanner.bannerImageUrl}
-                alt={primaryBanner.headline}
-                className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:opacity-70 group-hover:scale-105 transition-all duration-500"
+                alt={primaryBanner.productName || primaryBanner.headline}
+                className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-linear-to-r from-slate-950/90 via-slate-950/60 to-transparent pointer-events-none" />
-              <div className="relative z-10 max-w-xl text-white space-y-1">
-                <div className="flex items-center gap-2">
-                  {primaryBanner.discountPct > 0 && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-600 text-white">
-                      {primaryBanner.discountPct}% OFF
-                    </span>
-                  )}
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                    {primaryBanner.slotName}
-                  </span>
-                </div>
-                <h3 className="text-sm sm:text-lg font-black leading-tight group-hover:text-amber-200 transition-colors">
-                  {primaryBanner.headline} — {primaryBanner.productName}
-                </h3>
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-mono font-black text-emerald-400">
-                    ₹{primaryBanner.salePrice.toLocaleString('en-IN')}
-                  </span>
-                  <span className="text-slate-300 text-[11px] font-medium">
-                    Tap banner to view product
-                  </span>
-                </div>
-              </div>
-              <span className="relative z-10 hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-slate-950 font-black text-xs shadow-sm group-hover:scale-105 transition-transform shrink-0">
-                <span>{primaryBanner.ctaText || 'Shop Now'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </div>
+            </button>
           </div>
         );
       }
 
       return (
-        <div className="w-full bg-slate-900 text-white border-b border-slate-800 shadow-xs relative z-20">
+        <div className="w-full bg-slate-900 text-white border-b border-slate-800 relative z-20">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-3 text-xs">
-            <div
+            <button
+              type="button"
               onClick={() => handleOpenLinkedProduct(primaryBanner.productId)}
-              className="flex items-center gap-2.5 truncate cursor-pointer group flex-1"
+              className="flex items-center gap-2.5 truncate cursor-pointer flex-1 text-left"
             >
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-600 text-white shrink-0 animate-pulse">
-                {primaryBanner.discountPct}% OFF
+              <span className="font-medium text-slate-100 truncate">
+                {cleanPromoText(primaryBanner.headline)} — {primaryBanner.productName}
               </span>
-              <div className="flex items-center gap-1.5 truncate">
-                <Flame className="w-4 h-4 text-amber-400 shrink-0" />
-                <span className="font-bold text-slate-100 group-hover:text-amber-300 transition-colors truncate">
-                  {primaryBanner.headline} — {primaryBanner.productName}
-                </span>
-                <span className="text-[11px] font-mono text-emerald-400 font-bold shrink-0">
-                  ₹{primaryBanner.salePrice.toLocaleString('en-IN')}
-                </span>
-              </div>
-            </div>
+              <span className="text-[11px] font-semibold text-white shrink-0">
+                ₹{primaryBanner.salePrice.toLocaleString('en-IN')}
+              </span>
+            </button>
 
             <button
               type="button"
               onClick={() => handleOpenLinkedProduct(primaryBanner.productId)}
-              className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-black text-amber-400 hover:text-amber-300 hover:underline shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-slate-200 hover:text-white shrink-0 cursor-pointer"
             >
-              <span>{primaryBanner.ctaText || 'Claim Deal'}</span>
+              <span>{cleanPromoText(primaryBanner.ctaText) || 'View'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -220,29 +165,24 @@ export const PromotionalHomepageSlot: React.FC<PromotionalHomepageSlotProps> = (
 
     if (primaryPromo) {
       return (
-        <div className="w-full bg-slate-900 text-white border-b border-slate-800 shadow-xs relative z-20">
+        <div className="w-full bg-slate-900 text-white border-b border-slate-800 relative z-20">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-3 text-xs">
-            <div
+            <button
+              type="button"
               onClick={() => handleOpenPromo(primaryPromo)}
-              className="flex items-center gap-2.5 truncate cursor-pointer group flex-1"
+              className="flex items-center gap-2 truncate cursor-pointer flex-1 text-left"
             >
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-500 text-white shrink-0 animate-pulse">
-                {primaryPromo.badgeText || 'LIVE PROMO'}
+              <span className="font-medium text-slate-100 truncate">
+                {cleanPromoText(primaryPromo.placementText || primaryPromo.bannerHeadline)}
               </span>
-              <div className="flex items-center gap-1.5 truncate">
-                {renderIcon(primaryPromo.placementIcon)}
-                <span className="font-bold text-slate-100 group-hover:text-amber-300 transition-colors truncate">
-                  {primaryPromo.placementText || primaryPromo.bannerHeadline}
-                </span>
-              </div>
-            </div>
+            </button>
 
             <button
               type="button"
               onClick={() => handleOpenPromo(primaryPromo)}
-              className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-black text-amber-400 hover:text-amber-300 hover:underline shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-slate-200 hover:text-white shrink-0 cursor-pointer"
             >
-              <span>Explore Deals</span>
+              <span>View Deals</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -259,142 +199,87 @@ export const PromotionalHomepageSlot: React.FC<PromotionalHomepageSlotProps> = (
     return (
       <div className="w-full max-w-7xl mx-auto px-2.5 sm:px-4 my-6 sm:my-8 box-border">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Store-linked Product Banners in Middle Slot */}
+          {/* Store-linked Uploaded Banners in Middle Slot (clickable image/video only) */}
           {activeSlotProductBanners.slice(0, 2).map((banner) => {
             const bannerVideoSrc =
               banner.bannerVideoUrl?.trim() ||
               (isVideoMediaUrl(banner.bannerImageUrl) ? banner.bannerImageUrl.trim() : '');
 
             return (
-              <div
+              <button
                 key={banner.id}
+                type="button"
                 onClick={() => handleOpenLinkedProduct(banner.productId)}
-                className="group relative rounded-2xl overflow-hidden cursor-pointer shadow-md hover:shadow-xl transition-all border border-slate-700/60 flex flex-col justify-between min-h-[170px] sm:min-h-[200px] bg-slate-950"
+                aria-label={banner.productName || banner.headline}
+                className="relative block w-full rounded-2xl overflow-hidden cursor-pointer border border-slate-200 bg-slate-100 h-44 sm:h-52"
               >
-                {/* Custom Store Banner Video (Autoplay Looping Control-Free) or Image */}
                 {bannerVideoSrc ? (
                   <AutoplaySilentVideo
                     src={bannerVideoSrc}
                     poster={banner.productImage || (!isVideoMediaUrl(banner.bannerImageUrl) ? banner.bannerImageUrl : undefined)}
-                    alt={banner.headline}
-                    className="absolute inset-0 z-0 w-full h-full object-cover opacity-55 group-hover:opacity-70 group-hover:scale-105 transition-all duration-500"
+                    alt={banner.productName || banner.headline}
+                    className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div
-                    className="absolute inset-0 z-0 opacity-40 group-hover:opacity-50 group-hover:scale-105 transition-all duration-500 bg-cover bg-center"
-                    style={{ backgroundImage: `url(${banner.bannerImageUrl})` }}
+                  <img
+                    src={banner.bannerImageUrl || banner.productImage}
+                    alt={banner.productName || banner.headline}
+                    className="w-full h-full object-cover"
                   />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-transparent z-1 pointer-events-none" />
-
-                <div className="relative z-10 p-5 sm:p-6 text-white flex flex-col justify-between h-full space-y-3">
-                  <div>
-                    <div className="flex items-center gap-2 mb-2">
-                      {banner.discountPct > 0 && (
-                        <span className="text-[10px] font-black uppercase tracking-wider bg-rose-600 px-2.5 py-0.5 rounded-full text-white shadow-xs">
-                          {banner.discountPct}% OFF
-                        </span>
-                      )}
-                      <span className="text-[10px] text-amber-300 font-mono font-medium">
-                        {banner.slotName}
-                      </span>
-                    </div>
-
-                    <h3 className="text-base sm:text-xl font-black tracking-tight leading-snug group-hover:text-amber-200 transition-colors">
-                      {banner.headline}
-                    </h3>
-                    {banner.subheadline && (
-                      <p className="text-xs text-slate-200/90 line-clamp-2 mt-1">
-                        {banner.subheadline}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 border-t border-white/15">
-                    <div className="flex items-center gap-2">
-                      <span className="text-base sm:text-lg font-black font-mono text-emerald-400">
-                        ₹{banner.salePrice.toLocaleString('en-IN')}
-                      </span>
-                      {banner.regularPrice > banner.salePrice && (
-                        <span className="text-xs text-slate-400 line-through font-mono">
-                          ₹{banner.regularPrice.toLocaleString('en-IN')}
-                        </span>
-                      )}
-                    </div>
-                    <span className="inline-flex items-center gap-1 text-xs font-black text-amber-300 group-hover:translate-x-1 transition-transform">
-                      <span>{banner.ctaText || 'Shop Deal'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                </div>
-              </div>
+              </button>
             );
           })}
 
           {/* Fallback to Active Promos if banners < 2 */}
           {activeSlotProductBanners.length < 2 &&
             activePromos.slice(0, 2 - activeSlotProductBanners.length).map((promo) => {
-              const hasCustomTheme = !!promo.bannerTheme;
               const promoVideoSrc =
                 promo.bannerVideoUrl?.trim() ||
                 (isVideoMediaUrl(promo.bannerImageUrl) ? promo.bannerImageUrl.trim() : '');
               return (
-                <div
+                <button
                   key={promo.id}
+                  type="button"
                   onClick={() => handleOpenPromo(promo)}
-                  className="group relative rounded-2xl overflow-hidden cursor-pointer shadow-md hover:shadow-xl transition-all border border-slate-200/80 flex flex-col justify-between min-h-[160px] sm:min-h-[190px]"
-                  style={{
-                    background: hasCustomTheme
-                      ? promo.bannerTheme
-                      : 'linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4338ca 100%)',
-                  }}
+                  className="group relative rounded-2xl overflow-hidden cursor-pointer border border-slate-200 bg-slate-900 flex flex-col justify-between text-left min-h-[160px] sm:min-h-[188px]"
                 >
                   {promoVideoSrc ? (
                     <AutoplaySilentVideo
                       src={promoVideoSrc}
                       poster={!isVideoMediaUrl(promo.bannerImageUrl) ? promo.bannerImageUrl : undefined}
-                      alt={promo.bannerHeadline}
-                      className="absolute inset-0 z-0 w-full h-full object-cover opacity-40 group-hover:opacity-55 group-hover:scale-105 transition-all duration-500"
+                      alt={cleanPromoText(promo.bannerHeadline)}
+                      className="absolute inset-0 z-0 w-full h-full object-cover opacity-35"
                     />
                   ) : promo.bannerImageUrl ? (
-                    <div
-                      className="absolute inset-0 z-0 opacity-20 group-hover:opacity-30 group-hover:scale-105 transition-all duration-500 bg-cover bg-center"
-                      style={{ backgroundImage: `url(${promo.bannerImageUrl})` }}
+                    <img
+                      src={promo.bannerImageUrl}
+                      alt={cleanPromoText(promo.bannerHeadline)}
+                      className="absolute inset-0 z-0 w-full h-full object-cover opacity-35"
                     />
                   ) : null}
+                  <div className="absolute inset-0 z-0 bg-slate-950/45" />
 
-                  <div className="relative z-10 p-5 sm:p-6 text-white flex flex-col justify-between h-full space-y-3">
+                  <div className="relative z-10 p-5 sm:p-6 text-white flex flex-col justify-between h-full gap-4">
                     <div>
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className="text-[10px] font-black uppercase tracking-wider bg-white/20 backdrop-blur-xs px-2.5 py-0.5 rounded-full text-amber-300 border border-white/20 flex items-center gap-1">
-                          {renderIcon(promo.placementIcon)}
-                          <span>{promo.badgeText || 'SPECIAL EVENT'}</span>
-                        </span>
-                        <span className="text-[10px] text-slate-300 font-mono font-medium">
-                          {promo.basisType.replace('_', ' ').toUpperCase()}
-                        </span>
-                      </div>
-
-                      <h3 className="text-base sm:text-xl font-black tracking-tight leading-snug group-hover:text-amber-200 transition-colors">
-                        {promo.bannerHeadline}
+                      <h3 className="text-base sm:text-lg font-bold tracking-tight leading-snug">
+                        {cleanPromoText(promo.bannerHeadline)}
                       </h3>
-                      <p className="text-xs text-slate-200/90 line-clamp-2 mt-1">
-                        {promo.bannerSubtext}
-                      </p>
+                      {promo.bannerSubtext && (
+                        <p className="text-xs text-slate-200 line-clamp-2 mt-1.5">
+                          {cleanPromoText(promo.bannerSubtext)}
+                        </p>
+                      )}
                     </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-white/15">
-                      <span className="text-[11px] text-amber-300 font-bold flex items-center gap-1">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>JE Assured Quality</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-xs font-black text-white group-hover:translate-x-1 transition-transform">
-                        <span>View Products</span>
+                    <div className="flex items-center justify-end">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                        <span>View Deals</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </span>
                     </div>
                   </div>
-                </div>
+                </button>
               );
             })}
         </div>
@@ -415,60 +300,27 @@ export const PromotionalHomepageSlot: React.FC<PromotionalHomepageSlotProps> = (
         (isVideoMediaUrl(bottomBanner.bannerImageUrl) ? bottomBanner.bannerImageUrl.trim() : '');
       return (
         <div className="w-full max-w-7xl mx-auto px-2.5 sm:px-4 my-8 box-border">
-          <div
+          <button
+            type="button"
             onClick={() => handleOpenLinkedProduct(bottomBanner.productId)}
-            className="relative rounded-2xl overflow-hidden cursor-pointer shadow-lg group border border-slate-700 transition-all p-5 sm:p-7 text-white flex flex-col md:flex-row md:items-center justify-between gap-4 bg-linear-to-r from-slate-900 via-indigo-950 to-slate-900"
+            aria-label={bottomBanner.productName || bottomBanner.headline}
+            className="relative block w-full rounded-2xl overflow-hidden cursor-pointer border border-slate-200 bg-slate-100 h-44 sm:h-56 md:h-64"
           >
             {bottomBannerVideoSrc ? (
               <AutoplaySilentVideo
                 src={bottomBannerVideoSrc}
                 poster={bottomBanner.productImage || (!isVideoMediaUrl(bottomBanner.bannerImageUrl) ? bottomBanner.bannerImageUrl : undefined)}
-                alt={bottomBanner.headline}
-                className="absolute inset-0 z-0 w-full h-full object-cover opacity-45 group-hover:opacity-60 transition-opacity"
+                alt={bottomBanner.productName || bottomBanner.headline}
+                className="w-full h-full object-cover"
               />
             ) : (
-              <div
-                className="absolute inset-0 z-0 opacity-25 group-hover:opacity-35 transition-opacity bg-cover bg-center"
-                style={{ backgroundImage: `url(${bottomBanner.bannerImageUrl})` }}
+              <img
+                src={bottomBanner.bannerImageUrl || bottomBanner.productImage}
+                alt={bottomBanner.productName || bottomBanner.headline}
+                className="w-full h-full object-cover"
               />
             )}
-            <div className="absolute inset-0 bg-linear-to-r from-slate-950/90 via-slate-950/60 to-slate-950/40 z-1 pointer-events-none" />
-
-            <div className="relative z-10 space-y-1.5 max-w-2xl">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-600 text-white font-mono">
-                  {bottomBanner.discountPct}% OFF
-                </span>
-                <span className="text-xs text-amber-300 font-mono font-bold">
-                  {bottomBanner.slotName}
-                </span>
-              </div>
-              <h3 className="text-lg sm:text-2xl font-black tracking-tight leading-tight group-hover:text-amber-300 transition-colors">
-                {bottomBanner.headline}
-              </h3>
-              <p className="text-xs text-slate-300 line-clamp-2">
-                {bottomBanner.subheadline || `Special store deal on ${bottomBanner.productName}. Fast delivery across Lucknow.`}
-              </p>
-            </div>
-
-            <div className="relative z-10 shrink-0 flex items-center gap-3">
-              <div className="text-right">
-                <span className="text-xl sm:text-2xl font-black font-mono text-emerald-400 block">
-                  ₹{bottomBanner.salePrice.toLocaleString('en-IN')}
-                </span>
-                <span className="text-xs text-slate-400 line-through font-mono">
-                  ₹{bottomBanner.regularPrice.toLocaleString('en-IN')}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="w-full sm:w-auto px-5 py-3 bg-white hover:bg-slate-100 text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md group-hover:scale-105 transition-all cursor-pointer"
-              >
-                <span>{bottomBanner.ctaText || 'Shop Deal'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+          </button>
         </div>
       );
     }
@@ -481,49 +333,42 @@ export const PromotionalHomepageSlot: React.FC<PromotionalHomepageSlotProps> = (
         <div className="w-full max-w-7xl mx-auto px-2.5 sm:px-4 my-8 box-border">
           <div
             onClick={() => handleOpenPromo(bottomPromo)}
-            className="relative rounded-2xl overflow-hidden cursor-pointer shadow-lg group border border-slate-700 transition-all p-5 sm:p-7 text-white flex flex-col md:flex-row md:items-center justify-between gap-4"
-            style={{
-              background: bottomPromo.bannerTheme || 'linear-gradient(135deg, #09090b 0%, #18181b 60%, #27272a 100%)',
-            }}
+            className="relative rounded-2xl overflow-hidden cursor-pointer border border-slate-200 bg-slate-900 p-5 sm:p-7 text-white flex flex-col md:flex-row md:items-center justify-between gap-4"
           >
             {bottomPromoVideoSrc ? (
               <AutoplaySilentVideo
                 src={bottomPromoVideoSrc}
                 poster={!isVideoMediaUrl(bottomPromo.bannerImageUrl) ? bottomPromo.bannerImageUrl : undefined}
-                alt={bottomPromo.bannerHeadline}
-                className="absolute inset-0 z-0 w-full h-full object-cover opacity-40 group-hover:opacity-55 transition-opacity"
+                alt={cleanPromoText(bottomPromo.bannerHeadline)}
+                className="absolute inset-0 z-0 w-full h-full object-cover opacity-35"
               />
             ) : bottomPromo.bannerImageUrl ? (
-              <div
-                className="absolute inset-0 z-0 opacity-15 group-hover:opacity-25 transition-opacity bg-cover bg-center"
-                style={{ backgroundImage: `url(${bottomPromo.bannerImageUrl})` }}
+              <img
+                src={bottomPromo.bannerImageUrl}
+                alt={cleanPromoText(bottomPromo.bannerHeadline)}
+                className="absolute inset-0 z-0 w-full h-full object-cover opacity-35"
               />
             ) : null}
+            <div className="absolute inset-0 z-0 bg-slate-950/45" />
 
-            <div className="relative z-10 space-y-1.5 max-w-2xl">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-400 text-slate-950">
-                  {bottomPromo.badgeText || 'RECOMMENDED PROMOTION'}
-                </span>
-                <span className="text-xs text-slate-300 font-mono">
-                  {bottomPromo.basisType.toUpperCase()}
-                </span>
-              </div>
-              <h3 className="text-lg sm:text-2xl font-black tracking-tight leading-tight group-hover:text-amber-300 transition-colors">
-                {bottomPromo.bannerHeadline}
+            <div className="relative z-10 space-y-1 max-w-2xl">
+              <h3 className="text-lg sm:text-xl font-bold tracking-tight leading-snug">
+                {cleanPromoText(bottomPromo.bannerHeadline)}
               </h3>
-              <p className="text-xs text-slate-300 line-clamp-2">
-                {bottomPromo.bannerSubtext}
-              </p>
+              {bottomPromo.bannerSubtext && (
+                <p className="text-xs sm:text-sm text-slate-200 line-clamp-2">
+                  {cleanPromoText(bottomPromo.bannerSubtext)}
+                </p>
+              )}
             </div>
 
             <div className="relative z-10 shrink-0">
               <button
                 type="button"
-                className="w-full sm:w-auto px-5 py-3 bg-white hover:bg-slate-100 text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md group-hover:scale-105 transition-all cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <span>{bottomPromo.placementText || 'Shop This Promotion'}</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>View Deals</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>

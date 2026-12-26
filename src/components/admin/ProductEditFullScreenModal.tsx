@@ -125,6 +125,10 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
   const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
   const [videoUploadNote, setVideoUploadNote] = useState<string | null>(null);
   const videoFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [reelVideoUrl, setReelVideoUrl] = useState<string>(product.reelVideoUrl || '');
+  const [reelUploadError, setReelUploadError] = useState<string | null>(null);
+  const [reelUploadNote, setReelUploadNote] = useState<string | null>(null);
+  const reelFileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Feedback toast
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -165,6 +169,25 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
       );
     } catch (err) {
       setVideoUploadError(err instanceof Error ? err.message : 'Failed to load video file.');
+    }
+  };
+
+  const handleReelVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setReelUploadError(null);
+    setReelUploadNote(null);
+    try {
+      const result = await readVideoFileAsMediaUrl(file);
+      setReelVideoUrl(result.url);
+      setReelUploadNote(
+        result.mode === 'data_url'
+          ? `Uploaded reel "${result.fileName}" (${result.sizeMb} MB) — saved permanently.`
+          : `Loaded reel "${result.fileName}" (${result.sizeMb} MB) for live playback in this session. For permanent multi-session storage (>1.8 MB), paste a hosted MP4/WebM URL.`
+      );
+    } catch (err) {
+      setReelUploadError(err instanceof Error ? err.message : 'Failed to load reel video file.');
     }
   };
 
@@ -285,6 +308,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
       images: images.filter((img) => img.trim().length > 0),
       mainVideoUrl: isJeAssured && mainVideoUrl.trim() ? mainVideoUrl.trim() : undefined,
       useVideoAsBanner: isJeAssured && Boolean(mainVideoUrl.trim()) ? useVideoAsBanner : false,
+      reelVideoUrl: reelVideoUrl.trim() || undefined,
     };
 
     void confirmAction({
@@ -1339,6 +1363,111 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* Optional Product Reel (All Products — Forward/Reverse Boomerang, Silent, No Controls) */}
+              <div className="bg-white rounded-2xl border border-emerald-200 p-5 sm:p-6 shadow-xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-3">
+                  <div>
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                      <Video className="w-4 h-4 text-emerald-600" />
+                      <span>Product Reel (Optional)</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Shown after all uploaded product images. Auto-plays forward and backward silently with no stop or playback buttons.
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold uppercase tracking-wide">
+                    Optional
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                  <div className="lg:col-span-7 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={reelFileInputRef}
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/*"
+                        onChange={handleReelVideoFileUpload}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => reelFileInputRef.current?.click()}
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Upload Reel (MP4 / WebM)</span>
+                      </button>
+                      {reelVideoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReelVideoUrl('');
+                            setReelUploadNote(null);
+                            setReelUploadError(null);
+                          }}
+                          className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove Reel</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Or Paste Direct Reel Video URL (.mp4 / .webm)
+                      </label>
+                      <input
+                        type="url"
+                        value={reelVideoUrl}
+                        onChange={(e) => {
+                          setReelVideoUrl(e.target.value);
+                          setReelUploadError(null);
+                        }}
+                        placeholder="https://example.com/product-reel.mp4"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                    </div>
+
+                    {reelUploadError && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold">
+                        {reelUploadError}
+                      </div>
+                    )}
+                    {reelUploadNote && (
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-medium">
+                        {reelUploadNote}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="lg:col-span-5">
+                    <div className="text-[11px] font-bold text-slate-600 mb-1.5 flex items-center justify-between">
+                      <span>Reel Preview (After Photos)</span>
+                      <span className="text-[10px] font-mono text-emerald-600">Muted • Reverse/Forward</span>
+                    </div>
+                    <div className="relative w-36 sm:w-40 aspect-[9/16] max-h-60 rounded-2xl overflow-hidden bg-slate-900 border border-slate-300 shadow-sm mx-auto lg:mx-0">
+                      {reelVideoUrl.trim() ? (
+                        <AutoplaySilentVideo
+                          src={reelVideoUrl.trim()}
+                          poster={images[0]}
+                          alt={`${name} reel preview`}
+                          className="w-full h-full object-cover"
+                          boomerang
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 p-4 text-center">
+                          <Video className="w-7 h-7 mb-1.5 opacity-60" />
+                          <span className="text-[11px] font-semibold">No reel uploaded</span>
+                          <span className="text-[10px] text-slate-500 mt-0.5">Optional MP4/WebM or URL</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-5">

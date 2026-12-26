@@ -247,6 +247,12 @@ export interface UserProfile {
   residentialAddress?: string;
   state?: string;
   district?: string;
+  city?: string;
+  pincode?: string;
+  isPhoneVerified?: boolean;
+  phoneVerifiedAt?: string;
+  isEmailVerified?: boolean;
+  emailVerifiedAt?: string;
   emergencyContactName?: string;
   emergencyContactPhone?: string;
   bloodGroup?: string;
@@ -328,6 +334,12 @@ export interface UserAccount {
   specialization?: string;
   state?: string;
   district?: string;
+  city?: string;
+  pincode?: string;
+  isPhoneVerified?: boolean;
+  phoneVerifiedAt?: string;
+  isEmailVerified?: boolean;
+  emailVerifiedAt?: string;
   /** Mandatory Super Admin approval gate for all staff & manager accounts */
   adminApprovalStatus?: 'approved' | 'pending_admin_approval' | 'rejected';
   approvedByAdminName?: string;
@@ -522,6 +534,7 @@ export interface Product {
   imageSourceCredit?: string;
   mainVideoUrl?: string; // Autoplay looping front/main video (Catalogue Manager upload for JE Verified products)
   useVideoAsBanner?: boolean; // Feature product's main video as a clickable homepage banner
+  reelVideoUrl?: string; // Optional silent autoplay boomerang (forward/reverse) product reel shown after uploaded images
   description: string;
   shortDescription?: string;
   specifications: Record<string, string>;
@@ -782,6 +795,53 @@ export interface OrderItem {
   isFbaFulfilled?: boolean;
   imeiNumber?: string;
   serialNumber?: string;
+  isAddedAfterOrder?: boolean;
+  addedAfterOrderAt?: string;
+  swappedFromProductId?: string;
+  swappedFromProductName?: string;
+  swapRequestId?: string;
+}
+
+export type OrderSwapReason = 'short_qty' | 'damaged';
+
+export type OrderSwapStatus =
+  | 'pending_customer'
+  | 'accepted'
+  | 'rejected_refunded'
+  | 'cancelled_by_store';
+
+export interface OrderItemSwapRequest {
+  id: string;
+  orderId: string;
+  picklistId?: string;
+  originalProductId: string;
+  originalProductName: string;
+  originalSku: string;
+  originalImage?: string;
+  originalUnitPrice: number;
+  affectedQuantity: number;
+  reason: OrderSwapReason;
+  storeNote?: string;
+  suggestedProductId?: string;
+  suggestedProductName?: string;
+  suggestedSku?: string;
+  suggestedImage?: string;
+  suggestedUnitPrice?: number;
+  chosenProductId?: string;
+  chosenProductName?: string;
+  chosenSku?: string;
+  chosenImage?: string;
+  chosenUnitPrice?: number;
+  priceDifference?: number;
+  refundAmount?: number;
+  refundStatus?: 'none' | 'pending' | 'processed' | 'cod_adjusted';
+  refundReference?: string;
+  status: OrderSwapStatus;
+  requestedBy: string;
+  requestedAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  customerNote?: string;
 }
 
 export interface ItemPickupAssignment {
@@ -1042,6 +1102,8 @@ export interface Order {
   dispatchDetails?: ExpressShipmentDetails;
   rtoRequest?: OrderRtoDetails;
   sellerDeliveryRequest?: SellerDeliveryRequest;
+  swapRequests?: OrderItemSwapRequest[];
+  customerAddedItemsCount?: number;
   shippingAddress?: Address;
 }
 

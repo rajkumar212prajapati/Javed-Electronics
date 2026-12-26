@@ -46,8 +46,12 @@ import {
   Scale,
   AlertTriangle,
   Cookie,
+  Mail,
 } from 'lucide-react';
 import { Product } from '../../types';
+import { INDIAN_STATES_AND_UTS } from '../../utils/indiaStates';
+import { FirebaseMobileVerificationBox } from '../common/FirebaseMobileVerificationBox';
+import { FirebaseEmailVerificationBox } from '../common/FirebaseEmailVerificationBox';
 import {
   AccountDeletionRequestRecord,
   PrivacyConsentPreferences,
@@ -176,6 +180,20 @@ export const CustomerAccountModal: React.FC = () => {
   const [profileName, setProfileName] = useState(currentUser.name);
   const [profilePhone, setProfilePhone] = useState(currentUser.phone);
   const [profileEmail, setProfileEmail] = useState(currentUser.email);
+  const [profileIsWhatsapp, setProfileIsWhatsapp] = useState(Boolean(currentUser.isMobileOnWhatsapp));
+  const [profileWhatsapp, setProfileWhatsapp] = useState(currentUser.whatsappNumber || '');
+  const [profileCity, setProfileCity] = useState(currentUser.city || '');
+  const [profileDistrict, setProfileDistrict] = useState(currentUser.district || '');
+  const [profileState, setProfileState] = useState(currentUser.state || 'Maharashtra');
+  const [profilePincode, setProfilePincode] = useState(currentUser.pincode || '');
+  const [profileAddress, setProfileAddress] = useState(currentUser.residentialAddress || '');
+
+  // Deferred Mobile OTP & Email Verification State (moved from registration)
+  const [showPhoneVerifyBox, setShowPhoneVerifyBox] = useState(false);
+  const [showEmailVerifyBox, setShowEmailVerifyBox] = useState(false);
+  const [verifyPhoneInput, setVerifyPhoneInput] = useState(currentUser.phone || '');
+  const [verifyEmailInput, setVerifyEmailInput] = useState(currentUser.email || '');
+  const [verifyEmailPassword, setVerifyEmailPassword] = useState('');
 
   // Add Address Form State
   const [showAddAddressForm, setShowAddAddressForm] = useState(false);
@@ -341,6 +359,13 @@ export const CustomerAccountModal: React.FC = () => {
       name: profileName.trim(),
       phone: profilePhone.trim(),
       email: profileEmail.trim(),
+      isMobileOnWhatsapp: profileIsWhatsapp,
+      whatsappNumber: profileIsWhatsapp ? profilePhone.trim() : profileWhatsapp.trim() || undefined,
+      city: profileCity.trim() || undefined,
+      district: profileDistrict.trim() || undefined,
+      state: profileState || undefined,
+      pincode: profilePincode.trim() || undefined,
+      residentialAddress: profileAddress.trim() || undefined,
     });
     if (res.success) {
       setIsEditingProfile(false);
@@ -540,7 +565,10 @@ export const CustomerAccountModal: React.FC = () => {
             },
             {
               id: 'profile',
-              label: `Profile & Addresses (${currentUser.savedAddresses.length})`,
+              label:
+                !currentUser.isPhoneVerified || !currentUser.isEmailVerified
+                  ? `Profile & Verify (${currentUser.savedAddresses.length}) • Pending`
+                  : `Profile & Addresses (${currentUser.savedAddresses.length})`,
               icon: <MapPin className="w-4 h-4 shrink-0" />,
               activeClass: 'bg-slate-900 text-white border-slate-900 shadow-xs',
             },
@@ -1687,8 +1715,158 @@ export const CustomerAccountModal: React.FC = () => {
           {/* ========================================================= */}
           {activeTab === 'profile' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
-              {/* Personal Details Card */}
+              {/* Personal Details & Verification Column */}
               <div className="lg:col-span-5 space-y-4">
+                {/* Mobile & Email Verification Status Card */}
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3.5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                      <h3 className="text-sm font-black text-slate-900">Account Verification</h3>
+                    </div>
+                    {currentUser.isPhoneVerified && currentUser.isEmailVerified ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold uppercase">
+                        All Verified
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-[10px] font-extrabold uppercase">
+                        Verification Pending
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Mobile Number Verification Row */}
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="min-w-0">
+                        <span className="text-[10px] uppercase font-bold text-slate-500 flex items-center gap-1">
+                          <Smartphone className="w-3 h-3" />
+                          Mobile Number
+                        </span>
+                        <span className="font-mono font-bold text-slate-900 block">
+                          {currentUser.phone || 'Not added'}
+                        </span>
+                      </div>
+                      {currentUser.isPhoneVerified ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold uppercase">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Verified
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold uppercase">
+                            <Clock className="w-3 h-3" />
+                            Pending
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVerifyPhoneInput(currentUser.phone || '');
+                              setShowPhoneVerifyBox((v) => !v);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            {showPhoneVerifyBox ? 'Hide' : 'Verify OTP'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {showPhoneVerifyBox && !currentUser.isPhoneVerified && (
+                      <div className="pt-2 border-t border-slate-200">
+                        <FirebaseMobileVerificationBox
+                          purpose="customer_registration"
+                          role="customer"
+                          displayName={currentUser.name}
+                          email={currentUser.email || undefined}
+                          label="Request & Enter SMS OTP"
+                          actionButtonText="Verify Mobile OTP"
+                          mobileNumber={verifyPhoneInput}
+                          onMobileNumberChange={(val) => setVerifyPhoneInput(val)}
+                          isVerified={Boolean(currentUser.isPhoneVerified)}
+                          verifiedPhoneLabel={currentUser.phone}
+                          onVerified={(res) => {
+                            updateUserProfile({
+                              phone: res.phoneNumberE164,
+                              isPhoneVerified: true,
+                              phoneVerifiedAt: new Date().toISOString(),
+                            });
+                            setShowPhoneVerifyBox(false);
+                            showToast(`Mobile number ${res.phoneNumberE164} verified!`, 'success');
+                          }}
+                          onError={(msg) => showToast(msg, 'error')}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Email Verification Row */}
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="min-w-0">
+                        <span className="text-[10px] uppercase font-bold text-slate-500 flex items-center gap-1">
+                          <Mail className="w-3 h-3" />
+                          Email Address
+                        </span>
+                        <span className="font-semibold text-slate-900 block truncate">
+                          {currentUser.email || 'Not added yet'}
+                        </span>
+                      </div>
+                      {currentUser.isEmailVerified ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold uppercase">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Verified
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold uppercase">
+                            <Clock className="w-3 h-3" />
+                            Pending
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVerifyEmailInput(currentUser.email || '');
+                              setShowEmailVerifyBox((v) => !v);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            {showEmailVerifyBox ? 'Hide' : 'Verify Email'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {showEmailVerifyBox && !currentUser.isEmailVerified && (
+                      <div className="pt-2 border-t border-slate-200">
+                        <FirebaseEmailVerificationBox
+                          purpose="customer_registration"
+                          label="Verify Email Address"
+                          email={verifyEmailInput}
+                          onEmailChange={(val) => setVerifyEmailInput(val)}
+                          password={verifyEmailPassword}
+                          onPasswordChange={setVerifyEmailPassword}
+                          showInlinePasswordIfEmpty={true}
+                          isVerified={Boolean(currentUser.isEmailVerified)}
+                          verifiedEmailLabel={currentUser.email || null}
+                          onVerified={(res) => {
+                            updateUserProfile({
+                              email: res.email,
+                              isEmailVerified: true,
+                              emailVerifiedAt: new Date().toISOString(),
+                            });
+                            setProfileEmail(res.email);
+                            setShowEmailVerifyBox(false);
+                            showToast(`Email ${res.email} verified!`, 'success');
+                          }}
+                          onError={(msg) => showToast(msg, 'error')}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Personal Details Card */}
                 <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div className="flex items-center gap-2">
@@ -1701,7 +1879,14 @@ export const CustomerAccountModal: React.FC = () => {
                         onClick={() => {
                           setProfileName(currentUser.name);
                           setProfilePhone(currentUser.phone);
-                          setProfileEmail(currentUser.email);
+                          setProfileEmail(currentUser.email || '');
+                          setProfileIsWhatsapp(Boolean(currentUser.isMobileOnWhatsapp));
+                          setProfileWhatsapp(currentUser.whatsappNumber || '');
+                          setProfileCity(currentUser.city || '');
+                          setProfileDistrict(currentUser.district || '');
+                          setProfileState(currentUser.state || 'Maharashtra');
+                          setProfilePincode(currentUser.pincode || '');
+                          setProfileAddress(currentUser.residentialAddress || '');
                           setIsEditingProfile(true);
                         }}
                         className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-[11px] flex items-center gap-1 cursor-pointer"
@@ -1740,6 +1925,87 @@ export const CustomerAccountModal: React.FC = () => {
                           type="email"
                           value={profileEmail}
                           onChange={(e) => setProfileEmail(e.target.value)}
+                          placeholder="name@example.com"
+                          className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900"
+                        />
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={profileIsWhatsapp}
+                            onChange={(e) => setProfileIsWhatsapp(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded text-emerald-600"
+                          />
+                          <span className="font-bold text-slate-800 text-[11px]">
+                            Same mobile number is on WhatsApp
+                          </span>
+                        </label>
+                        {!profileIsWhatsapp && (
+                          <input
+                            type="tel"
+                            value={profileWhatsapp}
+                            onChange={(e) => setProfileWhatsapp(e.target.value)}
+                            placeholder="Separate WhatsApp number (optional)"
+                            className="w-full p-2 bg-white border border-emerald-300 rounded-lg font-mono text-slate-900"
+                          />
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="font-bold text-slate-700 block mb-1">City</label>
+                          <input
+                            type="text"
+                            value={profileCity}
+                            onChange={(e) => setProfileCity(e.target.value)}
+                            placeholder="e.g. Mumbai"
+                            className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="font-bold text-slate-700 block mb-1">District</label>
+                          <input
+                            type="text"
+                            value={profileDistrict}
+                            onChange={(e) => setProfileDistrict(e.target.value)}
+                            placeholder="e.g. Palghar"
+                            className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="font-bold text-slate-700 block mb-1">State</label>
+                          <select
+                            value={profileState}
+                            onChange={(e) => setProfileState(e.target.value)}
+                            className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900"
+                          >
+                            {INDIAN_STATES_AND_UTS.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="font-bold text-slate-700 block mb-1">PIN Code</label>
+                          <input
+                            type="text"
+                            value={profilePincode}
+                            onChange={(e) => setProfilePincode(e.target.value)}
+                            placeholder="401209"
+                            className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="font-bold text-slate-700 block mb-1">Street Address</label>
+                        <input
+                          type="text"
+                          value={profileAddress}
+                          onChange={(e) => setProfileAddress(e.target.value)}
+                          placeholder="House / Flat No., Landmark"
                           className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900"
                         />
                       </div>
@@ -1769,16 +2035,51 @@ export const CustomerAccountModal: React.FC = () => {
                       </div>
                       <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                         <span className="text-[10px] uppercase text-slate-400 font-bold block">
-                          Registered Mobile (WhatsApp Updates)
+                          Registered Mobile
                         </span>
                         <span className="font-mono font-bold text-slate-900">{currentUser.phone}</span>
+                        {currentUser.whatsappNumber && (
+                          <span className="text-[10px] text-emerald-700 font-semibold block mt-0.5">
+                            WhatsApp: {currentUser.whatsappNumber}
+                          </span>
+                        )}
                       </div>
                       <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                         <span className="text-[10px] uppercase text-slate-400 font-bold block">
                           Email Address
                         </span>
-                        <span className="text-slate-800">{currentUser.email}</span>
+                        <span className="text-slate-800">{currentUser.email || 'Not added yet — click Edit or Verify Email above'}</span>
                       </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                          <span className="text-[10px] uppercase text-slate-400 font-bold block">
+                            City
+                          </span>
+                          <span className="font-semibold text-slate-900">
+                            {currentUser.city || 'Not set'}
+                          </span>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                          <span className="text-[10px] uppercase text-slate-400 font-bold block">
+                            State / PIN
+                          </span>
+                          <span className="font-semibold text-slate-900">
+                            {[currentUser.state, currentUser.pincode].filter(Boolean).join(' · ') || 'Not set'}
+                          </span>
+                        </div>
+                      </div>
+                      {(currentUser.district || currentUser.residentialAddress) && (
+                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                          <span className="text-[10px] uppercase text-slate-400 font-bold block">
+                            Address / District
+                          </span>
+                          <span className="text-slate-800">
+                            {[currentUser.residentialAddress, currentUser.district]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

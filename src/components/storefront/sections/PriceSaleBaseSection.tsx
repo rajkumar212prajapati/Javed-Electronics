@@ -1,9 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../../../context/StoreContext';
 import {
-  ShoppingCart,
   Check,
-  CheckCircle2,
   X,
 } from 'lucide-react';
 import { formatINR } from '../../../utils/currency';
@@ -147,67 +145,33 @@ export const PriceSaleBaseSection: React.FC = () => {
           {slabs.map((slab) => {
             const isSelected =
               activeSlab?.id === slab.id || activeBudgetFilter === slab.maxPrice;
-            const count = products.filter((p) => {
-              if (!isStorefrontVisibleProduct(p)) return false;
-              if (!isProductAvailableInOutlets(p, serviceableOutletIds, hasLocationFilter)) return false;
-              const price = p.dealPrice || p.regularPrice;
-              return price <= slab.maxPrice;
-            }).length;
 
             return (
               <button
                 key={slab.id}
                 type="button"
                 onClick={() => handleSelectSlab(slab)}
-                className={`group w-[134px] sm:w-[158px] shrink-0 snap-start rounded-2xl border p-3 text-left transition-all cursor-pointer flex flex-col justify-between ${
+                className={`w-[124px] sm:w-[148px] shrink-0 snap-start rounded-xl border px-3 py-4 text-center transition-colors cursor-pointer flex flex-col items-center justify-center ${
                   isSelected
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm ring-2 ring-emerald-500/20'
-                    : 'bg-linear-to-br from-emerald-50/70 via-white to-slate-50 border-slate-200/90 text-slate-900 hover:border-emerald-400 hover:shadow-sm'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-900 hover:bg-white hover:border-slate-300'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1 w-full mb-2">
-                  <span
-                    className={`text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full truncate ${
-                      isSelected
-                        ? 'bg-white/20 text-white'
-                        : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    {slab.badge || 'SALE STORE'}
-                  </span>
-                  {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />}
-                </div>
-
-                <div>
-                  <div
-                    className={`text-[11px] font-bold uppercase tracking-wide ${
-                      isSelected ? 'text-emerald-100' : 'text-slate-500'
-                    }`}
-                  >
-                    {slab.maxPrice >= 200000 ? 'Premium' : 'Under'}
-                  </div>
-                  <div
-                    className={`text-xl sm:text-2xl font-black tracking-tight tabular-nums leading-tight ${
-                      isSelected ? 'text-white' : 'text-slate-950'
-                    }`}
-                  >
-                    {slab.maxPrice >= 200000
-                      ? '₹5,000+'
-                      : `₹${slab.maxPrice.toLocaleString('en-IN')}`}
-                  </div>
-                </div>
-
                 <div
-                  className={`mt-2 pt-1.5 border-t text-[10px] font-semibold flex items-center justify-between w-full ${
-                    isSelected
-                      ? 'border-white/20 text-emerald-50'
-                      : 'border-slate-200/80 text-slate-500'
+                  className={`text-[11px] font-medium ${
+                    isSelected ? 'text-slate-300' : 'text-slate-500'
                   }`}
                 >
-                  <span className="tabular-nums">{count} items</span>
-                  <span className={isSelected ? 'text-white font-bold' : 'text-emerald-700 font-bold'}>
-                    {isSelected ? 'Active' : 'Explore'}
-                  </span>
+                  {slab.maxPrice >= 200000 ? 'Premium' : 'Under'}
+                </div>
+                <div
+                  className={`text-lg sm:text-xl font-bold tracking-tight tabular-nums leading-tight mt-0.5 ${
+                    isSelected ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {slab.maxPrice >= 200000
+                    ? '₹5,000+'
+                    : `₹${slab.maxPrice.toLocaleString('en-IN')}`}
                 </div>
               </button>
             );
@@ -300,10 +264,10 @@ export const PriceSaleBaseSection: React.FC = () => {
                             setTimeout(() => setAddedProductId(null), 1200);
                           }
                         }}
-                        className={`mt-2 w-full py-1.5 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        className={`mt-2 w-full py-1.5 px-2.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                           isAdded
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-900 hover:bg-emerald-600 text-white'
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-slate-900 hover:bg-slate-800 text-white'
                         }`}
                       >
                         {isAdded ? (
@@ -312,10 +276,7 @@ export const PriceSaleBaseSection: React.FC = () => {
                             <span>Added</span>
                           </>
                         ) : (
-                          <>
-                            <ShoppingCart className="w-3.5 h-3.5" />
-                            <span>Add to Cart</span>
-                          </>
+                          <span>Add to Cart</span>
                         )}
                       </button>
                     </div>

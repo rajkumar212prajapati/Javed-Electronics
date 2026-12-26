@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../../../context/StoreContext';
-import { Flame, Clock, ShoppingBag, Eye, Zap, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Clock, Eye } from 'lucide-react';
 import { formatINR } from '../../../utils/currency';
 
 export const SaleBaseSection: React.FC = () => {
@@ -72,56 +72,42 @@ export const SaleBaseSection: React.FC = () => {
 
   return (
     <section className="w-full max-w-7xl mx-auto px-2.5 sm:px-4 mt-6 sm:mt-10 box-border">
-      <div className="bg-gradient-to-r from-red-600 via-rose-600 to-orange-600 rounded-2xl p-4 sm:p-6 text-white shadow-lg border border-red-500/30">
+      <div className="bg-white rounded-2xl p-4 sm:p-6 text-slate-900 border border-slate-200">
         {/* Section Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5 border-b border-white/20 pb-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5 border-b border-slate-100 pb-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1 bg-white text-red-700 px-2.5 py-0.5 rounded-full text-xs font-black uppercase tracking-wider shadow-xs">
-                <Flame className="w-3.5 h-3.5 fill-red-600 text-red-600 animate-bounce" />
-                {config.badge || section.badge || 'FLASH SALE'}
-              </span>
-              <span className="text-xs bg-red-950/60 text-amber-300 font-bold px-2 py-0.5 rounded border border-amber-400/30">
-                {config.discountBadgeText || 'UP TO 55% OFF'}
-              </span>
-            </div>
-            <h2 className="text-lg sm:text-2xl font-black text-white tracking-tight">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
               {config.headline || section.title}
             </h2>
-            <p className="text-xs text-red-100">
-              {config.subtext || section.subtitle}
-            </p>
+            {(config.subtext || section.subtitle) && (
+              <p className="text-xs text-slate-500">
+                {config.subtext || section.subtitle}
+              </p>
+            )}
           </div>
 
           {/* Countdown Clock */}
-          <div className="flex items-center gap-2 bg-slate-950/70 backdrop-blur-sm px-3.5 py-2 rounded-xl border border-red-400/40 shrink-0">
-            <Clock className="w-4 h-4 text-amber-400 animate-pulse" />
+          <div className="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200 shrink-0">
+            <Clock className="w-4 h-4 text-slate-500" />
             <div className="text-right">
-              <span className="text-[10px] text-slate-300 uppercase tracking-wider block font-semibold">
+              <span className="text-[10px] text-slate-500 uppercase tracking-wider block font-medium">
                 Ends In
               </span>
-              <div className="flex items-center gap-1 font-mono font-black text-sm sm:text-base text-white">
-                <span className="bg-red-900/80 px-1.5 py-0.5 rounded text-amber-300">
-                  {String(timeLeft.hours).padStart(2, '0')}h
-                </span>
+              <div className="flex items-center gap-1 font-mono font-bold text-xs sm:text-sm text-slate-900">
+                <span>{String(timeLeft.hours).padStart(2, '0')}h</span>
                 <span>:</span>
-                <span className="bg-red-900/80 px-1.5 py-0.5 rounded text-amber-300">
-                  {String(timeLeft.minutes).padStart(2, '0')}m
-                </span>
+                <span>{String(timeLeft.minutes).padStart(2, '0')}m</span>
                 <span>:</span>
-                <span className="bg-red-900/80 px-1.5 py-0.5 rounded text-amber-300">
-                  {String(timeLeft.seconds).padStart(2, '0')}s
-                </span>
+                <span>{String(timeLeft.seconds).padStart(2, '0')}s</span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Urgency ticker */}
+        {/* Optional notice */}
         {config.urgencyBannerText && (
-          <div className="mb-4 bg-red-950/40 border border-red-400/20 rounded-lg px-3 py-1.5 text-xs text-amber-200 flex items-center gap-2">
-            <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="font-medium">{config.urgencyBannerText}</span>
+          <div className="mb-4 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-700 font-medium">
+            {config.urgencyBannerText}
           </div>
         )}
 
@@ -138,16 +124,14 @@ export const SaleBaseSection: React.FC = () => {
                 key={prod.id}
                 className="bg-white rounded-xl p-3 sm:p-4 text-slate-900 flex flex-col justify-between shadow-md hover:shadow-xl transition-all border border-slate-100 group relative"
               >
-                {/* Sale Badge */}
-                <div className="flex items-center justify-between gap-1 mb-2">
-                  <span className="text-[10px] font-black uppercase tracking-wider bg-red-600 text-white px-2 py-0.5 rounded shadow-xs">
-                    {discountPct}% OFF
-                  </span>
-                  <span className="text-[10px] font-bold text-amber-600 flex items-center gap-0.5">
-                    <Zap className="w-3 h-3 fill-amber-500 text-amber-500" />
-                    Deal
-                  </span>
-                </div>
+                {/* Discount */}
+                {discountPct > 0 && (
+                  <div className="mb-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                      {discountPct}% OFF
+                    </span>
+                  </div>
+                )}
 
                 {/* Product Image */}
                 <div
@@ -207,10 +191,9 @@ export const SaleBaseSection: React.FC = () => {
                 {/* Action button */}
                 <button
                   onClick={() => addToCart(prod, 1)}
-                  className="mt-3 w-full flex items-center justify-center gap-1.5 py-1.5 sm:py-2 px-3 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer min-h-[34px]"
+                  className="mt-3 w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer min-h-[34px]"
                 >
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>Claim Deal</span>
+                  Add to Cart
                 </button>
               </div>
             );

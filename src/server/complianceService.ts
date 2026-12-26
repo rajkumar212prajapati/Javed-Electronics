@@ -394,8 +394,109 @@ function appendComplianceAudit(
 // 1. BUSINESS IDENTITY & GRIEVANCE OFFICER PROFILE
 // ============================================================================
 
+let profileHydratedAt = 0;
+const PROFILE_HYDRATE_TTL_MS = 60_000;
+
+function isMissingTableErr(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    /could not find the table|relation .* does not exist/i.test(String(err.message || ''))
+  );
+}
+
+function rowToComplianceProfile(
+  row: Record<string, unknown>,
+  fallback: BusinessComplianceProfile
+): BusinessComplianceProfile {
+  return {
+    legalBusinessName: String(row.legal_business_name ?? fallback.legalBusinessName),
+    brandName: String(row.brand_name ?? fallback.brandName) || 'Javed Electronics',
+    registeredAddress: String(row.registered_address ?? fallback.registeredAddress),
+    supportEmail: String(row.support_email ?? fallback.supportEmail),
+    supportPhone: String(row.support_phone ?? fallback.supportPhone),
+    gstin: String(row.gstin ?? fallback.gstin).toUpperCase(),
+    websiteDomain: String(row.website_domain ?? fallback.websiteDomain),
+    privacyContactEmail: String(row.privacy_contact_email ?? fallback.privacyContactEmail),
+    grievanceOfficerName: String(row.grievance_officer_name ?? fallback.grievanceOfficerName),
+    grievanceOfficerDesignation: String(
+      row.grievance_officer_designation ?? fallback.grievanceOfficerDesignation
+    ),
+    grievanceOfficerEmail: String(row.grievance_officer_email ?? fallback.grievanceOfficerEmail),
+    grievanceOfficerPhone: String(row.grievance_officer_phone ?? fallback.grievanceOfficerPhone),
+    grievanceWorkingHours: String(row.grievance_working_hours ?? fallback.grievanceWorkingHours),
+    acknowledgmentSlaHours: Number(row.acknowledgment_sla_hours ?? fallback.acknowledgmentSlaHours),
+    resolutionSlaDays: Number(row.resolution_sla_days ?? fallback.resolutionSlaDays),
+    nchHelpline: String(row.nch_helpline ?? fallback.nchHelpline),
+    isBusinessIdentityVerified: Boolean(row.is_business_identity_verified),
+    isGrievanceOfficerVerified: Boolean(row.is_grievance_officer_verified),
+    legalCounselReviewed: Boolean(row.legal_counsel_reviewed),
+    updatedBy: row.updated_by ? String(row.updated_by) : fallback.updatedBy,
+    updatedAt: row.updated_at ? String(row.updated_at) : fallback.updatedAt,
+  };
+}
+
+function complianceProfileToRow(next: BusinessComplianceProfile) {
+  return {
+    id: 1,
+    legal_business_name: next.legalBusinessName,
+    brand_name: next.brandName,
+    registered_address: next.registeredAddress,
+    support_email: next.supportEmail,
+    support_phone: next.supportPhone,
+    gstin: next.gstin,
+    website_domain: next.websiteDomain,
+    privacy_contact_email: next.privacyContactEmail,
+    grievance_officer_name: next.grievanceOfficerName,
+    grievance_officer_designation: next.grievanceOfficerDesignation,
+    grievance_officer_email: next.grievanceOfficerEmail,
+    grievance_officer_phone: next.grievanceOfficerPhone,
+    grievance_working_hours: next.grievanceWorkingHours,
+    acknowledgment_sla_hours: next.acknowledgmentSlaHours,
+    resolution_sla_days: next.resolutionSlaDays,
+    nch_helpline: next.nchHelpline,
+    is_business_identity_verified: next.isBusinessIdentityVerified,
+    is_grievance_officer_verified: next.isGrievanceOfficerVerified,
+    legal_counsel_reviewed: next.legalCounselReviewed,
+    updated_by: next.updatedBy,
+    updated_at: next.updatedAt,
+  };
+}
+
 export function getPublicComplianceProfile(): BusinessComplianceProfile {
   return { ...loadState().profile };
+}
+
+export async function getPublicComplianceProfileAsync(): Promise<BusinessComplianceProfile> {
+  const state = loadState();
+  const sb = getServerSupabaseAdmin();
+  if (sb && Date.now() - profileHydratedAt > PROFILE_HYDRATE_TTL_MS) {
+    profileHydratedAt = Date.now();
+    try {
+      const { data: row, error } = await sb
+        .from('business_compliance_profile')
+        .select('*')
+        .eq('id', 1)
+        .maybeSingle();
+      if (error) {
+        if (isMissingTableErr(error)) {
+          console.warn(
+            '[complianceService] Table "public.business_compliance_profile" not found in Supabase. ' +
+              'Run supabase/migrations/20261225000000_store_branding_and_identity.sql.'
+          );
+        } else {
+          console.error('[complianceService] Failed to load compliance profile from Supabase:', error.message);
+        }
+      } else if (row) {
+        state.profile = rowToComplianceProfile(row as Record<string, unknown>, state.profile);
+        saveState(state);
+      }
+    } catch (err) {
+      console.error('[complianceService] Unexpected error loading compliance profile:', err);
+    }
+  }
+  return { ...state.profile };
 }
 
 export function updateBusinessComplianceProfile(
@@ -471,6 +572,7 @@ export function updateBusinessComplianceProfile(
   }
 
   state.profile = next;
+  profileHydratedAt = Date.now();
   appendComplianceAudit(state, actor, 'compliance.profile_updated', 'business_compliance_profile', '1', {
     isBusinessIdentityVerified: next.isBusinessIdentityVerified,
     isGrievanceOfficerVerified: next.isGrievanceOfficerVerified,
@@ -483,34 +585,44 @@ export function updateBusinessComplianceProfile(
   if (sb) {
     void sb
       .from('business_compliance_profile')
-      .upsert({
-        id: 1,
-        legal_business_name: next.legalBusinessName,
-        brand_name: next.brandName,
-        registered_address: next.registeredAddress,
-        support_email: next.supportEmail,
-        support_phone: next.supportPhone,
-        gstin: next.gstin,
-        website_domain: next.websiteDomain,
-        privacy_contact_email: next.privacyContactEmail,
-        grievance_officer_name: next.grievanceOfficerName,
-        grievance_officer_designation: next.grievanceOfficerDesignation,
-        grievance_officer_email: next.grievanceOfficerEmail,
-        grievance_officer_phone: next.grievanceOfficerPhone,
-        grievance_working_hours: next.grievanceWorkingHours,
-        acknowledgment_sla_hours: next.acknowledgmentSlaHours,
-        resolution_sla_days: next.resolutionSlaDays,
-        nch_helpline: next.nchHelpline,
-        is_business_identity_verified: next.isBusinessIdentityVerified,
-        is_grievance_officer_verified: next.isGrievanceOfficerVerified,
-        legal_counsel_reviewed: next.legalCounselReviewed,
-        updated_by: next.updatedBy,
-        updated_at: next.updatedAt,
-      })
-      .then(() => undefined, () => undefined);
+      .upsert(complianceProfileToRow(next), { onConflict: 'id' })
+      .then(
+        ({ error }) => {
+          if (error) {
+            console.error('[complianceService] Supabase upsert failed for business_compliance_profile:', error.message);
+          }
+        },
+        (err) => {
+          console.error('[complianceService] Supabase upsert threw for business_compliance_profile:', err);
+        }
+      );
   }
 
   return next;
+}
+
+export async function updateBusinessComplianceProfileAsync(
+  patch: Partial<BusinessComplianceProfile>,
+  actor: ComplianceActor
+): Promise<{ profile: BusinessComplianceProfile; persistenceMode: 'supabase' | 'local' }> {
+  const next = updateBusinessComplianceProfile(patch, actor);
+  const sb = getServerSupabaseAdmin();
+  if (!sb) {
+    return { profile: next, persistenceMode: 'local' };
+  }
+  const { error } = await sb
+    .from('business_compliance_profile')
+    .upsert(complianceProfileToRow(next), { onConflict: 'id' });
+  if (error) {
+    if (isMissingTableErr(error)) {
+      console.warn(
+        '[complianceService] Table "public.business_compliance_profile" not found in Supabase; saved locally.'
+      );
+      return { profile: next, persistenceMode: 'local' };
+    }
+    throw new Error(`Failed to save business identity profile to Supabase: ${error.message}`);
+  }
+  return { profile: next, persistenceMode: 'supabase' };
 }
 
 // ============================================================================

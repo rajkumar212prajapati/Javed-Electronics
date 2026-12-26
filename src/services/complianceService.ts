@@ -235,6 +235,9 @@ export async function updateAdminComplianceProfile(
     body: JSON.stringify(patch),
   });
   const data = await parseJson<{ profile: BusinessComplianceProfile }>(res);
+  if (typeof window !== 'undefined' && data.profile) {
+    window.dispatchEvent(new CustomEvent('jemart:compliance-profile-updated', { detail: data.profile }));
+  }
   return data.profile;
 }
 

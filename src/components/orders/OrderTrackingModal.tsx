@@ -54,6 +54,10 @@ import {
   isPastOrderStatus,
 } from '../../utils/orderSecurity';
 import { CustomerSplitOrdersSection } from './CustomerSplitOrdersSection';
+import {
+  OrderSwapRequestsBanner,
+  AddExtraItemBeforePackPanel,
+} from './OrderSwapAndAddPanel';
 
 export const OrderTrackingModal: React.FC = () => {
   const {
@@ -77,6 +81,8 @@ export const OrderTrackingModal: React.FC = () => {
     returnExchangeRequests,
     products,
     submitOrderUpiUtr,
+    respondToOrderItemSwap,
+    addExtraItemToOrderBeforePack,
   } = useStore();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -1189,6 +1195,13 @@ export const OrderTrackingModal: React.FC = () => {
                   />
                 )}
 
+              {/* Store Swap Requests & Resolution History */}
+              <OrderSwapRequestsBanner
+                order={activeOrder}
+                products={products}
+                onRespondSwap={respondToOrderItemSwap}
+              />
+
               {/* Clean Order Items Card */}
               <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
                 <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
@@ -1257,6 +1270,23 @@ export const OrderTrackingModal: React.FC = () => {
                                     Non-Returnable
                                   </span>
                                 ) : null}
+                                {item.isAddedAfterOrder && (
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                    Added Before Pack
+                                  </span>
+                                )}
+                                {item.swappedFromProductName && (
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                    Swapped Item
+                                  </span>
+                                )}
+                                {(item.cancelledQuantity || 0) > 0 && (
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200">
+                                    {item.cancellationReason === 'damaged'
+                                      ? `Damaged ×${item.cancelledQuantity}`
+                                      : `Short ×${item.cancelledQuantity}`}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -1370,6 +1400,13 @@ export const OrderTrackingModal: React.FC = () => {
                   })}
                 </div>
 
+                {/* Add Extra Item Before Order Is Packed */}
+                <AddExtraItemBeforePackPanel
+                  order={activeOrder}
+                  products={products}
+                  onAddExtraItem={addExtraItemToOrderBeforePack}
+                />
+
                 {/* Price Breakdown Summary */}
                 <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs">
                   <div className="flex justify-between text-slate-600">
@@ -1418,6 +1455,16 @@ export const OrderTrackingModal: React.FC = () => {
                     <span>Total</span>
                     <span className="font-mono">{formatINR(activeOrder.finalTotal)}</span>
                   </div>
+                  {(activeOrder.refundedAmount || 0) > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-bold text-[11px] pt-1">
+                      <span>
+                        {activeOrder.refundStatus === 'cod_adjusted'
+                          ? 'Short Item COD Adjustment'
+                          : 'Short / Swap Refund Processed'}
+                      </span>
+                      <span className="font-mono">-{formatINR(activeOrder.refundedAmount || 0)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 

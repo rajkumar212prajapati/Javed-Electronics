@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS public.dark_store_plans (
   locked_at TIMESTAMPTZ,
   approved_by VARCHAR(120),
   approved_at TIMESTAMPTZ,
-  converted_branch_id VARCHAR(64) REFERENCES public.branches(id) ON DELETE SET NULL,
+  converted_branch_id VARCHAR(64),
   converted_at TIMESTAMPTZ,
   created_by_id VARCHAR(120) NOT NULL,
   created_by_name VARCHAR(160) NOT NULL,
@@ -195,7 +195,7 @@ CREATE INDEX IF NOT EXISTS idx_dark_store_assets_plan ON public.dark_store_fixed
 CREATE TABLE IF NOT EXISTS public.branch_fixed_assets (
   id VARCHAR(80) PRIMARY KEY,
   asset_tag VARCHAR(60) NOT NULL UNIQUE,
-  branch_id VARCHAR(64) NOT NULL REFERENCES public.branches(id) ON DELETE CASCADE,
+  branch_id VARCHAR(64) NOT NULL,
   source_plan_id VARCHAR(80) REFERENCES public.dark_store_plans(id) ON DELETE SET NULL,
   source_plan_asset_id VARCHAR(80) UNIQUE REFERENCES public.dark_store_fixed_assets(id) ON DELETE SET NULL,
   category_group VARCHAR(64) NOT NULL,
@@ -215,6 +215,30 @@ CREATE TABLE IF NOT EXISTS public.branch_fixed_assets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_branch_fixed_assets_branch ON public.branch_fixed_assets (branch_id, status);
+
+-- Conditionally attach foreign keys to public.branches only when that table exists
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_name = 'branches'
+  ) THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint WHERE conname = 'dark_store_plans_converted_branch_id_fkey'
+    ) THEN
+      ALTER TABLE public.dark_store_plans
+        ADD CONSTRAINT dark_store_plans_converted_branch_id_fkey
+        FOREIGN KEY (converted_branch_id) REFERENCES public.branches(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint WHERE conname = 'branch_fixed_assets_branch_id_fkey'
+    ) THEN
+      ALTER TABLE public.branch_fixed_assets
+        ADD CONSTRAINT branch_fixed_assets_branch_id_fkey
+        FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE CASCADE;
+    END IF;
+  END IF;
+END $$;
 
 -- ------------------------------------------------------------------------------
 -- 6. ONE-TIME INVESTMENT / CAPEX PLANNER & VENDOR PAYMENT SCHEDULE (MODULE 4)
@@ -423,107 +447,134 @@ ALTER TABLE public.dark_store_workflow_history FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.dark_store_audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.dark_store_audit_logs FORCE ROW LEVEL SECURITY;
 
--- Policies for expansion planning tables
+-- Policies for expansion planning tables (deny-by-default; linked to rbac_has_permission when present)
 DO $$
 DECLARE
   tbl TEXT;
+  has_rbac BOOLEAN;
 BEGIN
-  FOREACH tbl IN ARRAY ARRAY[
-    'dark_store_area_templates',
-    'dark_store_plans',
-    'dark_store_area_allocations',
-    'dark_store_fixed_assets',
-    'branch_fixed_assets',
-    'dark_store_capex_items',
-    'dark_store_vendor_payments',
-    'dark_store_inventory_items',
-    'dark_store_manpower_plans'
-  ]
-  LOOP
-    EXECUTE format('DROP POLICY IF EXISTS "%s_select" ON public.%I;', tbl, tbl);
-    EXECUTE format(
-      'CREATE POLICY "%s_select" ON public.%I FOR SELECT TO authenticated USING (public.rbac_has_permission(''business_expansion'', ''view''));',
-      tbl, tbl
-    );
-    EXECUTE format('DROP POLICY IF EXISTS "%s_insert" ON public.%I;', tbl, tbl);
-    EXECUTE format(
-      'CREATE POLICY "%s_insert" ON public.%I FOR INSERT TO authenticated WITH CHECK (public.rbac_has_permission(''business_expansion'', ''create''));',
-      tbl, tbl
-    );
-    EXECUTE format('DROP POLICY IF EXISTS "%s_update" ON public.%I;', tbl, tbl);
-    EXECUTE format(
-      'CREATE POLICY "%s_update" ON public.%I FOR UPDATE TO authenticated USING (public.rbac_has_permission(''business_expansion'', ''edit'')) WITH CHECK (public.rbac_has_permission(''business_expansion'', ''edit''));',
-      tbl, tbl
-    );
-    EXECUTE format('DROP POLICY IF EXISTS "%s_delete" ON public.%I;', tbl, tbl);
-    EXECUTE format(
-      'CREATE POLICY "%s_delete" ON public.%I FOR DELETE TO authenticated USING (public.rbac_has_permission(''business_expansion'', ''delete''));',
-      tbl, tbl
-    );
-  END LOOP;
+  SELECT EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'rbac_has_permission'
+  ) INTO has_rbac;
+
+  IF has_rbac THEN
+    FOREACH tbl IN ARRAY ARRAY[
+      'dark_store_area_templates',
+      'dark_store_plans',
+      'dark_store_area_allocations',
+      'dark_store_fixed_assets',
+      'branch_fixed_assets',
+      'dark_store_capex_items',
+      'dark_store_vendor_payments',
+      'dark_store_inventory_items',
+      'dark_store_manpower_plans'
+    ]
+    LOOP
+      EXECUTE format('DROP POLICY IF EXISTS "%s_select" ON public.%I;', tbl, tbl);
+      EXECUTE format(
+        'CREATE POLICY "%s_select" ON public.%I FOR SELECT TO authenticated USING (public.rbac_has_permission(''business_expansion'', ''view''));',
+        tbl, tbl
+      );
+      EXECUTE format('DROP POLICY IF EXISTS "%s_insert" ON public.%I;', tbl, tbl);
+      EXECUTE format(
+        'CREATE POLICY "%s_insert" ON public.%I FOR INSERT TO authenticated WITH CHECK (public.rbac_has_permission(''business_expansion'', ''create''));',
+        tbl, tbl
+      );
+      EXECUTE format('DROP POLICY IF EXISTS "%s_update" ON public.%I;', tbl, tbl);
+      EXECUTE format(
+        'CREATE POLICY "%s_update" ON public.%I FOR UPDATE TO authenticated USING (public.rbac_has_permission(''business_expansion'', ''edit'')) WITH CHECK (public.rbac_has_permission(''business_expansion'', ''edit''));',
+        tbl, tbl
+      );
+      EXECUTE format('DROP POLICY IF EXISTS "%s_delete" ON public.%I;', tbl, tbl);
+      EXECUTE format(
+        'CREATE POLICY "%s_delete" ON public.%I FOR DELETE TO authenticated USING (public.rbac_has_permission(''business_expansion'', ''delete''));',
+        tbl, tbl
+      );
+    END LOOP;
+
+    DROP POLICY IF EXISTS "dark_store_workflow_select" ON public.dark_store_workflow_history;
+    CREATE POLICY "dark_store_workflow_select" ON public.dark_store_workflow_history
+      FOR SELECT TO authenticated USING (public.rbac_has_permission('business_expansion', 'view'));
+
+    DROP POLICY IF EXISTS "dark_store_workflow_insert" ON public.dark_store_workflow_history;
+    CREATE POLICY "dark_store_workflow_insert" ON public.dark_store_workflow_history
+      FOR INSERT TO authenticated WITH CHECK (
+        public.rbac_has_permission('business_expansion', 'edit')
+        OR public.rbac_has_permission('business_expansion', 'approve')
+      );
+
+    DROP POLICY IF EXISTS "dark_store_audit_select" ON public.dark_store_audit_logs;
+    CREATE POLICY "dark_store_audit_select" ON public.dark_store_audit_logs
+      FOR SELECT TO authenticated USING (public.rbac_has_permission('business_expansion', 'view'));
+
+    DROP POLICY IF EXISTS "dark_store_audit_insert" ON public.dark_store_audit_logs;
+    CREATE POLICY "dark_store_audit_insert" ON public.dark_store_audit_logs
+      FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+  ELSE
+    -- Without public.rbac_has_permission, tables remain deny-by-default for client roles
+    -- and are accessed exclusively by the server API using SUPABASE_SERVICE_ROLE_KEY.
+    DROP POLICY IF EXISTS "dark_store_audit_insert" ON public.dark_store_audit_logs;
+    CREATE POLICY "dark_store_audit_insert" ON public.dark_store_audit_logs
+      FOR INSERT TO authenticated WITH CHECK (false);
+  END IF;
 END $$;
 
--- Append-only policies for workflow history & audit logs
-DROP POLICY IF EXISTS "dark_store_workflow_select" ON public.dark_store_workflow_history;
-CREATE POLICY "dark_store_workflow_select" ON public.dark_store_workflow_history
-  FOR SELECT TO authenticated USING (public.rbac_has_permission('business_expansion', 'view'));
-
-DROP POLICY IF EXISTS "dark_store_workflow_insert" ON public.dark_store_workflow_history;
-CREATE POLICY "dark_store_workflow_insert" ON public.dark_store_workflow_history
-  FOR INSERT TO authenticated WITH CHECK (
-    public.rbac_has_permission('business_expansion', 'edit')
-    OR public.rbac_has_permission('business_expansion', 'approve')
-  );
-
-DROP POLICY IF EXISTS "dark_store_audit_select" ON public.dark_store_audit_logs;
-CREATE POLICY "dark_store_audit_select" ON public.dark_store_audit_logs
-  FOR SELECT TO authenticated USING (public.rbac_has_permission('business_expansion', 'view'));
-
-DROP POLICY IF EXISTS "dark_store_audit_insert" ON public.dark_store_audit_logs;
-CREATE POLICY "dark_store_audit_insert" ON public.dark_store_audit_logs
-  FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
-
 -- ------------------------------------------------------------------------------
--- 11. SEED BUSINESS EXPANSION RBAC ROLES & PERMISSIONS (IDEMPOTENT)
+-- 11. SEED BUSINESS EXPANSION RBAC ROLES & PERMISSIONS (IF RBAC TABLES EXIST)
 -- ------------------------------------------------------------------------------
-INSERT INTO public.rbac_roles (id, name, description, department, allowed_departments, is_system, is_active, is_deprecated)
-VALUES
-  ('business_expansion_manager', 'Business Expansion Manager', 'Plans new dark stores, area layouts, CAPEX budgets, opening stock, manpower, and franchise proposals.', 'executive', ARRAY['executive'], true, true, false),
-  ('operations_manager', 'Operations Manager', 'Manages dark store space planning, shift manpower sizing, launch readiness, and operational workflows.', 'store', ARRAY['store', 'executive'], true, true, false),
-  ('asset_manager', 'Asset Manager', 'Manages dark store fixed asset budgets, ITC eligibility, vendor schedules, and live fixed asset register conversion.', 'executive', ARRAY['executive'], true, true, false),
-  ('expansion_viewer', 'Business Expansion Viewer', 'Read-only access to dark store expansion plans, dashboards, and franchisee-safe proposals.', 'executive', ARRAY['executive'], true, true, false)
-ON CONFLICT (id) DO NOTHING;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_name = 'rbac_roles'
+  ) THEN
+    INSERT INTO public.rbac_roles (id, name, description, department, allowed_departments, is_system, is_active, is_deprecated)
+    VALUES
+      ('business_expansion_manager', 'Business Expansion Manager', 'Plans new dark stores, area layouts, CAPEX budgets, opening stock, manpower, and franchise proposals.', 'executive', ARRAY['executive'], true, true, false),
+      ('operations_manager', 'Operations Manager', 'Manages dark store space planning, shift manpower sizing, launch readiness, and operational workflows.', 'store', ARRAY['store', 'executive'], true, true, false),
+      ('asset_manager', 'Asset Manager', 'Manages dark store fixed asset budgets, ITC eligibility, vendor schedules, and live fixed asset register conversion.', 'executive', ARRAY['executive'], true, true, false),
+      ('expansion_viewer', 'Business Expansion Viewer', 'Read-only access to dark store expansion plans, dashboards, and franchisee-safe proposals.', 'executive', ARRAY['executive'], true, true, false)
+    ON CONFLICT (id) DO NOTHING;
+  END IF;
 
-INSERT INTO public.rbac_role_permissions (role_id, module_id, action)
-VALUES
-  ('business_expansion_manager', 'business_expansion', 'view'),
-  ('business_expansion_manager', 'business_expansion', 'create'),
-  ('business_expansion_manager', 'business_expansion', 'edit'),
-  ('business_expansion_manager', 'business_expansion', 'delete'),
-  ('business_expansion_manager', 'business_expansion', 'export'),
-  ('business_expansion_manager', 'business_expansion', 'import'),
-  ('business_expansion_manager', 'business_expansion', 'manage'),
-  ('finance_manager', 'business_expansion', 'view'),
-  ('finance_manager', 'business_expansion', 'edit'),
-  ('finance_manager', 'business_expansion', 'approve'),
-  ('finance_manager', 'business_expansion', 'reject'),
-  ('finance_manager', 'business_expansion', 'export'),
-  ('operations_manager', 'business_expansion', 'view'),
-  ('operations_manager', 'business_expansion', 'create'),
-  ('operations_manager', 'business_expansion', 'edit'),
-  ('operations_manager', 'business_expansion', 'export'),
-  ('operations_manager', 'business_expansion', 'import'),
-  ('asset_manager', 'business_expansion', 'view'),
-  ('asset_manager', 'business_expansion', 'create'),
-  ('asset_manager', 'business_expansion', 'edit'),
-  ('asset_manager', 'business_expansion', 'export'),
-  ('asset_manager', 'business_expansion', 'import'),
-  ('franchise_manager', 'business_expansion', 'view'),
-  ('franchise_manager', 'business_expansion', 'create'),
-  ('franchise_manager', 'business_expansion', 'edit'),
-  ('franchise_manager', 'business_expansion', 'export'),
-  ('expansion_viewer', 'business_expansion', 'view')
-ON CONFLICT (role_id, module_id, action) DO NOTHING;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_name = 'rbac_role_permissions'
+  ) THEN
+    INSERT INTO public.rbac_role_permissions (role_id, module_id, action)
+    VALUES
+      ('business_expansion_manager', 'business_expansion', 'view'),
+      ('business_expansion_manager', 'business_expansion', 'create'),
+      ('business_expansion_manager', 'business_expansion', 'edit'),
+      ('business_expansion_manager', 'business_expansion', 'delete'),
+      ('business_expansion_manager', 'business_expansion', 'export'),
+      ('business_expansion_manager', 'business_expansion', 'import'),
+      ('business_expansion_manager', 'business_expansion', 'manage'),
+      ('finance_manager', 'business_expansion', 'view'),
+      ('finance_manager', 'business_expansion', 'edit'),
+      ('finance_manager', 'business_expansion', 'approve'),
+      ('finance_manager', 'business_expansion', 'reject'),
+      ('finance_manager', 'business_expansion', 'export'),
+      ('operations_manager', 'business_expansion', 'view'),
+      ('operations_manager', 'business_expansion', 'create'),
+      ('operations_manager', 'business_expansion', 'edit'),
+      ('operations_manager', 'business_expansion', 'export'),
+      ('operations_manager', 'business_expansion', 'import'),
+      ('asset_manager', 'business_expansion', 'view'),
+      ('asset_manager', 'business_expansion', 'create'),
+      ('asset_manager', 'business_expansion', 'edit'),
+      ('asset_manager', 'business_expansion', 'export'),
+      ('asset_manager', 'business_expansion', 'import'),
+      ('franchise_manager', 'business_expansion', 'view'),
+      ('franchise_manager', 'business_expansion', 'create'),
+      ('franchise_manager', 'business_expansion', 'edit'),
+      ('franchise_manager', 'business_expansion', 'export'),
+      ('expansion_viewer', 'business_expansion', 'view')
+    ON CONFLICT (role_id, module_id, action) DO NOTHING;
+  END IF;
+END $$;
 
 COMMIT;
 

@@ -42,10 +42,13 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
     [products, productId]
   );
 
-  // ONLY show reviews if the moderation status is 'approved'
+  // ONLY show approved verified-buyer reviews
   const approvedReviews = useMemo(() => {
     return productReviews.filter(
-      (r) => r.productId === productId && r.moderationStatus === 'approved'
+      (r) =>
+        r.productId === productId &&
+        r.isVerifiedPurchase === true &&
+        r.moderationStatus === 'approved'
     );
   }, [productReviews, productId]);
 
@@ -309,21 +312,10 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-bold uppercase tracking-wider border border-emerald-200">
-              Customer Review Carousel
-            </span>
-            <span className="text-xs font-semibold text-slate-500">
-              100% Verified Buyer Feedback
-            </span>
-          </div>
-          <h3 className="text-base sm:text-xl font-black text-slate-900 flex items-center gap-2 mt-1">
+          <h3 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span>Verified Customer Reviews &amp; Ratings Carousel</span>
+            <span>Verified Buyer Reviews ({totalReviews})</span>
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Swipe or use the arrows to browse verified buyer reviews, unboxing photos, and store ratings.
-          </p>
         </div>
 
         {/* Action Button: Strictly gated by delivery eligibility */}
@@ -372,13 +364,12 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
       {/* VERIFIED CUSTOMER REVIEWS (GENUINE DELIVERED BUYERS ONLY)                 */}
       {/* ========================================================================= */}
       {carouselReviews.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center space-y-2">
-          <ShieldCheck className="w-7 h-7 text-emerald-600 mx-auto" />
-          <h4 className="text-sm font-extrabold text-slate-900">
-            No Verified Customer Reviews Yet
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center space-y-1.5">
+          <h4 className="text-sm font-semibold text-slate-900">
+            No verified buyer reviews yet
           </h4>
-          <p className="text-xs text-slate-600 max-w-md mx-auto">
-            In compliance with Consumer Protection &amp; BIS IS 19000 review authenticity standards, only customers with a confirmed delivered order can publish reviews. No sample or synthetic reviews are displayed.
+          <p className="text-xs text-slate-500">
+            Only buyers with delivered orders can submit a review.
           </p>
         </div>
       ) : (
@@ -388,24 +379,15 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
         onMouseLeave={() => setIsCarouselPaused(false)}
       >
         {/* Carousel Top Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-200">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0">
-              <Quote className="w-4 h-4 text-[#0F7652]" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-sm sm:text-base font-semibold text-slate-900">
-                  Spotlight Customer Review Carousel
-                </span>
-                <span className="text-xs font-medium text-[#0F7652]">
-                  · {avgRating} ★ Avg ({totalReviews} Verified)
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">
-                Real experiences from verified doorstep-delivered orders
-              </p>
-            </div>
+        <div className="flex items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-200">
+          <div className="flex items-center gap-2">
+            <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+            <span className="text-sm font-bold text-slate-900 tabular-nums">
+              {avgRating.toFixed(1)}
+            </span>
+            <span className="text-xs text-slate-500">
+              ({totalReviews} verified)
+            </span>
           </div>
 
           {/* Carousel Controls & Slide Counter */}
@@ -576,8 +558,8 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
               onClick={() => scrollToReviewSlide(idx)}
               className={`h-1.5 rounded-full transition-all cursor-pointer ${
                 idx === activeCarouselIdx
-                  ? 'w-6 bg-amber-400'
-                  : 'w-1.5 bg-white/30 hover:bg-white/60'
+                  ? 'w-6 bg-emerald-600'
+                  : 'w-1.5 bg-slate-300 hover:bg-slate-400'
               }`}
               title={`Go to review ${idx + 1}`}
             />
@@ -768,7 +750,9 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
         </form>
       )}
 
-      {/* Aggregate Rating Breakdown & Customer Photo Strip */}
+      {/* Aggregate Rating Breakdown & Customer Photo Strip (only when real verified reviews exist) */}
+      {totalReviews > 0 && (
+      <>
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
         {/* Left: Overall Rating Box */}
         <div className="md:col-span-4 flex flex-col items-center justify-center text-center p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
@@ -919,6 +903,8 @@ export const ProductReviews: React.FC<ProductReviewsProps> = ({ productId }) => 
           </select>
         </div>
       </div>
+      </>
+      )}
 
       {/* Photo Lightbox Preview Modal */}
       {activePhotoModal && (

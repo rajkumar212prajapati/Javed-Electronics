@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useStore } from '../../../context/StoreContext';
-import { CheckCircle2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { isStorefrontVisibleProduct } from '../../../utils/productVisibility';
 import { isProductAvailableInOutlets } from '../../../utils/locationServiceability';
 
@@ -97,34 +97,19 @@ export const BrandBaseSection: React.FC = () => {
                 p.brand.toLowerCase() === brand.name.toLowerCase()
             );
             const brandImg = matchingProducts[0]?.images?.[0];
-            const matchingCount = matchingProducts.length;
 
             return (
               <button
                 key={brand.id}
                 type="button"
                 onClick={() => handleSelectBrand(brand.name)}
-                className={`group w-[124px] sm:w-[148px] shrink-0 snap-start rounded-2xl p-2.5 sm:p-3 flex flex-col justify-between transition-all duration-200 cursor-pointer border text-center select-none ${
+                className={`group w-[118px] sm:w-[142px] shrink-0 snap-start rounded-xl p-2.5 flex flex-col items-center justify-center transition-colors cursor-pointer border text-center select-none ${
                   isSelected
-                    ? 'bg-indigo-50 border-indigo-600 shadow-sm ring-2 ring-indigo-500/20'
-                    : 'bg-slate-50/70 hover:bg-white border-slate-200/90 hover:border-indigo-300 hover:shadow-sm'
+                    ? 'bg-slate-900 border-slate-900 text-white'
+                    : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-900 hover:border-slate-300'
                 }`}
               >
-                {/* Badge */}
-                <div className="flex justify-center mb-1.5">
-                  <span
-                    className={`text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full truncate max-w-full ${
-                      isSelected
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-white border border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {brand.badge || 'BRAND'}
-                  </span>
-                </div>
-
-                {/* Brand Thumbnail or Monogram */}
-                <div className="w-12 h-12 sm:w-14 sm:h-14 mx-auto rounded-xl bg-white border border-slate-200/80 overflow-hidden flex items-center justify-center mb-2 shadow-2xs">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 mx-auto rounded-lg bg-slate-100 overflow-hidden flex items-center justify-center mb-2">
                   {brandImg ? (
                     <img
                       src={brandImg}
@@ -134,41 +119,19 @@ export const BrandBaseSection: React.FC = () => {
                       loading="lazy"
                     />
                   ) : (
-                    <span className="text-sm font-black text-indigo-700 uppercase">
+                    <span className="text-sm font-bold text-slate-500 uppercase">
                       {brand.name.slice(0, 2)}
                     </span>
                   )}
                 </div>
 
-                {/* Brand Name & Offer */}
-                <div className="min-w-0 w-full">
-                  <span
-                    className={`text-xs sm:text-sm font-black block truncate ${
-                      isSelected ? 'text-indigo-700' : 'text-slate-900 group-hover:text-indigo-700'
-                    }`}
-                  >
-                    {brand.name}
-                  </span>
-                  {brand.discountTag && (
-                    <span className="text-[10px] font-extrabold text-indigo-600 block truncate mt-0.5">
-                      {brand.discountTag}
-                    </span>
-                  )}
-                </div>
-
-                {/* Count & Status */}
-                <div className="pt-1.5 mt-1.5 border-t border-slate-200/70 flex items-center justify-between w-full text-[10px] text-slate-500">
-                  <span className="tabular-nums font-semibold">
-                    {matchingCount || brand.productCount || 1} items
-                  </span>
-                  {isSelected ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  ) : (
-                    <span className="text-slate-400 font-semibold group-hover:text-indigo-600">
-                      Shop
-                    </span>
-                  )}
-                </div>
+                <span
+                  className={`text-xs font-semibold block w-full truncate ${
+                    isSelected ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {brand.name}
+                </span>
               </button>
             );
           })}

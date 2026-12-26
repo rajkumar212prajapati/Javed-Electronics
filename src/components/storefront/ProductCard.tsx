@@ -20,6 +20,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
     getProductJeAssuredHealth,
     wishlist,
     toggleWishlist,
+    productReviews,
   } = useStore();
 
   const isWishlisted = wishlist.includes(product.id);
@@ -224,14 +225,27 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
           </button>
         </div>
 
-        {/* Bottom-Left Rating & Reviews Pill (Overlaid on image) */}
-        <div className="absolute bottom-2 left-2 z-10 bg-white/95 backdrop-blur-xs rounded-lg px-2 py-0.5 shadow-xs flex items-center gap-1 text-[11px] sm:text-xs">
-          <span className="font-bold text-slate-900 tabular-nums">
-            {product.rating.toFixed(1)}
-          </span>
-          <Star className="w-3 h-3 fill-[#16a34a] text-[#16a34a] shrink-0" />
-          <span className="text-slate-500 tabular-nums">({product.reviewsCount})</span>
-        </div>
+        {/* Bottom-Left Verified Rating & Reviews Pill (only shown when real verified reviews exist) */}
+        {(() => {
+          const verified = productReviews.filter(
+            (r) =>
+              r.productId === product.id &&
+              r.isVerifiedPurchase === true &&
+              r.moderationStatus === 'approved'
+          );
+          if (verified.length === 0) return null;
+          const avg =
+            verified.reduce((sum, r) => sum + r.rating, 0) / verified.length;
+          return (
+            <div className="absolute bottom-2 left-2 z-10 bg-white/95 backdrop-blur-xs rounded-lg px-2 py-0.5 shadow-xs flex items-center gap-1 text-[11px] sm:text-xs">
+              <span className="font-bold text-slate-900 tabular-nums">
+                {avg.toFixed(1)}
+              </span>
+              <Star className="w-3 h-3 fill-[#16a34a] text-[#16a34a] shrink-0" />
+              <span className="text-slate-500 tabular-nums">({verified.length})</span>
+            </div>
+          );
+        })()}
 
         {/* Bottom-Right Live Maha Sale Countdown Timer */}
         {product.isMahaSaleActive && timeRemaining && (

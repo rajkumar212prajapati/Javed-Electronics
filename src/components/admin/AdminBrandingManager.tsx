@@ -1,7 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 import { BrandingSettings, BrandingTheme } from '../../types';
+import {
+  fetchAdminStoreBranding,
+  rollbackAdminStoreBranding,
+  saveAdminStoreBranding,
+} from '../../services/storeBrandingApi';
 import {
   Palette,
   Eye,
@@ -84,11 +89,11 @@ export const AdminBrandingManager: React.FC = () => {
   const {
     brandingSettings,
     brandingHistory,
-    updateBrandingSettings,
-    rollbackBrandingSettings,
+    applyBrandingSnapshot,
     currentRole,
   } = useStore();
   const { confirmAction } = useActionConfirmation();
+  const formDirtyRef = useRef(false);
 
   const isSuperAdmin =
     currentRole === 'super_admin' ||
@@ -131,6 +136,47 @@ export const AdminBrandingManager: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [changeReason, setChangeReason] = useState('Updated theme styling, brand colors & contact parameters');
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const hydrateFormFromSettings = (snap: BrandingSettings) => {
+    setBrandName(snap.brandName);
+    setTagline(snap.tagline);
+    setLogoUrl(snap.logoUrl);
+    setFaviconUrl(snap.faviconUrl || '');
+    setSupportPhone(snap.supportPhone);
+    setSupportWhatsApp(snap.supportWhatsApp);
+    setSupportEmail(snap.supportEmail);
+    setBusinessAddress(snap.businessAddress);
+    setGstin(snap.gstin);
+    setPan(snap.pan);
+    setPromotionalTicker(snap.promotionalTicker);
+    setHeroHeadline(snap.heroHeadline);
+    setHeroSubheadline(snap.heroSubheadline);
+    setFooterAbout(snap.footerAbout);
+    setBusinessHours(snap.businessHours);
+    setSocialInstagram(snap.socialLinks?.instagram || '');
+    setSocialFacebook(snap.socialLinks?.facebook || '');
+    setSocialYoutube(snap.socialLinks?.youtube || '');
+    setPrimaryColor(snap.theme.primaryColor);
+    setSecondaryColor(snap.theme.secondaryColor);
+    setAccentColor(snap.theme.accentColor);
+    setFontFamily(snap.theme.fontFamily);
+    setBorderRadius(snap.theme.borderRadius);
+    setThemeMode(snap.theme.mode);
+  };
+
+  useEffect(() => {
+    let active = true;
+    void fetchAdminStoreBranding().then((res) => {
+      if (!active || !res) return;
+      applyBrandingSnapshot(res.settings, res.history);
+      if (!formDirtyRef.current) {
+        hydrateFormFromSettings(res.settings);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Computed brand initials for monogram
   const previewInitials = useMemo(() => {
@@ -215,11 +261,26 @@ export const AdminBrandingManager: React.FC = () => {
       action: `publish platform branding and theme settings for "${brandName || 'storefront'}"`,
       module: 'system_settings',
       targetId: 'branding_settings',
-      onConfirm: () => {
-        updateBrandingSettings(updatedSettings, changeReason);
-        setSaveSuccessMsg(true);
-        setTimeout(() => setSaveSuccessMsg(false), 3000);
-        return { success: true, message: 'Branding settings published.' };
+      onConfirm: async () => {
+        try {
+          const result = await saveAdminStoreBranding(updatedSettings, changeReason);
+          applyBrandingSnapshot(result.settings, result.history);
+          hydrateFormFromSettings(result.settings);
+          formDirtyRef.current = false;
+          setSaveSuccessMsg(true);
+          setTimeout(() => setSaveSuccessMsg(false), 3000);
+          return {
+            success: true,
+            message:
+              result.persistenceMode === 'supabase'
+                ? 'Branding settings saved to Supabase and published live.'
+                : 'Branding settings saved on server (run migration to enable Supabase sync).',
+          };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to save branding settings.';
+          setErrorMessage(msg);
+          return { success: false, message: msg };
+        }
       },
     });
   };
@@ -232,34 +293,21 @@ export const AdminBrandingManager: React.FC = () => {
       module: 'system_settings',
       targetId: `branding_v${ver}`,
       variant: 'danger',
-      onConfirm: () => {
-        rollbackBrandingSettings(ver);
-        const target = brandingHistory.find((h) => h.version === ver);
-        if (target) {
-          const snap = target.settingsSnapshot;
-          setBrandName(snap.brandName);
-          setTagline(snap.tagline);
-          setLogoUrl(snap.logoUrl);
-          setFaviconUrl(snap.faviconUrl || '');
-          setSupportPhone(snap.supportPhone);
-          setSupportWhatsApp(snap.supportWhatsApp);
-          setSupportEmail(snap.supportEmail);
-          setBusinessAddress(snap.businessAddress);
-          setGstin(snap.gstin);
-          setPan(snap.pan);
-          setPromotionalTicker(snap.promotionalTicker);
-          setHeroHeadline(snap.heroHeadline);
-          setHeroSubheadline(snap.heroSubheadline);
-          setFooterAbout(snap.footerAbout);
-          setBusinessHours(snap.businessHours);
-          setPrimaryColor(snap.theme.primaryColor);
-          setSecondaryColor(snap.theme.secondaryColor);
-          setAccentColor(snap.theme.accentColor);
-          setFontFamily(snap.theme.fontFamily);
-          setBorderRadius(snap.theme.borderRadius);
-          setThemeMode(snap.theme.mode);
+      onConfirm: async () => {
+        try {
+          const result = await rollbackAdminStoreBranding(ver);
+          applyBrandingSnapshot(result.settings, result.history);
+          hydrateFormFromSettings(result.settings);
+          formDirtyRef.current = false;
+          return {
+            success: true,
+            message: `Rolled back branding to v${ver} (saved as v${result.settings.version}).`,
+          };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : `Unable to rollback branding to v${ver}.`;
+          setErrorMessage(msg);
+          return { success: false, message: msg };
         }
-        return { success: true, message: `Rolled back branding to v${ver}.` };
       },
     });
   };
