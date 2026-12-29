@@ -252,9 +252,6 @@ export const StoreOrderCancellationModal: React.FC<StoreOrderCancellationModalPr
                 </h2>
                 <span className="text-xs font-mono font-medium text-rose-700">· {order.id}</span>
               </div>
-              <p className="text-xs text-slate-500">
-                Cancel full order or specific line item quantities due to store shortage, damages, or expiry.
-              </p>
             </div>
           </div>
 
@@ -307,21 +304,21 @@ export const StoreOrderCancellationModal: React.FC<StoreOrderCancellationModalPr
               onClick={() => handleCancelEntireOrder('short_stock')}
               className="px-2.5 py-1 bg-white hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
             >
-              📦 Cancel All (Shortage)
+              Cancel All (Shortage)
             </button>
             <button
               type="button"
               onClick={() => handleCancelEntireOrder('damaged')}
               className="px-2.5 py-1 bg-white hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
             >
-              ⚠️ Cancel All (Damaged)
+              Cancel All (Damaged)
             </button>
             <button
               type="button"
               onClick={() => handleCancelEntireOrder('expired')}
               className="px-2.5 py-1 bg-white hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
             >
-              ⏳ Cancel All (Expired)
+              Cancel All (Expired)
             </button>
             <button
               type="button"
@@ -492,12 +489,12 @@ export const StoreOrderCancellationModal: React.FC<StoreOrderCancellationModalPr
                             }
                             className="w-full text-xs p-1.5 bg-white border border-slate-300 rounded-lg focus:ring-1 focus:ring-rose-500 font-medium"
                           >
-                            <option value="short_stock">📦 Store Stock Shortage</option>
-                            <option value="damaged">⚠️ Damaged / Defective Stock</option>
-                            <option value="expired">⏳ Expired / Past Shelf Life</option>
-                            <option value="customer_request">👤 Customer Request</option>
-                            <option value="pricing_discrepancy">🏷️ Pricing / Barcode Error</option>
-                            <option value="other">⚙️ Other Store Reason</option>
+                            <option value="short_stock">Store Stock Shortage</option>
+                            <option value="damaged">Damaged / Defective Stock</option>
+                            <option value="expired">Expired / Past Shelf Life</option>
+                            <option value="customer_request">Customer Request</option>
+                            <option value="pricing_discrepancy">Pricing / Barcode Error</option>
+                            <option value="other">Other Store Reason</option>
                           </select>
                         </div>
 

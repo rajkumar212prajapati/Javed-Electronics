@@ -57,13 +57,7 @@ async function parseJson<T>(res: Response): Promise<T> {
 // AUTOMATIC DEVICE REGISTRATION & SESSION LIFECYCLE
 // ============================================================================
 
-export async function registerDeviceLoginSession(params: {
-  userId: string;
-  userName: string;
-  userEmail: string;
-  userRole: string;
-  eventKind?: 'login' | 'register';
-}): Promise<{
+type DeviceLoginResult = {
   session: DeviceSessionRecord;
   sessionToken: string;
   isNewDevice: boolean;
@@ -85,65 +79,84 @@ export async function registerDeviceLoginSession(params: {
     requireMpinAfterSecondDeviceLogin: boolean;
     updatedAt: string;
   };
-} | null> {
-  activeLoginRegistrationCount += 1;
-  try {
-    const device = detectCurrentDevice();
-    const res = await fetch('/api/devices/session/login', {
-      method: 'POST',
-      credentials: 'include',
-      headers: buildDeviceHeaders(false),
-      body: JSON.stringify({
-        userId: params.userId,
-        userName: params.userName,
-        userEmail: params.userEmail,
-        userRole: params.userRole,
-        eventKind: params.eventKind || 'login',
-        device,
-      }),
-    });
-    const data = await parseJson<{
-      ok: true;
-      session: DeviceSessionRecord;
-      sessionToken: string;
-      isNewDevice: boolean;
-      switchedFromUserId: string | null;
-      replacedOtherDevice?: boolean;
-      replacedSessionCount?: number;
-      mustVerifyMpinAfterLogin?: boolean;
-      mpinStatus?: {
-        hasMpin: boolean;
-        pinLength: 4 | 6 | null;
-        lockedUntil: string | null;
-        updatedAt: string | null;
-      } | null;
-      sessionPolicy?: {
-        mpinLockAfterMinutes: number;
-        mpinReturnGraceSeconds: number;
-        sessionMaxHours: number;
-        enforceSingleDevice: boolean;
-        requireMpinAfterSecondDeviceLogin: boolean;
-        updatedAt: string;
+} | null;
+
+const inFlightRegistrations = new Map<string, Promise<DeviceLoginResult>>();
+
+export async function registerDeviceLoginSession(params: {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userRole: string;
+  eventKind?: 'login' | 'register';
+}): Promise<DeviceLoginResult> {
+  const existing = inFlightRegistrations.get(params.userId);
+  if (existing) return existing;
+
+  const task = (async (): Promise<DeviceLoginResult> => {
+    activeLoginRegistrationCount += 1;
+    try {
+      const device = detectCurrentDevice();
+      const res = await fetch('/api/devices/session/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: buildDeviceHeaders(false),
+        body: JSON.stringify({
+          userId: params.userId,
+          userName: params.userName,
+          userEmail: params.userEmail,
+          userRole: params.userRole,
+          eventKind: params.eventKind || 'login',
+          device,
+        }),
+      });
+      const data = await parseJson<{
+        ok: true;
+        session: DeviceSessionRecord;
+        sessionToken: string;
+        isNewDevice: boolean;
+        switchedFromUserId: string | null;
+        replacedOtherDevice?: boolean;
+        replacedSessionCount?: number;
+        mustVerifyMpinAfterLogin?: boolean;
+        mpinStatus?: {
+          hasMpin: boolean;
+          pinLength: 4 | 6 | null;
+          lockedUntil: string | null;
+          updatedAt: string | null;
+        } | null;
+        sessionPolicy?: {
+          mpinLockAfterMinutes: number;
+          mpinReturnGraceSeconds: number;
+          sessionMaxHours: number;
+          enforceSingleDevice: boolean;
+          requireMpinAfterSecondDeviceLogin: boolean;
+          updatedAt: string;
+        };
+      }>(res);
+      setStoredDeviceSession(data.session.sessionId, data.sessionToken);
+      lastHeartbeatSentAt = Date.now();
+      return {
+        session: data.session,
+        sessionToken: data.sessionToken,
+        isNewDevice: data.isNewDevice,
+        switchedFromUserId: data.switchedFromUserId,
+        replacedOtherDevice: Boolean(data.replacedOtherDevice),
+        replacedSessionCount: Number(data.replacedSessionCount || 0),
+        mustVerifyMpinAfterLogin: Boolean(data.mustVerifyMpinAfterLogin),
+        mpinStatus: data.mpinStatus || null,
+        sessionPolicy: data.sessionPolicy,
       };
-    }>(res);
-    setStoredDeviceSession(data.session.sessionId, data.sessionToken);
-    lastHeartbeatSentAt = Date.now();
-    return {
-      session: data.session,
-      sessionToken: data.sessionToken,
-      isNewDevice: data.isNewDevice,
-      switchedFromUserId: data.switchedFromUserId,
-      replacedOtherDevice: Boolean(data.replacedOtherDevice),
-      replacedSessionCount: Number(data.replacedSessionCount || 0),
-      mustVerifyMpinAfterLogin: Boolean(data.mustVerifyMpinAfterLogin),
-      mpinStatus: data.mpinStatus || null,
-      sessionPolicy: data.sessionPolicy,
-    };
-  } catch {
-    return null;
-  } finally {
-    activeLoginRegistrationCount = Math.max(0, activeLoginRegistrationCount - 1);
-  }
+    } catch {
+      return null;
+    } finally {
+      activeLoginRegistrationCount = Math.max(0, activeLoginRegistrationCount - 1);
+      inFlightRegistrations.delete(params.userId);
+    }
+  })();
+
+  inFlightRegistrations.set(params.userId, task);
+  return task;
 }
 
 export async function recordDeviceFailedLogin(params: {

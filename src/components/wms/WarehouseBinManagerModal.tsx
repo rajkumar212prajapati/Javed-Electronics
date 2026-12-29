@@ -436,7 +436,7 @@ export const WarehouseBinManagerModal: React.FC<WarehouseBinManagerModalProps> =
                 className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow transition cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>+ Add {activeTab === 'bins' ? 'Bin' : activeTab === 'aisles' ? 'Floor/Aisle' : 'Warehouse'}</span>
+                <span>Add {activeTab === 'bins' ? 'Bin' : activeTab === 'aisles' ? 'Floor/Aisle' : 'Warehouse'}</span>
               </button>
             )}
           </div>

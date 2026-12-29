@@ -208,9 +208,6 @@ export const WebsiteBackupManager: React.FC = () => {
               <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
                 1. Take Full Website Backup (.JSON)
               </h3>
-              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                Exports every single stored module on the website into a portable JSON snapshot. Store it safely on your computer or cloud drive before making major updates.
-              </p>
             </div>
           </div>
 
@@ -248,7 +245,7 @@ export const WebsiteBackupManager: React.FC = () => {
             className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-colors"
           >
             <Download className="w-4 h-4" />
-            <span>Download Complete Website Backup (.json)</span>
+            <span>Export Backup</span>
           </button>
         </div>
 
@@ -262,9 +259,6 @@ export const WebsiteBackupManager: React.FC = () => {
               <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
                 2. Restore Entire Website from Backup
               </h3>
-              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                Upload a previously exported website backup <code className="font-mono">.json</code> file. We validate all keys and show you a preview before replacing current data.
-              </p>
             </div>
           </div>
 

@@ -577,9 +577,6 @@ export const DomainRoutingManager: React.FC = () => {
               <h3 className="text-sm font-semibold text-slate-900">
                 Configured Hostname-to-Module Map
               </h3>
-              <p className="text-xs text-slate-500">
-                Each subdomain enforces dedicated RBAC module authorization on both frontend and backend APIs.
-              </p>
             </div>
             <button
               type="button"
@@ -706,10 +703,6 @@ export const DomainRoutingManager: React.FC = () => {
         >
           <div>
             <h3 className="text-sm font-semibold text-slate-900">Register Custom Domain</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Attach a franchise, white-label storefront, or regional operations domain to any
-              module. Add the corresponding CNAME/A record in Vercel after saving.
-            </p>
           </div>
 
           <div>
@@ -794,10 +787,6 @@ export const DomainRoutingManager: React.FC = () => {
               <h3 className="text-sm font-semibold text-slate-900">
                 Required DNS Records for Vercel Deployment
               </h3>
-              <p className="text-xs text-slate-500">
-                Add all 7 subdomains (plus apex A record) to the same Vercel project. TLS/SSL
-                certificates provision automatically via Let&apos;s Encrypt once DNS propagates.
-              </p>
             </div>
             <span className="text-xs font-mono text-slate-500">
               TLS 1.3 · Auto-Renew

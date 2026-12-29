@@ -389,9 +389,6 @@ export const HrEmployeeOnboardingTransferHub: React.FC = () => {
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-slate-900">HR Onboarding, KYC, Bank &amp; Transfer Governance</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Official role assignment, private KYC document verification, restricted bank payout approvals, and two-step employee transfers
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button

@@ -184,37 +184,76 @@ export const StoreWorkflowApprovalTab: React.FC<StoreWorkflowApprovalTabProps> =
         </div>
       </div>
 
-      {/* Post-Approval Execution Bar (Live Store, Asset Register, Initial POs) */}
+      {/* Post-Approval Execution Bar (Submit -> Admin Approval -> Convert to Warehouse) */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
             <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-              Post-Approval Launch & Production Integration
+              Admin Approval &amp; Convert to Warehouse
             </h4>
             <p className="text-xs text-slate-500 mt-0.5">
-              Unapproved plans are strictly blocked from live store conversion. Duplicate store or asset creation is prevented server-side.
+              Once approved, the dark store plan converts into a Warehouse (WMS enabled, POS disabled). Manager &amp; manpower run operations, Inventory Manager handles stock, and HR manages staff salary.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {canEdit &&
+              ['draft', 'area_planning', 'asset_planning', 'investment_planning', 'inventory_planning', 'manpower_planning', 'financial_review'].includes(
+                plan.workflowStage
+              ) && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    void onTransitionStage({
+                      toStage: 'management_approval',
+                      department: 'Executive',
+                      remarks: 'All planning sections completed; submitted for Admin approval to convert into Warehouse.',
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  Submit for Admin Approval
+                </button>
+              )}
+
+            {canApprove && plan.workflowStage === 'management_approval' && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() =>
+                  void onTransitionStage({
+                    toStage: 'approved',
+                    department: 'Executive',
+                    remarks: 'Approved by Admin for conversion into a live Warehouse (WMS enabled, POS disabled).',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-40 cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Approve Plan for Warehouse
+              </button>
+            )}
+
             {plan.convertedBranchId ? (
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Live Outlet Linked: {plan.convertedBranchCode || plan.convertedBranchId}
+                Warehouse Live: {plan.convertedBranchCode || plan.convertedBranchId}
               </div>
             ) : (
               <button
                 type="button"
                 disabled={!isEligibleForLiveConvert || saving}
                 onClick={() => setShowConvertForm((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
                 title={
                   isEligibleForLiveConvert
-                    ? 'Convert this approved plan into an active Javed Electronics outlet'
-                    : 'Requires Approved / Store Setup / Ready to Launch stage & Approve permission'
+                    ? 'Convert this approved dark store plan into a live Warehouse (WMS only, no POS)'
+                    : 'Requires Admin Approval first'
                 }
               >
                 <Building2 className="w-3.5 h-3.5" />
-                Convert Approved Plan to Live Outlet
+                Convert Approved Plan to Warehouse
               </button>
             )}
 
@@ -222,7 +261,7 @@ export const StoreWorkflowApprovalTab: React.FC<StoreWorkflowApprovalTabProps> =
               type="button"
               disabled={!isApprovedOrLive || !plan.convertedBranchId || unconvertedAssetsCount === 0 || !canEdit || saving}
               onClick={onConvertAssetsToRegister}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md disabled:opacity-40 cursor-pointer"
             >
               <PackageCheck className="w-3.5 h-3.5 text-teal-700" />
               Register Assets ({unconvertedAssetsCount})
@@ -232,7 +271,7 @@ export const StoreWorkflowApprovalTab: React.FC<StoreWorkflowApprovalTabProps> =
               type="button"
               disabled={!isApprovedOrLive || ungeneratedPoSkusCount === 0 || !canEdit || saving}
               onClick={onGenerateInitialPos}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md disabled:opacity-40 cursor-pointer"
             >
               <ShoppingCart className="w-3.5 h-3.5 text-teal-700" />
               Generate Initial PO ({ungeneratedPoSkusCount} SKUs)
@@ -243,7 +282,7 @@ export const StoreWorkflowApprovalTab: React.FC<StoreWorkflowApprovalTabProps> =
         {showConvertForm && isEligibleForLiveConvert && (
           <div className="border-t border-slate-200 pt-3 space-y-3">
             <div className="text-xs font-semibold text-slate-900">
-              Confirm Live Store / Outlet Activation Details (Creates Real Outlet in Store Registry)
+              Confirm Warehouse Activation Details (Creates Live Warehouse in WMS — POS Disabled)
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
               <input

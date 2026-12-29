@@ -306,7 +306,7 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
         subheadline: formSubheadline.trim(),
         ctaText: formCtaText.trim() || 'Shop Deal',
       });
-      showToast('success', `🎉 Product "${selectedProduct.name}" linked with banner in "${selectedSlot.slotName}"!`);
+      showToast('success', `Product "${selectedProduct.name}" linked with banner in "${selectedSlot.slotName}"!`);
     }
 
     setShowBannerModal(false);
@@ -558,9 +558,6 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
               <h3 className="text-sm font-bold text-slate-900 tracking-tight">
                 Available Promotion Slots for Store Participation
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Choose an active slot, select a product from your catalogue, and upload your custom promotional banner.
-              </p>
             </div>
           </div>
 
@@ -649,9 +646,6 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
               <h3 className="text-sm font-bold text-slate-900 tracking-tight">
                 Store Linked Product Banners ({scopedBanners.length})
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Every banner is linked with a specific product from your catalogue. Stores have full Add, Edit, and Delete access.
-              </p>
             </div>
 
             <button
@@ -668,9 +662,6 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
             <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400">
               <ImageIcon className="w-10 h-10 mx-auto text-slate-300 mb-2" />
               <h4 className="text-sm font-bold text-slate-700">No Product Banners Created Yet</h4>
-              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                Participate in an active slot, select a product from your catalogue, and upload a promotional banner.
-              </p>
               <button
                 type="button"
                 onClick={() => handleOpenAddBanner()}
@@ -814,9 +805,6 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
                   <Tag className="w-4 h-4 text-rose-600" />
                   <span>Promotion Types (Admin Only)</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Define official campaign genres (e.g. Festival Special, Brand Spotlight, Category Blitz).
-                </p>
               </div>
 
               <button
@@ -879,9 +867,6 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
                   <Calendar className="w-4 h-4 text-indigo-600" />
                   <span>Promotion Slots (Admin Only)</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Configure storefront placement slots (Top, Middle, Bottom) and active schedules for store participation.
-                </p>
               </div>
 
               <button
@@ -987,9 +972,6 @@ export const StorePromotionAndJeAssuredHub: React.FC<StorePromotionAndJeAssuredH
                   <h3 className="text-base sm:text-lg font-black text-slate-900 truncate">
                     {editingBannerId ? 'Edit Product Banner' : 'Participate in Slot with Product Banner'}
                   </h3>
-                  <p className="text-xs text-slate-500 truncate mt-0.5">
-                    Select product from catalogue &amp; upload promotional banner
-                  </p>
                 </div>
               </div>
 

@@ -589,9 +589,6 @@ export const StorePayoutSettlementManager: React.FC = () => {
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                   <span>Eligible for Payout — Delivered + {holdingDays} Days Matured ({eligibleOrders.length})</span>
                 </h3>
-                <p className="text-[11px] text-emerald-800">
-                  Select orders below to raise a store payout request.
-                </p>
               </div>
               {eligibleOrders.length > 0 && (
                 <button
@@ -700,9 +697,6 @@ export const StorePayoutSettlementManager: React.FC = () => {
                   <h4 className="text-xs font-extrabold text-rose-950">
                     Unsettled RTO Orders ({rtoOrders.length}) — {formatINR(storeChargeSettings.rtoChargePerOrder)} / RTO
                   </h4>
-                  <p className="text-[11px] text-rose-800">
-                    Include RTO orders below if reconciling RTO charges in this payout cycle (Admin may also adjust RTO charges during release).
-                  </p>
                 </div>
               </div>
               <div className="divide-y divide-rose-100">
@@ -1098,9 +1092,6 @@ export const StorePayoutSettlementManager: React.FC = () => {
                   <Sliders className="w-4 h-4 text-indigo-600" />
                   <span>Commission, Platform, Handling, RTO &amp; Weekly Payout Settings</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Changes instantly update seller onboarding previews, inventory final settlement columns, and payout calculations.
-                </p>
               </div>
               {!isSuperAdmin && (
                 <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
@@ -1111,7 +1102,6 @@ export const StorePayoutSettlementManager: React.FC = () => {
 
             {/* Promo / Sale Commission Policy Highlight */}
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-2">
-              <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
                 <strong>Promotion &amp; Sale Commission Rule:</strong> When any product is in a Promotion, Flash Deal, Festive Sale, or Maha Sale, commission is automatically calculated on its <strong>current sale price</strong> (not the higher regular price or MRP).
               </div>
@@ -1384,7 +1374,7 @@ export const StorePayoutSettlementManager: React.FC = () => {
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-xs"
                 >
-                  Save Commission &amp; Charge Settings
+                  Save Settings
                 </button>
               </div>
             )}

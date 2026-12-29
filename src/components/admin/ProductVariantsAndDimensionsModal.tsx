@@ -289,9 +289,6 @@ export const ProductVariantsAndDimensionsModal: React.FC<ProductVariantsAndDimen
               <h3 className="font-semibold text-base text-slate-900 tracking-tight line-clamp-1">
                 {product.name}
               </h3>
-              <p className="text-xs text-slate-500">
-                Configure Physical Dimensions, Volumetric Weight, Color &amp; Size Variations, and Hardware Modules
-              </p>
             </div>
           </div>
 
@@ -368,9 +365,6 @@ export const ProductVariantsAndDimensionsModal: React.FC<ProductVariantsAndDimen
                     <Scale className="w-4 h-4 text-blue-600" />
                     <span>Physical Dimensions &amp; Volumetric Weight Calculation</span>
                   </h4>
-                  <p className="text-xs text-slate-500">
-                    Indian express couriers (Shiprocket, Delhivery, Blue Dart) charge freight on the greater of Dead Weight vs Volumetric Weight.
-                  </p>
                 </div>
 
                 <button
@@ -378,7 +372,6 @@ export const ProductVariantsAndDimensionsModal: React.FC<ProductVariantsAndDimen
                   onClick={() => setShowVolumetricCalcModal(true)}
                   className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-blue-600" />
                   <span>Open Interactive Calculator</span>
                 </button>
               </div>
@@ -509,9 +502,6 @@ export const ProductVariantsAndDimensionsModal: React.FC<ProductVariantsAndDimen
                     <Palette className="w-4 h-4 text-purple-600" />
                     <span>Product Color Variations</span>
                   </h4>
-                  <p className="text-xs text-slate-500">
-                    Add color choices for customers with visual swatches and custom price adjustments.
-                  </p>
                 </div>
               </div>
 
@@ -647,9 +637,6 @@ export const ProductVariantsAndDimensionsModal: React.FC<ProductVariantsAndDimen
                     <Maximize2 className="w-4 h-4 text-emerald-600" />
                     <span>Product Sizes, Capacities &amp; Spec Variants</span>
                   </h4>
-                  <p className="text-xs text-slate-500">
-                    Configure storage (e.g. 128GB, 256GB), screen sizes (43", 55"), wattage (65W, 100W), or physical apparel sizes.
-                  </p>
                 </div>
               </div>
 
@@ -755,9 +742,6 @@ export const ProductVariantsAndDimensionsModal: React.FC<ProductVariantsAndDimen
                     <Cpu className="w-4 h-4 text-indigo-600" />
                     <span>Hardware Modules, Model Number &amp; Box Contents</span>
                   </h4>
-                  <p className="text-xs text-slate-500">
-                    Define technical module series, official model numbers, hardware variations, and unboxed items.
-                  </p>
                 </div>
               </div>
 
@@ -929,7 +913,7 @@ export const ProductVariantsAndDimensionsModal: React.FC<ProductVariantsAndDimen
               className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold cursor-pointer text-xs flex items-center gap-1.5 shadow-sm"
             >
               <Check className="w-4 h-4" />
-              <span>Save Dimensions &amp; Variants</span>
+              <span>Save Variants</span>
             </button>
           </div>
         </div>

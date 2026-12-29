@@ -176,9 +176,6 @@ export const GstTaxationManager: React.FC = () => {
                   State: 09 - UP
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Indian GSTR-1, GSTR-3B monthly return estimates, HSN code breakdown, and B2B Input Tax Credit reconciliation.
-              </p>
             </div>
           </div>
 
@@ -318,9 +315,6 @@ export const GstTaxationManager: React.FC = () => {
                   <Layers className="w-4 h-4 text-blue-600" />
                   <span>Table 12: HSN-Wise Summary of Outward Supplies</span>
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Mandatory under GST rules for all electronics & courier shipments
-                </p>
               </div>
 
               <span className="text-xs font-mono font-bold bg-white px-3 py-1 rounded-lg border border-slate-200 text-slate-700">
@@ -370,9 +364,6 @@ export const GstTaxationManager: React.FC = () => {
                   <Building2 className="w-4 h-4 text-emerald-600" />
                   <span>Table 4A: Taxable Supplies to Registered Persons (B2B Invoices)</span>
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Customers claiming Input Tax Credit (ITC) with valid 15-digit GSTIN
-                </p>
               </div>
 
               <div className="relative w-full md:w-64">
@@ -530,9 +521,6 @@ export const GstTaxationManager: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900">
                   Electronics HSN Master Directory & GST Rates
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Harmonized System of Nomenclature codes mapped to standard Indian GST slabs (0%, 5%, 12%, 18%, 28%)
-                </p>
               </div>
 
               <button
@@ -603,9 +591,6 @@ export const GstTaxationManager: React.FC = () => {
               <h3 className="text-base font-bold text-slate-900">
                 GST Registration & Invoicing Configuration
               </h3>
-              <p className="text-xs text-slate-500">
-                Configure your official Legal Entity Name, GSTIN number, State, and E-Way Bill parameters.
-              </p>
             </div>
           </div>
 
@@ -745,9 +730,6 @@ export const GstTaxationManager: React.FC = () => {
             </button>
 
             <h3 className="text-base font-bold text-slate-900 mb-1">Add HSN / SAC Record</h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Map a new product category to its official Indian GST tariff chapter.
-            </p>
 
             <form onSubmit={handleAddHsnRecord} className="space-y-3.5 text-xs">
               <div>

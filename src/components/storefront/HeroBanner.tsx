@@ -317,7 +317,7 @@ export const HeroBanner: React.FC = () => {
                       setSelectedProductForDetail(prod);
                       setActiveModal('product_detail');
                     }}
-                    className="bg-white rounded-2xl p-2.5 sm:p-3 border border-emerald-100 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+                    className="bg-white rounded-2xl p-2.5 sm:p-3 border border-slate-200 cursor-pointer flex flex-col justify-between clickable-shadow"
                   >
                     <div>
                       <div className="aspect-[4/3] rounded-xl overflow-hidden bg-slate-50 mb-2 relative">
@@ -352,7 +352,7 @@ export const HeroBanner: React.FC = () => {
                           e.stopPropagation();
                           addToCart(prod, 1);
                         }}
-                        className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white text-[10px] font-bold transition-colors cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white text-[10px] font-bold cursor-pointer clickable-shadow"
                       >
                         + Add
                       </button>

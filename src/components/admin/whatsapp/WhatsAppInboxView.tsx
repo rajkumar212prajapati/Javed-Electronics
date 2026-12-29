@@ -536,7 +536,6 @@ export const WhatsAppInboxView: React.FC<Props> = ({
                   disabled={aiLoading}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                 >
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
                   {aiLoading ? 'Analyzing...' : 'Gemini Copilot'}
                 </button>
                 <button
@@ -572,7 +571,6 @@ export const WhatsAppInboxView: React.FC<Props> = ({
               <div className="px-4 py-3 bg-white border-b border-slate-200 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 font-semibold text-slate-900">
-                    <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
                     Gemini Copilot Analysis · Drafts Require Agent Review
                   </div>
                   <button

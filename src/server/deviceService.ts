@@ -105,6 +105,8 @@ class DeviceManagementEngine {
   private state: PersistedDeviceState;
   private activeSessionTokens = new Map<string, ActiveSessionTokenEntry>();
   private externalSessionRevoker: ((userId: string) => void) | null = null;
+  private lastHydratedAtMs = 0;
+  private hydrationPromise: Promise<void> | null = null;
 
   constructor() {
     this.state = this.loadState();
@@ -116,6 +118,227 @@ class DeviceManagementEngine {
 
   private isIsolatedTestMode(): boolean {
     return process.env.DEVICE_TEST_ISOLATED === '1' || process.env.RBAC_TEST_MODE === '1';
+  }
+
+  public async hydrateAllFromPostgres(force = false): Promise<void> {
+    if (this.isIsolatedTestMode()) return;
+    const now = Date.now();
+    if (!force && this.lastHydratedAtMs > 0 && now - this.lastHydratedAtMs < 30_000) {
+      return;
+    }
+    if (this.hydrationPromise) {
+      return this.hydrationPromise;
+    }
+
+    const client = getServerSupabaseAdmin();
+    if (!client) return;
+
+    this.hydrationPromise = (async () => {
+      try {
+        const [devRes, assocRes, sessRes, logRes] = await Promise.all([
+          client
+            .from('user_devices')
+            .select('*')
+            .order('last_seen_at', { ascending: false })
+            .limit(1000),
+          client
+            .from('user_device_accounts')
+            .select('*')
+            .order('last_login_at', { ascending: false })
+            .limit(2000),
+          client
+            .from('device_sessions')
+            .select('*')
+            .order('login_at', { ascending: false })
+            .limit(2000),
+          client
+            .from('device_activity_logs')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(1000),
+        ]);
+
+        let changed = false;
+
+        if (!devRes.error && Array.isArray(devRes.data)) {
+          const map = new Map(this.state.devices.map((d) => [d.deviceId, d]));
+          for (const data of devRes.data) {
+            const deviceId = String(data.device_id || '');
+            if (!deviceId) continue;
+            const row: UserDeviceRecord = {
+              id: String(data.id),
+              deviceId,
+              deviceName: String(data.device_name || 'Unknown Device'),
+              deviceCategory: (VALID_CATEGORIES.has(data.device_category)
+                ? data.device_category
+                : 'Other') as DeviceCategory,
+              deviceType:
+                data.device_type === 'Mobile' || data.device_type === 'Tablet'
+                  ? data.device_type
+                  : 'Desktop',
+              operatingSystem: String(data.operating_system || 'Unknown'),
+              osVersion: String(data.os_version || 'Unknown'),
+              browser: String(data.browser || 'Unknown'),
+              browserVersion: String(data.browser_version || 'Unknown'),
+              browserEngine: String(data.browser_engine || 'Unknown'),
+              screenResolution: data.screen_resolution ? String(data.screen_resolution) : null,
+              browserLanguage: data.browser_language ? String(data.browser_language) : null,
+              timezone: data.timezone ? String(data.timezone) : null,
+              userAgent: String(data.user_agent || ''),
+              lastIpAddress: data.last_ip_address ? String(data.last_ip_address) : null,
+              firstRegisteredAt: String(data.first_registered_at || new Date().toISOString()),
+              lastSeenAt: String(data.last_seen_at || new Date().toISOString()),
+              deviceStatus:
+                data.device_status === 'deactivated' || data.device_status === 'inactive'
+                  ? data.device_status
+                  : 'active',
+              deactivatedAt: data.deactivated_at ? String(data.deactivated_at) : null,
+              deactivatedBy: data.deactivated_by ? String(data.deactivated_by) : null,
+              deactivationReason: data.deactivation_reason ? String(data.deactivation_reason) : null,
+              createdAt: String(data.created_at || new Date().toISOString()),
+              updatedAt: String(data.updated_at || new Date().toISOString()),
+            };
+            const existing = map.get(deviceId);
+            if (!existing || Date.parse(row.updatedAt) > Date.parse(existing.updatedAt || '')) {
+              map.set(deviceId, row);
+              changed = true;
+            }
+          }
+          this.state.devices = Array.from(map.values()).sort(
+            (a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt)
+          );
+        }
+
+        if (!assocRes.error && Array.isArray(assocRes.data)) {
+          const map = new Map(
+            this.state.associations.map((a) => [`${a.userId}::${a.deviceId}`, a])
+          );
+          for (const data of assocRes.data) {
+            const userId = String(data.user_id || '');
+            const deviceId = String(data.device_id || '');
+            if (!userId || !deviceId) continue;
+            const key = `${userId}::${deviceId}`;
+            const row: UserDeviceAccountRecord = {
+              id: String(data.id),
+              userId,
+              userName: String(data.user_name || ''),
+              userEmail: String(data.user_email || ''),
+              userRole: String(data.user_role || 'customer'),
+              deviceId,
+              firstLoginAt: String(data.first_login_at || new Date().toISOString()),
+              lastLoginAt: String(data.last_login_at || new Date().toISOString()),
+              lastLogoutAt: data.last_logout_at ? String(data.last_logout_at) : null,
+              totalLogins: Number(data.total_logins || 1),
+              accountStatus:
+                data.account_status === 'removed' || data.account_status === 'suspended'
+                  ? data.account_status
+                  : 'active',
+              removedAt: data.removed_at ? String(data.removed_at) : null,
+              removedBy: data.removed_by ? String(data.removed_by) : null,
+            };
+            const existing = map.get(key);
+            if (
+              !existing ||
+              Date.parse(row.lastLoginAt) > Date.parse(existing.lastLoginAt || '')
+            ) {
+              map.set(key, row);
+              changed = true;
+            }
+          }
+          this.state.associations = Array.from(map.values()).sort(
+            (a, b) => Date.parse(b.lastLoginAt) - Date.parse(a.lastLoginAt)
+          );
+        }
+
+        if (!sessRes.error && Array.isArray(sessRes.data)) {
+          const map = new Map(this.state.sessions.map((s) => [s.sessionId, s]));
+          for (const data of sessRes.data) {
+            const sessionId = String(data.session_id || '');
+            if (!sessionId) continue;
+            const row: DeviceSessionRecord = {
+              id: String(data.id),
+              userId: String(data.user_id),
+              userName: String(data.user_name || 'User'),
+              userEmail: String(data.user_email || ''),
+              userRole: String(data.user_role || 'customer'),
+              deviceId: String(data.device_id),
+              sessionId,
+              loginAt: String(data.login_at || new Date().toISOString()),
+              lastActivityAt: String(data.last_activity_at || new Date().toISOString()),
+              expiresAt: String(data.expires_at || new Date().toISOString()),
+              logoutAt: data.logout_at ? String(data.logout_at) : null,
+              sessionStatus:
+                data.session_status === 'logged_out' ||
+                data.session_status === 'expired' ||
+                data.session_status === 'revoked'
+                  ? data.session_status
+                  : 'active',
+              revokedBy: data.revoked_by ? String(data.revoked_by) : null,
+              revocationReason: data.revocation_reason ? String(data.revocation_reason) : null,
+              ipAddress: data.ip_address ? String(data.ip_address) : null,
+              browser: String(data.browser || 'Unknown'),
+              operatingSystem: String(data.operating_system || 'Unknown'),
+            };
+            const existing = map.get(sessionId);
+            if (
+              !existing ||
+              Date.parse(row.lastActivityAt) > Date.parse(existing.lastActivityAt || '')
+            ) {
+              map.set(sessionId, row);
+              changed = true;
+            }
+          }
+          this.state.sessions = Array.from(map.values()).sort(
+            (a, b) => Date.parse(b.loginAt) - Date.parse(a.loginAt)
+          );
+        }
+
+        if (!logRes.error && Array.isArray(logRes.data)) {
+          const map = new Map(this.state.activityLogs.map((l) => [l.id, l]));
+          for (const data of logRes.data) {
+            const id = String(data.id || '');
+            if (!id || map.has(id)) continue;
+            map.set(id, {
+              id,
+              userId: data.user_id ? String(data.user_id) : null,
+              userName: data.user_name ? String(data.user_name) : null,
+              userEmail: data.user_email ? String(data.user_email) : null,
+              userRole: data.user_role ? String(data.user_role) : null,
+              deviceId: String(data.device_id || ''),
+              sessionId: data.session_id ? String(data.session_id) : null,
+              eventType: String(data.event_type || 'login_success') as DeviceActivityEventType,
+              riskLevel:
+                data.risk_level === 'high_risk' || data.risk_level === 'attention_required'
+                  ? data.risk_level
+                  : 'normal',
+              browser: String(data.browser || 'Unknown'),
+              operatingSystem: String(data.operating_system || 'Unknown'),
+              ipAddress: data.ip_address ? String(data.ip_address) : null,
+              eventMetadata:
+                data.event_metadata && typeof data.event_metadata === 'object'
+                  ? (data.event_metadata as Record<string, unknown>)
+                  : {},
+              createdAt: String(data.created_at || new Date().toISOString()),
+            });
+            changed = true;
+          }
+          this.state.activityLogs = Array.from(map.values())
+            .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+            .slice(0, 5000);
+        }
+
+        this.lastHydratedAtMs = Date.now();
+        if (changed) {
+          this.persistState();
+        }
+      } catch {
+        // Non-blocking: local state continues to operate cleanly
+      } finally {
+        this.hydrationPromise = null;
+      }
+    })();
+
+    return this.hydrationPromise;
   }
 
   private loadState(): PersistedDeviceState {

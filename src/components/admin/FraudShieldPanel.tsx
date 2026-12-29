@@ -531,9 +531,6 @@ export const FraudShieldPanel: React.FC = () => {
                 <Store className="w-4 h-4 text-indigo-600" />
                 Seller, Brand Store &amp; Service Store Compliance Audit ({storeComplianceRows.length})
               </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Tracks locked commission %, RTO/cancellation spikes, unapproved product queue, and blocked rule violations per store.
-              </p>
             </div>
           </div>
 
@@ -626,9 +623,6 @@ export const FraudShieldPanel: React.FC = () => {
                 <Ban className="w-4 h-4 text-rose-600" />
                 High-Risk &amp; Flagged COD Customers ({flaggedAccounts.length})
               </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Customers with RTO / failed deliveries, 2+ open COD orders, blocked fraud attempts, or Segment D restrictions.
-              </p>
             </div>
           </div>
 
@@ -636,9 +630,6 @@ export const FraudShieldPanel: React.FC = () => {
             <div className="p-8 text-center space-y-1.5">
               <ShieldCheck className="w-8 h-8 text-emerald-500 mx-auto" />
               <p className="text-xs font-bold text-slate-700">No high-risk customer accounts flagged yet.</p>
-              <p className="text-[11px] text-slate-500">
-                Customers who trigger RTO thresholds, COD spam limits, or blocked fraud attempts will appear here automatically.
-              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -734,9 +725,6 @@ export const FraudShieldPanel: React.FC = () => {
               <ShieldAlert className="w-4 h-4 text-amber-600" />
               Blocked Fraud &amp; Rule-Violation Log ({filteredIncidents.length})
             </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Real-time audit trail of blocked Seller/Store violations (payout theft, self-approval, commission/price tamper, cross-store access) and Customer fraud attempts.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -778,9 +766,6 @@ export const FraudShieldPanel: React.FC = () => {
           <div className="p-8 text-center space-y-1.5">
             <ShieldCheck className="w-8 h-8 text-emerald-500 mx-auto" />
             <p className="text-xs font-bold text-slate-700">No blocked attempts recorded in this view.</p>
-            <p className="text-[11px] text-slate-500">
-              All 12 Customer &amp; Seller anti-fraud protections are actively enforcing rules in real time.
-            </p>
           </div>
         ) : (
           <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto">

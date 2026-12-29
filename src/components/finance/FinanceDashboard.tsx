@@ -738,9 +738,6 @@ export const FinanceDashboard: React.FC = () => {
                     <KeyRound className="w-4 h-4 text-emerald-600" />
                     <span>Verify Rider 8-Digit Cash / Dynamic QR Code</span>
                   </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Cash deposits accept ₹100 multiples only (e.g. ₹1,200 of ₹1,258). Dynamic QR payments settle any exact COD balance and trigger a live popup here.
-                  </p>
                 </div>
               </div>
               <div className="flex flex-col sm:flex-row gap-2">
@@ -970,9 +967,6 @@ export const FinanceDashboard: React.FC = () => {
                   <Smartphone className="w-4 h-4 text-blue-600" />
                   <span>Customer Direct UPI Orders — Manual Bank Verification Queue ({filteredCustomerUpiOrders.length})</span>
                 </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Verify the 12-digit UTR and exact credited amount in the merchant bank statement before approving. Mismatched amounts are strictly blocked.
-                </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 {[
@@ -1196,9 +1190,6 @@ export const FinanceDashboard: React.FC = () => {
                 <h2 className="text-sm font-bold text-slate-900">
                   Request Finance Admin / Staff Login
                 </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Every Finance Staff &amp; Finance Admin account requires <strong>Super Admin Approval</strong> before sign-in works.
-                </p>
               </div>
             </div>
 
@@ -1223,9 +1214,6 @@ export const FinanceDashboard: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900">
                   Finance Department Accounts ({financeTeamAccounts.length})
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Sign in via Operational Login once approved by Super Admin.
-                </p>
               </div>
               <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
                 Admin Approval Enforced

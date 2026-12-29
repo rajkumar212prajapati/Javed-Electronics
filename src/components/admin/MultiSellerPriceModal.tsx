@@ -134,9 +134,6 @@ export const MultiSellerPriceModal: React.FC<MultiSellerPriceModalProps> = ({
             />
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider bg-blue-500/20 text-blue-300 border border-blue-400/30 px-2 py-0.5 rounded-full">
-                  Multi-Seller Marketplace
-                </span>
                 <span className="text-xs text-slate-400 font-mono">SKU: {product.sku}</span>
               </div>
               <h3 className="text-sm sm:text-base font-bold text-white mt-0.5 line-clamp-1">

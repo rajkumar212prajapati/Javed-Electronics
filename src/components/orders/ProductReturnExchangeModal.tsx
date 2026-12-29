@@ -190,6 +190,11 @@ export const ProductReturnExchangeModal: React.FC<ProductReturnExchangeModalProp
       return;
     }
 
+    if (!reasonDescription.trim()) {
+      setErrorMsg('Please enter your complaint or reason for this request.');
+      return;
+    }
+
     if (!unboxingVideoName && !unboxingVideoUrl && evidenceImages.length === 0) {
       setErrorMsg(
         'Please upload the unboxing video or photo proof of the damaged product / issue.'
@@ -224,9 +229,7 @@ export const ProductReturnExchangeModal: React.FC<ProductReturnExchangeModalProp
       itemTotal,
       requestType,
       reason,
-      reasonDescription:
-        reasonDescription.trim() ||
-        `Customer requested ${requestType} (${reason.replace(/_/g, ' ')})`,
+      reasonDescription: reasonDescription.trim(),
       conditionChecklistConfirmed: conditionConfirmed,
       serialNumber: serialNumber.trim() || item.sku,
       unboxingVideoUrl: unboxingVideoUrl || undefined,

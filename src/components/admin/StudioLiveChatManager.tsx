@@ -121,7 +121,7 @@ export const StudioLiveChatManager: React.FC = () => {
       return;
     }
     setWhatsappMessageDraft(
-      `Hi ${activeSession.customerName} 👋,\n\nThis is ${currentUser.name || 'Customer Care Executive'} from *${brandingSettings.brandName || settings.storeName}*. Following up on your recent support chat (${activeSession.id}). How can I help you today?`
+      `Hi ${activeSession.customerName},\n\nThis is ${currentUser.name || 'Customer Care Executive'} from *${brandingSettings.brandName || settings.storeName}*. Following up on your recent support chat (${activeSession.id}). How can I help you today?`
     );
   }, [activeSession?.id, brandingSettings.brandName, settings.storeName, settings.phone, currentUser.name]);
 
@@ -220,78 +220,48 @@ export const StudioLiveChatManager: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* StudioOS Executive Live Chat Header */}
+      {/* Header */}
       <div className="bg-white text-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200/90">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-              <span className="text-[#0F7652] font-medium">StudioOS Live Desk</span>
-              <span aria-hidden="true">·</span>
-              <span>Real-Time Chatbot Handoff &amp; Abandoned Cart WhatsApp Recovery</span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
-              Customer Executive Live Chat &amp; Cart Recovery Desk
-            </h2>
-            <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-              Automatically receives customers who leave SKUs in cart for 1 hr and don&apos;t reply to the chatbot within 5 mins. Copy the pre-made WhatsApp message or click Send on WhatsApp to follow up directly.
-            </p>
-          </div>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 truncate whitespace-nowrap min-w-0">
+            Live Chat &amp; Cart Recovery
+          </h2>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0 text-xs">
             <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
-              <div className="text-[11px] font-medium text-slate-500">Cart Recov.</div>
+              <div className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Cart Recov.</div>
               <div className="text-lg font-semibold text-slate-900 tabular-nums">{abandonedCartCount}</div>
             </div>
             <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
-              <div className="text-[11px] font-medium text-slate-500">Waiting</div>
+              <div className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Waiting</div>
               <div className="text-lg font-semibold text-slate-900 tabular-nums">{waitingCount}</div>
             </div>
             <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
-              <div className="text-[11px] font-medium text-slate-500">Active</div>
+              <div className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Active</div>
               <div className="text-lg font-semibold text-[#0F7652] tabular-nums">{activeCount}</div>
             </div>
             <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
-              <div className="text-[11px] font-medium text-slate-500">Resolved</div>
+              <div className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Resolved</div>
               <div className="text-lg font-semibold text-slate-900 tabular-nums">{resolvedCount}</div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Live Abandoned Cart 1-Hr -> 5-Min Auto-Escalation Monitor & Instant Test Controls */}
-      <div className="bg-white border border-slate-200/90 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-600 flex items-center justify-center shrink-0">
-            <Timer className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
-              <span>Abandoned Cart Automation Rule (1 Hr Chatbot → 5 Min Executive Escalation)</span>
-              {cart.length > 0 && (
-                <span className="text-[11px] font-medium text-[#0F7652]">
-                  {cart.length} SKU{cart.length > 1 ? 's' : ''} in Active Cart ({formatINR(cartSubtotal)})
-                </span>
-              )}
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {cart.length === 0
-                ? 'Active storefront cart is empty. Add any SKU to cart on the storefront to trigger the live 1-hour tracker, or inspect the pre-loaded abandoned cart ticket below.'
-                : abandonedCartTracker.escalatedToExecutiveAt
-                ? `Escalated to Executive Ticket ${abandonedCartTracker.escalatedSessionId} after 5 min no-response.`
-                : abandonedCartTracker.botReminderSentAt
-                ? abandonedCartTracker.customerRespondedAfterBot
-                  ? 'Chatbot reminder sent and customer replied (auto-escalation cancelled).'
-                  : '1-hr Chatbot reminder sent! Auto-escalating to Chat Executive if customer does not respond in 5 minutes.'
-                : `Cart tracked since ${
-                    abandonedCartTracker.cartUpdatedAt
-                      ? new Date(abandonedCartTracker.cartUpdatedAt).toLocaleTimeString('en-IN')
-                      : 'just now'
-                  }. Chatbot reminder fires automatically after 60 minutes without checkout.`}
-            </p>
-          </div>
+      {/* Cart Recovery Rule */}
+      <div className="bg-white border border-slate-200/90 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <h3 className="font-semibold text-slate-900 truncate whitespace-nowrap">
+            Cart Recovery Rule
+          </h3>
+          {cart.length > 0 && (
+            <span className="text-[11px] font-medium text-[#0F7652] whitespace-nowrap shrink-0 tabular-nums">
+              {cart.length} SKU{cart.length > 1 ? 's' : ''} · {formatINR(cartSubtotal)}
+            </span>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             disabled={cart.length === 0}
@@ -299,10 +269,9 @@ export const StudioLiveChatManager: React.FC = () => {
               const res = triggerAbandonedCartBotNudgeNow();
               showNotice(res.message);
             }}
-            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 disabled:opacity-45 border border-slate-200 text-slate-700 font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 disabled:opacity-45 border border-slate-200 text-slate-700 font-medium text-xs cursor-pointer transition-colors whitespace-nowrap"
           >
-            <Zap className="w-3.5 h-3.5 text-slate-500" />
-            <span>Trigger 1-Hr Bot Nudge Now</span>
+            Bot Nudge
           </button>
           <button
             type="button"
@@ -315,10 +284,9 @@ export const StudioLiveChatManager: React.FC = () => {
                 setStatusFilter('abandoned_cart');
               }
             }}
-            className="px-3 py-1.5 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] disabled:opacity-45 text-white font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="px-3 py-1.5 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] disabled:opacity-45 text-white font-medium text-xs cursor-pointer transition-colors whitespace-nowrap"
           >
-            <Headphones className="w-3.5 h-3.5" />
-            <span>Trigger 5-Min Escalation Now</span>
+            Escalate Now
           </button>
         </div>
       </div>
@@ -372,12 +340,8 @@ export const StudioLiveChatManager: React.FC = () => {
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100 max-h-[520px]">
             {filteredSessions.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500 space-y-2">
-                <MessageSquare className="w-8 h-8 text-slate-300 mx-auto" />
-                <p className="font-bold text-slate-700">No escalated customer chats match</p>
-                <p>
-                  Abandoned carts (1 hr + 5 min no reply) and support escalations will queue automatically right here.
-                </p>
+              <div className="p-8 text-center text-xs text-slate-500">
+                <p className="font-semibold text-slate-700">No matching chats</p>
               </div>
             ) : (
               filteredSessions.map((sess) => {
@@ -445,9 +409,7 @@ export const StudioLiveChatManager: React.FC = () => {
         <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col overflow-hidden">
           {!activeSession ? (
             <div className="flex-1 flex flex-col items-center justify-center p-10 text-center text-slate-400">
-              <Headphones className="w-10 h-10 mb-2 text-slate-300" />
-              <p className="text-sm font-bold text-slate-600">Select a customer chat ticket</p>
-              <p className="text-xs mt-1">Accept a waiting ticket or send a pre-made WhatsApp message.</p>
+              <p className="text-sm font-semibold text-slate-600">Select a chat</p>
             </div>
           ) : (
             <>
@@ -514,16 +476,12 @@ export const StudioLiveChatManager: React.FC = () => {
               {/* Pre-made WhatsApp Message Copy & Direct Customer WhatsApp Redirect Box */}
               <div className="p-3.5 bg-emerald-50/80 border-b border-emerald-200 space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-extrabold text-emerald-950">
+                  <div className="flex items-center gap-1.5 font-extrabold text-emerald-950 whitespace-nowrap">
                     <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>
-                      {activeSession.topic === 'abandoned_cart'
-                        ? 'Pre-Made Abandoned Cart WhatsApp Message'
-                        : 'Pre-Made Customer WhatsApp Follow-Up'}
-                    </span>
+                    <span>WhatsApp Message</span>
                   </div>
-                  <span className="text-[10px] font-mono font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200">
-                    Target WhatsApp: {targetCustomerWhatsapp || 'Not provided'}
+                  <span className="text-[10px] font-mono font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200 whitespace-nowrap truncate max-w-full">
+                    {targetCustomerWhatsapp || 'No number'}
                   </span>
                 </div>
 
@@ -559,7 +517,7 @@ export const StudioLiveChatManager: React.FC = () => {
                     ) : (
                       <Copy className="w-3.5 h-3.5 text-emerald-700" />
                     )}
-                    <span>{copiedWaMsg ? 'Copied Message!' : 'Copy Pre-Made Message'}</span>
+                    <span>{copiedWaMsg ? 'Copied' : 'Copy'}</span>
                   </button>
 
                   {targetCustomerWhatsapp ? (
@@ -570,18 +528,18 @@ export const StudioLiveChatManager: React.FC = () => {
                       onClick={() => {
                         markSessionWhatsappFollowupSent(activeSession.id);
                         showNotice(
-                          `Redirecting to ${activeSession.customerName}'s WhatsApp (${targetCustomerWhatsapp}) with pre-made message!`
+                          `Opening WhatsApp for ${activeSession.customerName} (${targetCustomerWhatsapp})`
                         );
                       }}
-                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition cursor-pointer whitespace-nowrap"
                     >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>Open Customer WhatsApp &amp; Send</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>Send WhatsApp</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     </a>
                   ) : (
-                    <span className="text-[11px] font-bold text-rose-700">
-                      Customer did not provide a WhatsApp/Phone number.
+                    <span className="text-[11px] font-bold text-rose-700 whitespace-nowrap">
+                      No WhatsApp number
                     </span>
                   )}
                 </div>
@@ -649,7 +607,6 @@ export const StudioLiveChatManager: React.FC = () => {
               <div className="p-3.5 border-t border-slate-200 bg-white space-y-2.5">
                 <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none text-[11px]">
                   <span className="text-[10px] font-bold text-slate-400 uppercase shrink-0 flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-indigo-500" />
                     Quick Replies:
                   </span>
                   {[
@@ -694,9 +651,8 @@ export const StudioLiveChatManager: React.FC = () => {
                 </form>
 
                 {activeSession.status === 'resolved' && (
-                  <p className="text-[11px] text-amber-700 flex items-center gap-1 font-semibold">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>This ticket is resolved. Replying will reopen it cleanly.</span>
+                  <p className="text-[11px] text-amber-700 font-semibold whitespace-nowrap">
+                    Resolved · Reply to reopen
                   </p>
                 )}
               </div>

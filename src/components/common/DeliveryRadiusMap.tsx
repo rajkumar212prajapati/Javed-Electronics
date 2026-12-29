@@ -1979,9 +1979,6 @@ export const DeliveryRadiusMap: React.FC<DeliveryRadiusMapProps> = ({
                 <Layers className="w-3.5 h-3.5 text-blue-600" />
                 <span>Saved Polygon Boundaries for {currentOutlet?.name} ({polygons.length})</span>
               </h4>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Customers can only place delivery orders inside an active polygon boundary. Click any polygon on the map or use the actions below to edit.
-              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
               <button

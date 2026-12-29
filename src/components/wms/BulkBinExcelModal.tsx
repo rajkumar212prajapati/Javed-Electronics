@@ -270,9 +270,6 @@ export const BulkBinExcelModal: React.FC<BulkBinExcelModalProps> = ({
                 <h4 className="font-bold text-slate-900 text-sm mb-1">
                   Download Bin Create Template
                 </h4>
-                <p className="text-xs text-slate-600 leading-relaxed mb-4">
-                  Download ready-to-fill Excel format with sample rows (Bin Code, Aisle, Rack, Shelf, Max Capacity, Zone, Velocity).
-                </p>
               </div>
               <button
                 onClick={() => {
@@ -298,9 +295,6 @@ export const BulkBinExcelModal: React.FC<BulkBinExcelModalProps> = ({
                 <h4 className="font-bold text-slate-900 text-sm mb-1">
                   Import Bins from Excel File
                 </h4>
-                <p className="text-xs text-slate-600 leading-relaxed mb-4">
-                  Upload your filled Excel sheet to bulk create new bins or update capacities/zones of existing bins.
-                </p>
               </div>
               <input
                 ref={fileInputRef}
@@ -324,7 +318,6 @@ export const BulkBinExcelModal: React.FC<BulkBinExcelModalProps> = ({
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-indigo-600" />
                 <h4 className="font-black text-slate-900 text-sm">
                   Quick Batch Bin Generator (Create Range or Download as Excel)
                 </h4>
@@ -455,7 +448,7 @@ export const BulkBinExcelModal: React.FC<BulkBinExcelModalProps> = ({
                 className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition-colors"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-600" />
-                Download Range as Excel (.xlsx)
+                Export Range
               </button>
               <button
                 type="button"
@@ -463,7 +456,7 @@ export const BulkBinExcelModal: React.FC<BulkBinExcelModalProps> = ({
                 className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Load Range into Import Preview
+                Load Preview
               </button>
             </div>
           </div>

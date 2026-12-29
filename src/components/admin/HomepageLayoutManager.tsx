@@ -253,7 +253,7 @@ export const HomepageLayoutManager: React.FC = () => {
       <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 scrollbar-none">
         {[
           { id: 'sections_order', label: '1. Master Order & Visibility', icon: <LayoutTemplate className="w-3.5 h-3.5 shrink-0" /> },
-          { id: 'festive', label: '2. Festive Base', icon: <Sparkles className="w-3.5 h-3.5 shrink-0" /> },
+          { id: 'festive', label: '2. Festive Base', icon: null },
           { id: 'sale', label: '3. Sale Base & Flash Timer', icon: <Flame className="w-3.5 h-3.5 shrink-0" /> },
           { id: 'category', label: '4. Category Based', icon: <Layers className="w-3.5 h-3.5 shrink-0" /> },
           { id: 'price_slabs', label: '5. Price Sale Base', icon: <Tag className="w-3.5 h-3.5 shrink-0" /> },
@@ -285,9 +285,6 @@ export const HomepageLayoutManager: React.FC = () => {
             <h3 className="text-sm font-bold text-slate-900 mb-1">
               Homepage Layout Sequence & Visibility
             </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Use the Up / Down arrows to change the vertical display order on the storefront. Toggle the eye button to show or hide any section completely.
-            </p>
 
             <div className="space-y-2.5">
               {sortedSections.map((sec, idx) => (
@@ -545,9 +542,6 @@ export const HomepageLayoutManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Flash Sale & Countdown Timer Settings
               </h3>
-              <p className="text-xs text-slate-500">
-                Configure deal urgency headline, live countdown clock, and discount taglines.
-              </p>
             </div>
             <button
               onClick={() => triggerSaveNotification()}
@@ -651,9 +645,6 @@ export const HomepageLayoutManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Visual Category Cards Customizer
               </h3>
-              <p className="text-xs text-slate-500">
-                Edit display names, starting prices (e.g. Starting ₹299), and badges.
-              </p>
             </div>
           </div>
 
@@ -739,9 +730,6 @@ export const HomepageLayoutManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Budget Corner Price Slabs
               </h3>
-              <p className="text-xs text-slate-500">
-                Configure price filter shelves (e.g. Under ₹499, Under ₹999, Under ₹1,999).
-              </p>
             </div>
             <button
               onClick={() => setShowAddSlab(true)}
@@ -877,9 +865,6 @@ export const HomepageLayoutManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Brand Base & Top Brands Shelf
               </h3>
-              <p className="text-xs text-slate-500">
-                Add official brand partners, custom discount taglines, and badges.
-              </p>
             </div>
             <button
               onClick={() => setShowAddBrand(true)}
@@ -1008,9 +993,6 @@ export const HomepageLayoutManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Combo Base & Value Bundles Manager
               </h3>
-              <p className="text-xs text-slate-500">
-                Curate bundled sets of companion gadgets with combined bundle pricing.
-              </p>
             </div>
             <button
               onClick={() => setShowAddCombo(true)}
@@ -1180,9 +1162,6 @@ export const HomepageLayoutManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Bank Offers, Cashbacks & Promo Cards
               </h3>
-              <p className="text-xs text-slate-500">
-                Manage instant bank discounts, UPI rewards, and promo cards.
-              </p>
             </div>
             <button
               onClick={() => setShowAddOffer(true)}
@@ -1333,9 +1312,6 @@ export const HomepageLayoutManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Activity Based & Lifestyle Categories
               </h3>
-              <p className="text-xs text-slate-500">
-                Configure activity categories (Workout, Office, Gaming, Cinema, Travel).
-              </p>
             </div>
           </div>
 
@@ -1382,9 +1358,6 @@ export const HomepageLayoutManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Like Based & Customer Favorites Settings
               </h3>
-              <p className="text-xs text-slate-500">
-                Configure minimum star rating threshold, customer quotes, and social proof.
-              </p>
             </div>
             <button
               onClick={() => triggerSaveNotification()}

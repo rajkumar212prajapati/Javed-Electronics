@@ -364,7 +364,6 @@ export const FestivalCampaignManager: React.FC = () => {
         </div>
       ) : filteredCampaigns.length === 0 ? (
         <div className="bg-white rounded-xl p-10 text-center border border-slate-200">
-          <Sparkles className="w-7 h-7 text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-bold text-slate-800">No campaigns found</h3>
           <button
             onClick={handleOpenCreateModal}

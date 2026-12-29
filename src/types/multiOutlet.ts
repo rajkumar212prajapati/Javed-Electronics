@@ -18,7 +18,8 @@ export type StoreType =
   | 'cafe_kitchen' // Cafe or Cloud Kitchen (Prepared food & beverages)
   | 'electronics_superstore' // Electronics or Super Store (Tech & appliances)
   | 'fruits_veg_dairy' // Fruits Vegetable Dairy Store (Farm fresh produce & milk)
-  | 'service_provider'; // Service Provider Store (Technician & doorstep services)
+  | 'service_provider' // Service Provider Store (Technician & doorstep services)
+  | 'warehouse'; // Approved Dark Store converted to Warehouse (WMS only, no POS)
 
 export interface StoreDeliverySlot {
   id: string; // e.g. "slot_morning_1"
@@ -95,6 +96,10 @@ export interface Outlet {
   name: string;
   logo?: string;
   storeType?: StoreType;
+  facilityType?: 'store' | 'warehouse';
+  wmsEnabled?: boolean;
+  posEnabled?: boolean;
+  convertedFromPlanId?: string;
   deliveryTimePromise?: string;
   orderAcceptanceConfig?: StoreOrderAcceptanceConfig;
   fssaiNumber?: string;

@@ -152,9 +152,6 @@ export const AudioNotificationSettingsManager: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Real-Time Order Audio Notifications</h2>
-          <p className="text-xs text-slate-500">
-            Stage-specific sound alerts, repeat intervals, role/store routing, and audit history
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -233,9 +230,6 @@ export const AudioNotificationSettingsManager: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Global Sound & Repeat Rules</h3>
-                  <p className="text-xs text-slate-500">
-                    Controls real-time audio alerts across Store, Packer, Counter & Rider terminals
-                  </p>
                 </div>
               </div>
 

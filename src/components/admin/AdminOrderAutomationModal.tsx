@@ -456,7 +456,6 @@ export const AdminOrderAutomationModal: React.FC<AdminOrderAutomationModalProps>
               <div className="bg-emerald-50/90 border border-emerald-300 rounded-2xl p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-emerald-950 font-black text-sm">
-                    <Sparkles className="w-4 h-4 text-emerald-600" />
                     <span>COCO Dark Store Automation</span>
                   </div>
                   <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full border border-emerald-300 uppercase">
@@ -600,7 +599,7 @@ export const AdminOrderAutomationModal: React.FC<AdminOrderAutomationModalProps>
                 className="px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-md transition cursor-pointer flex items-center gap-2"
               >
                 <Check className="w-4 h-4 stroke-[3]" />
-                <span>Accept & Confirm Order (Auto-Assign Packer)</span>
+                <span>Accept & Assign</span>
               </button>
             )}
           </div>

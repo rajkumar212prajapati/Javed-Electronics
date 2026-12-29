@@ -118,9 +118,6 @@ export const OperationalSessionPolicyCard: React.FC = () => {
               Operational Session, M-PIN & Single-Device Policy
             </h3>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Returning within the allowed window asks for M-PIN instead of logging out. Logging in on a second device signs out the first device and prompts M-PIN.
-          </p>
         </div>
 
         <button
@@ -238,9 +235,6 @@ export const OperationalSessionPolicyCard: React.FC = () => {
                   <Smartphone className="w-3.5 h-3.5 text-[#0F7652]" />
                   <span>Single-Device Login</span>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Logging in on a second device signs out the first device automatically.
-                </p>
               </div>
               <button
                 type="button"
@@ -266,9 +260,6 @@ export const OperationalSessionPolicyCard: React.FC = () => {
                   <ShieldCheck className="w-3.5 h-3.5 text-[#0F7652]" />
                   <span>Ask M-PIN on 2nd Device</span>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Require M-PIN verification right after logging in on a new device.
-                </p>
               </div>
               <button
                 type="button"

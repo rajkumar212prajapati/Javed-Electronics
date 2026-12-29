@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Eye,
   Filter,
   Globe,
@@ -50,6 +52,7 @@ import type {
   UserDeviceRecord,
 } from '../../types/device';
 import { getAdminServerToken } from '../../utils/adminServerAuth';
+import { detectCurrentDevice } from '../../utils/deviceDetection';
 import { ServerAdminSessionUnlockCard } from './ServerAdminSessionUnlockCard';
 import { useActionConfirmation } from '../../context/ActionConfirmationContext';
 
@@ -163,6 +166,18 @@ export const DeviceManagementManager: React.FC = () => {
   const [serverUnlocked, setServerUnlocked] = useState<boolean>(() =>
     Boolean(getAdminServerToken())
   );
+  const [currentDeviceInfo] = useState(() => detectCurrentDevice());
+  const [copiedCurrentId, setCopiedCurrentId] = useState(false);
+
+  const handleCopyCurrentDeviceId = () => {
+    try {
+      void navigator.clipboard?.writeText(currentDeviceInfo.deviceId);
+      setCopiedCurrentId(true);
+      window.setTimeout(() => setCopiedCurrentId(false), 1800);
+    } catch {
+      // Ignore clipboard errors
+    }
+  };
 
   // Registry filters & state
   const [search, setSearch] = useState('');
@@ -509,6 +524,34 @@ export const DeviceManagementManager: React.FC = () => {
             Refresh
           </button>
         </div>
+      </div>
+
+      {/* Live Current Browser Detection Strip */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div className="min-w-0 space-y-0.5">
+          <div className="font-semibold text-slate-900">
+            This Device: {currentDeviceInfo.operatingSystem} {currentDeviceInfo.osVersion} ·{' '}
+            {currentDeviceInfo.browser} {currentDeviceInfo.browserVersion} ({currentDeviceInfo.deviceType})
+            {currentDeviceInfo.screenResolution ? ` · ${currentDeviceInfo.screenResolution}` : ''}
+          </div>
+          <div className="font-mono text-[11px] text-slate-600 break-all">
+            Device ID: {currentDeviceInfo.deviceId}
+            {currentDeviceInfo.isPrivateOrEphemeral ? ' (temporary)' : ''}
+            {currentDeviceInfo.timezone ? ` · ${currentDeviceInfo.timezone}` : ''}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleCopyCurrentDeviceId}
+          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+        >
+          {copiedCurrentId ? (
+            <Check className="w-3.5 h-3.5 text-emerald-600" />
+          ) : (
+            <Copy className="w-3.5 h-3.5" />
+          )}
+          <span>{copiedCurrentId ? 'Copied' : 'Copy ID'}</span>
+        </button>
       </div>
 
       {!serverUnlocked && (
@@ -1083,10 +1126,6 @@ export const DeviceManagementManager: React.FC = () => {
                 <h4 className="text-sm font-extrabold text-slate-900">
                   Flagged Device Events &amp; Security Alerts
                 </h4>
-                <p className="text-[11px] text-slate-500">
-                  Shared devices and multi-device usage alone are flagged for visibility and never
-                  automatically block legitimate customers.
-                </p>
               </div>
               <span className="text-xs font-bold text-slate-600">
                 {suspiciousEvents.length} event(s)
@@ -1151,10 +1190,6 @@ export const DeviceManagementManager: React.FC = () => {
               <Settings className="w-4 h-4 text-slate-700" />
               <h4 className="text-sm font-extrabold text-slate-900">Configurable Risk Rules</h4>
             </div>
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              Tune alert thresholds without blocking normal shared family devices or customers using
-              both phone and desktop.
-            </p>
 
             {riskConfig ? (
               <form onSubmit={handleSaveRiskConfig} className="space-y-3 text-xs">

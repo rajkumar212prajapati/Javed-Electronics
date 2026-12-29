@@ -76,7 +76,7 @@ export const JeAssuredRequestFullScreenModal: React.FC<JeAssuredRequestFullScree
     };
 
     onSaveProduct(updated);
-    setFeedback('🎉 Congratulations! JE Assured trust badge successfully activated on this product.');
+    setFeedback('Congratulations! JE Assured trust badge successfully activated on this product.');
     setTimeout(() => {
       setFeedback(null);
       onClose();
@@ -229,9 +229,6 @@ export const JeAssuredRequestFullScreenModal: React.FC<JeAssuredRequestFullScree
                   <Award className="w-4 h-4 text-amber-500" />
                   <span>The 4 Pillars of JE Assured Certification</span>
                 </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Every product carrying the JE Assured badge must strictly adhere to these SOP standards.
-                </p>
               </div>
             </div>
 
@@ -288,9 +285,6 @@ export const JeAssuredRequestFullScreenModal: React.FC<JeAssuredRequestFullScree
                       Fast Fulfilment
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    Sufficient physical stock is maintained in store (recommended &ge; 5 units). Orders received before 6 PM are handed over to delivery partner or rider within 4 hours.
-                  </p>
                 </div>
               </label>
 
@@ -317,9 +311,6 @@ export const JeAssuredRequestFullScreenModal: React.FC<JeAssuredRequestFullScree
                       Quality Seal
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    Item undergoes outer box visual inspection. Packaged with protective cushioning, branded security tape, and waterproof carry sleeve.
-                  </p>
                 </div>
               </label>
 
@@ -346,9 +337,6 @@ export const JeAssuredRequestFullScreenModal: React.FC<JeAssuredRequestFullScree
                       Customer Guarantee
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    Honors official brand service center support across India. Supports seamless 7-day store replacement for any DOA (dead on arrival) or defective unit.
-                  </p>
                 </div>
               </label>
             </div>

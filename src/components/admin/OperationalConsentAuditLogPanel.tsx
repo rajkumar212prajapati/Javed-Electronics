@@ -83,7 +83,6 @@ export const OperationalConsentAuditLogPanel: React.FC = () => {
           </div>
           <div>
             <h3 className="text-base font-bold text-slate-900">Action Consent Audit Trail</h3>
-            <p className="text-xs text-slate-500">Confirmed operational mutations logged after explicit YES consent</p>
           </div>
         </div>
         <button

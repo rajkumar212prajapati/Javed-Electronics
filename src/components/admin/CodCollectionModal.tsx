@@ -193,7 +193,7 @@ export const CodCollectionModal: React.FC<CodCollectionModalProps> = ({
               className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold cursor-pointer flex items-center gap-1.5 shadow-xs"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Confirm Payment & Mark Delivered</span>
+              <span>Confirm Delivery</span>
             </button>
           </div>
         </form>

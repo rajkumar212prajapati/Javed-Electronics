@@ -572,7 +572,6 @@ export const DeliveryPartnerManager: React.FC = () => {
               : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-200/90 shadow-2xs'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
           <span>Rider Earning Structure</span>
         </button>
 
@@ -695,9 +694,6 @@ export const DeliveryPartnerManager: React.FC = () => {
                   · AWB Generation Ready
                 </span>
               </div>
-              <p className="text-xs text-slate-500 max-w-xl">
-                Automatically create shipments on Shiprocket, assign express courier partners, generate printable AWB numbers, and synchronize delivery milestones with order status.
-              </p>
             </div>
 
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -767,7 +763,7 @@ export const DeliveryPartnerManager: React.FC = () => {
                           : 'bg-slate-100 text-slate-600'
                       }`}
                     >
-                      {dp.status === 'connected' ? 'CONNECTED 🟢' : dp.status.toUpperCase()}
+                      {dp.status === 'connected' ? 'CONNECTED' : dp.status.toUpperCase()}
                     </span>
                   </div>
 
@@ -1134,9 +1130,6 @@ export const DeliveryPartnerManager: React.FC = () => {
                 <RotateCcw className="w-4 h-4 text-rose-600" />
                 <span>RTO (Return to Origin) Store Review Queue</span>
               </h3>
-              <p className="text-xs text-slate-500">
-                Review rider RTO requests. If valid, approve package return to store. If rider wrongly requested or customer is reachable, reject RTO to send an instant re-delivery instruction popup to the rider!
-              </p>
             </div>
 
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
@@ -1348,7 +1341,7 @@ export const DeliveryPartnerManager: React.FC = () => {
                               : 'bg-rose-100 text-rose-800'
                           }`}
                         >
-                          {isApproved ? 'APPROVED & CREDITED 🟢' : isPending ? 'PENDING STORE APPROVAL ⏳' : 'REJECTED ❌'}
+                          {isApproved ? 'APPROVED & CREDITED' : isPending ? 'PENDING STORE APPROVAL' : 'REJECTED'}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right">
@@ -1387,9 +1380,6 @@ export const DeliveryPartnerManager: React.FC = () => {
                 <CreditCard className="w-4 h-4 text-blue-600" />
                 <span>Express Partner COD Settlements to Admin Bank</span>
               </h3>
-              <p className="text-xs text-slate-500">
-                Log and reconcile periodic COD cash payouts from Shiprocket, Delhivery, etc., with Bank UTR reference and courier deductions.
-              </p>
             </div>
 
             <button
@@ -1469,9 +1459,6 @@ export const DeliveryPartnerManager: React.FC = () => {
                 <Banknote className="w-4 h-4 text-amber-600" />
                 <span>Cash on Delivery (COD) Master Reconciliation Register</span>
               </h3>
-              <p className="text-xs text-slate-500">
-                End-to-end audit trail: Doorstep Cash Handover → Rider Store Remittance → Shiprocket Bank Settlement.
-              </p>
             </div>
 
             {/* Filter Pills */}
@@ -1481,7 +1468,7 @@ export const DeliveryPartnerManager: React.FC = () => {
                 { id: 'pending', label: 'Pending Doorstep' },
                 { id: 'collected', label: 'Collected' },
                 { id: 'remitted', label: 'Remitted by Rider' },
-                { id: 'settled_to_admin', label: 'Settled to Bank 🟢' },
+                { id: 'settled_to_admin', label: 'Settled to Bank' },
               ].map((f) => (
                 <button
                   key={f.id}
@@ -1563,12 +1550,12 @@ export const DeliveryPartnerManager: React.FC = () => {
                             }`}
                           >
                             {status === 'settled_to_admin'
-                              ? 'SETTLED TO ADMIN BANK 🟢'
+                              ? 'SETTLED TO ADMIN BANK'
                               : status === 'remitted'
-                              ? 'REMITTED BY RIDER TO STORE 🏦'
+                              ? 'REMITTED BY RIDER TO STORE'
                               : status === 'collected'
-                              ? 'COLLECTED AT DOORSTEP 💵'
-                              : 'PENDING DOORSTEP COLLECTION ⏳'}
+                              ? 'COLLECTED AT DOORSTEP'
+                              : 'PENDING DOORSTEP COLLECTION'}
                           </span>
                         </td>
                         <td className="py-3 px-3 font-mono text-[11px] text-slate-700">
@@ -1707,9 +1694,6 @@ export const DeliveryPartnerManager: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="text-base font-black text-slate-900">Onboarding For New Rider</h3>
-                  <p className="text-xs text-slate-500">
-                    Register in-house rider with verified KYC, banking credentials, login access &amp; base outlet
-                  </p>
                 </div>
               </div>
               <button
@@ -2076,7 +2060,7 @@ export const DeliveryPartnerManager: React.FC = () => {
                   type="submit"
                   className="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold cursor-pointer"
                 >
-                  Send Delivery Instruction Popup
+                  Send Instruction
                 </button>
               </div>
             </form>

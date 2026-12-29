@@ -320,9 +320,6 @@ export const MultiStoreFulfilmentManager: React.FC = () => {
           <h2 className="text-lg font-bold text-slate-900">
             Multi-Store Order Splitting & Relay Fulfilment
           </h2>
-          <p className="text-xs text-slate-500">
-            Hard 2-store allocation cap, store-to-store relay dispatch, consolidation verification & analytics
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

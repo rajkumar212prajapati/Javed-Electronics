@@ -342,11 +342,11 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center font-black text-lg">
-                    ⚠️
+                   
                   </div>
                   <div>
                     <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300">
-                      Customer Denied OTP at Doorstep
+                      OTP Denied
                     </span>
                     <h3 className="text-base font-black text-slate-900 mt-0.5">
                       Rider Requested Delivery Approval (Compulsory POD Attached)
@@ -1382,7 +1382,7 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
                     .filter((s) => s.role === 'packer' || s.role === 'picker')
                     .map((staff) => (
                       <option key={staff.id} value={staff.id}>
-                        {staff.name} ({staff.id}) — {staff.shiftStatus !== 'offline' ? '🟢 ON DUTY' : '⚪ OFFLINE'}
+                        {staff.name} ({staff.id}) — {staff.shiftStatus !== 'offline' ? 'ON DUTY' : 'OFFLINE'}
                       </option>
                     ))}
                 </select>
@@ -1469,7 +1469,7 @@ export const OrderDetailFullScreenModal: React.FC<OrderDetailFullScreenModalProp
                   </option>
                   {ridersList.map((rider) => (
                     <option key={rider.id} value={rider.id}>
-                      {rider.name} ({rider.phone}) — {rider.isOnline && rider.status !== 'off_duty' ? '🟢 ONLINE / ON DUTY' : '⚪ OFFLINE'}
+                      {rider.name} ({rider.phone}) — {rider.isOnline && rider.status !== 'off_duty' ? 'ONLINE / ON DUTY' : 'OFFLINE'}
                     </option>
                   ))}
                 </select>

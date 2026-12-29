@@ -262,7 +262,6 @@ export const AffiliateCharts: React.FC<AffiliateChartsProps> = ({ charts }) => {
       <div className="bg-white rounded-xl border border-slate-200/90 p-4">
         <div className="mb-3">
           <h4 className="text-[13px] font-semibold text-slate-900">Category-wise sales &amp; commission</h4>
-          <p className="text-[11px] text-slate-500 mt-0.5">Attributed revenue split across electronics categories</p>
         </div>
         {(charts.categorySales || []).length === 0 ? (
           <div className="h-40 flex items-center justify-center text-xs text-slate-400">No category orders yet</div>

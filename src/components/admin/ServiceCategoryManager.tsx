@@ -469,10 +469,6 @@ export const ServiceCategoryManager: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
         <Lock className="w-8 h-8 text-slate-400 mx-auto" />
         <h3 className="text-base font-extrabold text-slate-900">Restricted Governance Section</h3>
-        <p className="text-xs text-slate-600 max-w-md mx-auto">
-          Service Categories &amp; Subcategories can only be added, edited, deleted, or uploaded by
-          Catalogue Manager. Category-based Admin Commission is configured by Super Admin.
-        </p>
       </div>
     );
   }
@@ -481,44 +477,22 @@ export const ServiceCategoryManager: React.FC = () => {
     <div className="space-y-5">
       {/* Header */}
       <div className="rounded-xl bg-white text-slate-900 p-4 sm:p-5 border border-slate-200/90">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span>
-                {isCatalogueManager
-                  ? 'Catalogue Manager · Service Taxonomy Master'
-                  : 'Super Admin · Service Category Commission Engine'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#0F7652] font-medium">
-                {isCatalogueManager
-                  ? 'Exclusive Add / Edit / Delete / Bulk Upload Rights'
-                  : 'Category-Based Admin Commission Control'}
-              </span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
-              {isCatalogueManager
-                ? 'Service Categories & Subcategories Master'
-                : 'Service Category Admin Commission Setup'}
-            </h2>
-            <p className="text-xs text-slate-500 max-w-3xl">
-              {isCatalogueManager
-                ? 'Only Catalogue Manager can add, edit, delete, or bulk-upload (Excel/CSV) Service Categories and Subcategories used across the Service Store & Customer Service Request forms.'
-                : 'Set Admin Platform Commission (%) and optional fixed fee per Service Category (with optional Subcategory % override). Category & Subcategory creation/editing/deletion is strictly governed by Catalogue Manager.'}
-            </p>
-          </div>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 truncate whitespace-nowrap min-w-0">
+            {isCatalogueManager ? 'Service Categories' : 'Service Commissions'}
+          </h2>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 shrink-0">
             <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
-              <span className="text-[11px] text-slate-500 font-medium block">Categories</span>
+              <span className="text-[11px] text-slate-500 font-medium block whitespace-nowrap">Categories</span>
               <span className="text-lg font-semibold text-slate-900 tabular-nums">{stats.totalCategories}</span>
             </div>
             <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2">
-              <span className="text-[11px] text-slate-500 font-medium block">Subcategories</span>
+              <span className="text-[11px] text-slate-500 font-medium block whitespace-nowrap">Subcategories</span>
               <span className="text-lg font-semibold text-slate-900 tabular-nums">{stats.totalSubCategories}</span>
             </div>
             <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg px-3 py-2 col-span-2 sm:col-span-1">
-              <span className="text-[11px] text-slate-500 font-medium block">Avg Admin Comm.</span>
+              <span className="text-[11px] text-slate-500 font-medium block whitespace-nowrap">Avg Comm.</span>
               <span className="text-lg font-semibold text-slate-900 tabular-nums">{stats.avgCommission}%</span>
             </div>
           </div>
@@ -563,34 +537,12 @@ export const ServiceCategoryManager: React.FC = () => {
                 {formatINR(stats.totalProviderPayout)}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
-              <Layers className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-600 flex items-center justify-center">
+              <Layers className="w-4 h-4" />
             </div>
           </div>
         </div>
       )}
-
-      {/* Role Governance Notice Banner */}
-      <div
-        className={`rounded-xl px-4 py-3 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-          isCatalogueManager
-            ? 'bg-blue-50 border-blue-200 text-blue-950'
-            : 'bg-amber-50 border-amber-200 text-amber-950'
-        }`}
-      >
-        <div className="flex items-start gap-2">
-          {isCatalogueManager ? (
-            <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-          ) : (
-            <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          )}
-          <p className="font-semibold">
-            {isCatalogueManager
-              ? 'Catalogue Manager Access Active: You can add, edit, delete, and bulk-upload Service Categories & Subcategories. Admin Commission % on each category is read-only here and configured by Super Admin.'
-              : 'Super Admin Commission Access: Set Admin Commission % and Fixed Fee per Service Category below. Adding, editing, deleting, or uploading Service Categories & Subcategories is strictly restricted to Catalogue Manager.'}
-          </p>
-        </div>
-      </div>
 
       {/* Toast Feedback */}
       {toast && (

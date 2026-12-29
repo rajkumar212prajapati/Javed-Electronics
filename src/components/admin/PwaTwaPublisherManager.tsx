@@ -643,9 +643,6 @@ Version: ${config.appVersionName} (Version Code: ${config.appVersionCode})
             <ShieldCheck className="w-5 h-5 text-emerald-600" />
             <div>
               <h3 className="text-sm font-extrabold text-slate-900">Live PWA &amp; Play Store TWA Verification Audit</h3>
-              <p className="text-xs text-slate-500">
-                Real-time browser check of manifest, service worker, adaptive icons, and Android Digital Asset Links.
-              </p>
             </div>
           </div>
           <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
@@ -696,9 +693,6 @@ Version: ${config.appVersionName} (Version Code: ${config.appVersionCode})
                 <h3 className="text-sm font-extrabold text-slate-900">
                   Android TWA &amp; Digital Asset Links Configuration
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Saving updates the live <code className="font-mono text-blue-700">/.well-known/assetlinks.json</code> endpoint immediately.
-                </p>
               </div>
             </div>
             {serverAuthenticated && (
@@ -895,10 +889,6 @@ Version: ${config.appVersionName} (Version Code: ${config.appVersionCode})
                 <ShieldCheck className="w-4 h-4 text-indigo-600" />
                 Google Play App Signing &amp; Upload Key SHA-256 Fingerprints
               </label>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                Paste the SHA-256 fingerprint from <strong>Google Play Console → Setup → App Integrity → App Signing</strong>{' '}
-                (and optionally your local upload keystore). This hides the Chrome URL bar so the Play Store app runs 100% fullscreen.
-              </p>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2">
@@ -1026,9 +1016,8 @@ Version: ${config.appVersionName} (Version Code: ${config.appVersionCode})
               >
                 <span className="flex items-center gap-2">
                   <Download className="w-4 h-4 text-emerald-600" />
-                  Download Play Store Release Checklist (.txt)
+                  Download Checklist
                 </span>
-                <span className="text-[10px] font-mono text-emerald-700">Step-by-Step</span>
               </button>
             </div>
           </div>

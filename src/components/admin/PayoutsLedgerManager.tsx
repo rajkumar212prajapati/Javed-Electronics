@@ -655,7 +655,6 @@ export const PayoutsLedgerManager: React.FC = () => {
             <div className="flex items-start justify-between">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Generate Beneficiary Payout Run</h3>
-                <p className="text-xs text-slate-500">Calculate net settlement with atomic ledger posting</p>
               </div>
               <button
                 onClick={() => setShowNewRunModal(false)}

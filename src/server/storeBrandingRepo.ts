@@ -71,7 +71,12 @@ function safeUrlOrDataImage(value: unknown, fallback: string, allowDataImage: bo
   if (trimmed.length > 2_800_000) return fallback;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (trimmed.startsWith('/')) return trimmed;
-  if (allowDataImage && /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+  if (
+    allowDataImage &&
+    /^data:image\/(png|jpe?g|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/i.test(
+      trimmed
+    )
+  ) {
     return trimmed;
   }
   return fallback;

@@ -101,9 +101,6 @@ export const BarcodeCatalogManager: React.FC = () => {
             <h2 className="text-lg sm:text-xl font-semibold mt-0.5 text-slate-900">
               Instant Barcode Verification &amp; Warehouse Lookup
             </h2>
-            <p className="text-xs text-slate-500 mt-1 max-w-xl">
-              Scan or enter EAN-13, EAN-8, UPC-A, or GTIN numbers to verify GS1 compliance, outlet inventory, and SKU mapping.
-            </p>
           </div>
 
           {/* Scanner Simulator Input Form */}
@@ -295,7 +292,6 @@ export const BarcodeCatalogManager: React.FC = () => {
             <div className="flex items-start justify-between">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Register Product Barcode</h3>
-                <p className="text-xs text-slate-500">Bind physical EAN/GTIN code to product inventory</p>
               </div>
               <button
                 onClick={() => setShowRegisterModal(false)}

@@ -1036,9 +1036,6 @@ export const HeroBannersAndPlaylistsManager: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900">
                   {editingPlaylistId ? 'Edit Product Playlist' : 'Create New Product Playlist'}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Pick products from your catalogue, arrange them in playlist order, and copy the generated link into any Hero Banner.
-                </p>
               </div>
               {editingPlaylistId && (
                 <button

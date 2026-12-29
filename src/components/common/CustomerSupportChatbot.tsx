@@ -188,7 +188,7 @@ export const CustomerSupportChatbot: React.FC = () => {
       const nudgeMsg: ChatMessage = {
         id: `msg_abandoned_${Date.now()}`,
         sender: 'bot',
-        text: `Hi ${currentUser?.name ? currentUser.name.split(' ')[0] : 'there'}! 👋 You added the following item(s) to your cart over **1 hour ago** and haven't checked out yet:\n\n${itemsSummary}\n\n• **Cart Total:** ${formatINR(detail.total)}\n\nDo you need any help with delivery, payment, or offers? Reply right here! (If you don't reply within **5 minutes**, I'll automatically connect a live Chat Executive to assist you.)`,
+        text: `Hi ${currentUser?.name ? currentUser.name.split(' ')[0] : 'there'}! You added the following item(s) to your cart over **1 hour ago** and haven't checked out yet:\n\n${itemsSummary}\n\n• **Cart Total:** ${formatINR(detail.total)}\n\nDo you need any help with delivery, payment, or offers? Reply right here! (If you don't reply within **5 minutes**, I'll automatically connect a live Chat Executive to assist you.)`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         actionButtons: [
           {
@@ -292,11 +292,11 @@ export const CustomerSupportChatbot: React.FC = () => {
 
   // Quick Action Prompts (Admin configurable)
   const defaultQuickPrompts = [
-    { id: 'qp1', label: '📦 Track an order', query: 'Can you help me track my recent order?' },
-    { id: 'qp2', label: '⚡ Fast Delivery', query: 'How does fast express delivery work and what are the delivery charges?' },
-    { id: 'qp3', label: '🛡️ JE Assured Guarantee', query: 'What is JE Assured quality guarantee and brand warranty?' },
-    { id: 'qp4', label: '💸 Refund / Replacement', query: 'I want help regarding refund or replacement' },
-    { id: 'qp5', label: '🎧 Talk to Executive', query: 'Connect me to a StudioOS Customer Executive for product inquiry' },
+    { id: 'qp1', label: 'Track an order', query: 'Can you help me track my recent order?' },
+    { id: 'qp2', label: 'Fast Delivery', query: 'How does fast express delivery work and what are the delivery charges?' },
+    { id: 'qp3', label: 'JE Assured Guarantee', query: 'What is JE Assured quality guarantee and brand warranty?' },
+    { id: 'qp4', label: 'Refund / Replacement', query: 'I want help regarding refund or replacement' },
+    { id: 'qp5', label: 'Talk to Executive', query: 'Connect me to a StudioOS Customer Executive for product inquiry' },
   ];
 
   const rawQuickPrompts =

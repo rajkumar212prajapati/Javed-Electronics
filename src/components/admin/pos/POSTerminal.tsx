@@ -80,7 +80,21 @@ import {
   PackagePlus,
 } from 'lucide-react';
 
-const ALLOWED_POS_ROLES: Role[] = ['pos_user', 'super_admin', 'store_manager', 'outlet_owner'];
+const ALLOWED_POS_ROLES: string[] = [
+  'pos_user',
+  'super_admin',
+  'store_manager',
+  'outlet_owner',
+  'store_supervisor',
+  'store_counter_staff',
+];
+const WAREHOUSE_ROLES: string[] = [
+  'warehouse_manager',
+  'warehouse_operator',
+  'inventory_manager',
+  'mother_hub_admin',
+  'mother_hub_user',
+];
 
 interface POSTerminalProps {
   onClose?: () => void;
@@ -120,6 +134,7 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
   const { confirmAction } = useActionConfirmation();
 
   const isPosAuthorized = isAuthenticated && ALLOWED_POS_ROLES.includes(currentRole);
+  const isWarehouseRoleBlocked = isAuthenticated && WAREHOUSE_ROLES.includes(currentRole);
   const isSuperAdmin = currentRole === 'super_admin';
   const effectiveStoreId = isSuperAdmin
     ? activeOutletId
@@ -128,6 +143,10 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     () => outlets.find((o) => o.id === effectiveStoreId) || activeOutlet,
     [outlets, effectiveStoreId, activeOutlet]
   );
+  const isWarehouseFacilityBlocked =
+    effectiveStoreOutlet?.facilityType === 'warehouse' ||
+    effectiveStoreOutlet?.storeType === 'warehouse' ||
+    effectiveStoreOutlet?.posEnabled === false;
 
   // POS Account Login Gate State (enforces login before POS access)
   const [posLoginId, setPosLoginId] = useState('');
@@ -154,7 +173,9 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
   const isPosManagerLevel = ['super_admin', 'store_manager', 'outlet_owner'].includes(currentRole);
   const [selectedPosRoleOverride, setSelectedPosRoleOverride] = useState<PosStaffRole | null>(null);
   const activePosRole: PosStaffRole = useMemo(() => {
-    if (isPosManagerLevel && selectedPosRoleOverride) return selectedPosRoleOverride;
+    if (isPosManagerLevel && selectedPosRoleOverride && selectedPosRoleOverride !== 'product_lister') {
+      return selectedPosRoleOverride;
+    }
     if (isPosManagerLevel) return 'store_manager';
     const cleanUserPhone = (currentUser?.phone || '').replace(/\D/g, '').slice(-10);
     const matchedStaff = posStaffMembers.find(
@@ -163,19 +184,20 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
         ((cleanUserPhone && m.phone === cleanUserPhone) ||
           m.name.toLowerCase() === (currentUser?.name || '').toLowerCase())
     );
-    return matchedStaff?.role || 'biller';
+    return matchedStaff?.role === 'store_manager' ? 'store_manager' : 'biller';
   }, [isPosManagerLevel, selectedPosRoleOverride, posStaffMembers, currentUser?.phone, currentUser?.name]);
 
   const canAccessBilling = activePosRole === 'biller' || activePosRole === 'store_manager';
-  const canAccessQuickList = activePosRole === 'product_lister' || activePosRole === 'store_manager';
+  // POS is strictly counter-sales only: cannot create new products or edit inventory manually.
+  const canAccessQuickList = false;
   const canManagePosStore = activePosRole === 'store_manager';
 
   useEffect(() => {
-    if (activePosRole === 'product_lister' && activePosModule !== 'quick_list') {
-      setActivePosModule('quick_list');
+    if (activePosModule === 'quick_list') {
+      setActivePosModule('terminal');
     } else if (
       activePosRole === 'biller' &&
-      (activePosModule === 'quick_list' || activePosModule === 'staff' || activePosModule === 'pickup_qr')
+      (activePosModule === 'staff' || activePosModule === 'pickup_qr')
     ) {
       setActivePosModule('terminal');
     }
@@ -1070,6 +1092,38 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     }
   };
 
+  // HARD WAREHOUSE BLOCK: Warehouses cannot access POS counter terminal.
+  if (isWarehouseRoleBlocked || (isAuthenticated && !isSuperAdmin && isWarehouseFacilityBlocked)) {
+    return (
+      <div
+        className={`bg-slate-50 text-slate-900 flex items-center justify-center p-4 font-sans ${
+          isFullScreen ? 'fixed inset-0 z-50 overflow-y-auto' : 'rounded-2xl border border-slate-200 min-h-[520px]'
+        }`}
+      >
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-sm border border-slate-200 p-6 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-extrabold text-slate-900">Warehouses Cannot Access POS</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              POS is strictly for retail store on-counter sales (0% admin commission). Warehouses operate through WMS with Warehouse Manager, Manpower, Inventory Manager, and HR-managed staff salaries.
+            </p>
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold cursor-pointer"
+            >
+              Go Back
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   // HARD AUTHENTICATION GATE: Without an authorized account login, POS cannot be accessed.
   if (!isPosAuthorized) {
     return (
@@ -1293,11 +1347,13 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
               className="bg-amber-50 text-amber-950 text-xs font-bold px-2.5 py-1.5 rounded-lg border-2 border-amber-300 focus:outline-none cursor-pointer"
               title="Switch POS Role View"
             >
-              {(Object.keys(POS_ROLE_LABELS) as PosStaffRole[]).map((roleKey) => (
-                <option key={roleKey} value={roleKey}>
-                  Role: {POS_ROLE_LABELS[roleKey]}
-                </option>
-              ))}
+              {(Object.keys(POS_ROLE_LABELS) as PosStaffRole[])
+                .filter((roleKey) => roleKey !== 'product_lister')
+                .map((roleKey) => (
+                  <option key={roleKey} value={roleKey}>
+                    Role: {POS_ROLE_LABELS[roleKey]}
+                  </option>
+                ))}
             </select>
           ) : (
             <div className="hidden sm:flex items-center gap-1 bg-amber-50 text-amber-950 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-amber-300">
@@ -1662,17 +1718,6 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
                     </button>
                   ))}
                   </div>
-
-                  {/* Quick Custom Item / Service Charge Button */}
-                  <button
-                    type="button"
-                    onClick={() => setShowCustomItemModal(true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-100 hover:bg-sky-200 text-sky-950 border-2 border-yellow-300 whitespace-nowrap transition-all cursor-pointer shrink-0 shadow-2xs"
-                    title="Add Custom Product or Repair/Service Charge"
-                  >
-                    <Wrench className="w-3.5 h-3.5 text-sky-800" />
-                    <span>+ Custom / Service</span>
-                  </button>
                 </div>
               </div>
 
@@ -1901,7 +1946,7 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
                         className="text-[10px] text-sky-950 bg-sky-100 hover:bg-sky-200 border border-yellow-300 px-1.5 py-0.5 rounded font-bold cursor-pointer flex items-center gap-0.5 shadow-2xs"
                       >
                         <Tag className="w-3 h-3" />
-                        <span>Serial/Disc</span>
+                        <span>Serial / IMEI</span>
                       </button>
 
                       <span className="font-mono font-bold text-xs text-slate-900">
@@ -1982,34 +2027,10 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
               <span className="font-mono text-slate-900 font-bold">{formatINR(subtotal)}</span>
             </div>
 
-            {/* Bill-Level Discount Toggle */}
-            <div className="flex items-center justify-between text-[11px] pt-0.5">
-              <button
-                type="button"
-                onClick={() => setShowDiscountModal(true)}
-                className="text-sky-900 hover:text-sky-950 font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Percent className="w-3 h-3" />
-                <span>{cartDiscountAmount > 0 ? 'Edit Bill Discount' : '+ Add Bill Discount'}</span>
-              </button>
-              {cartDiscountAmount > 0 && (
-                <div className="flex items-center gap-1.5 text-emerald-700 font-bold font-mono">
-                  <span>
-                    -{formatINR(cartDiscountAmount)}
-                    {cartDiscountType === 'percentage' && ` (${cartDiscountValue}%)`}
-                  </span>
-                  <button
-                    onClick={() => {
-                      setCartDiscountType('none');
-                      setCartDiscountValue(0);
-                    }}
-                    className="text-slate-400 hover:text-rose-600 p-0.5"
-                    title="Remove Bill Discount"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
+            {/* Counter Sale Commission Rule */}
+            <div className="flex items-center justify-between text-[11px] pt-0.5 text-slate-600">
+              <span>Admin Commission (Counter Sale):</span>
+              <span className="font-mono font-bold text-slate-800">0%</span>
             </div>
 
             {discountTotal > 0 && (
@@ -2093,17 +2114,7 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
     </div>
   )}
 
-  {/* POS QUICK EAN & LOOSE WEIGHT-BASED ITEM LISTING */}
-  {activePosModule === 'quick_list' && canAccessQuickList && (
-    <div className="flex-1 overflow-y-auto bg-slate-50">
-      <POSQuickListPanel
-        outletId={effectiveStoreId}
-        outletName={effectiveStoreOutlet?.name || 'Store Outlet'}
-        canToggleStorefrontVisibility={canManagePosStore}
-        onListed={(prod) => showNotification(`${prod.name} saved (POS only).`, 'success')}
-      />
-    </div>
-  )}
+  {/* Quick List product/stock creation is disabled in POS (counter sales only) */}
 
   {/* POS STAFF ROLES MANAGEMENT */}
   {activePosModule === 'staff' && canManagePosStore && (
@@ -2798,18 +2809,9 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
                 />
               </div>
 
-              <div>
-                <label className="text-slate-700 font-bold block mb-1">Cashier Line Discount (%):</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  placeholder="e.g. 5 for 5% off"
-                  value={lineDiscountPercent}
-                  onChange={(e) => setLineDiscountPercent(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-mono font-bold focus:bg-white"
-                />
-              </div>
+              <p className="text-[11px] text-slate-500">
+                Prices are locked in POS. Only Serial Number / IMEI can be recorded for warranty.
+              </p>
             </div>
 
             <div className="pt-2 border-t border-slate-200 flex justify-end gap-2">
@@ -2827,8 +2829,6 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({ onClose, isFullScreenM
                         return {
                           ...item,
                           serialNumberOrImei: lineSerialInput.trim() || undefined,
-                          discountType: lineDiscountPercent > 0 ? 'percentage' : 'none',
-                          discountValue: lineDiscountPercent,
                         };
                       }
                       return item;

@@ -10,6 +10,7 @@ import {
 } from '../../types';
 import { formatINR } from '../../utils/currency';
 import { getSafeExternalUrl, getSafeImageSrc } from '../../utils/safeUrl';
+import { getOrderItemReturnBlockInfo } from '../../utils/warrantyPolicy';
 import {
   RotateCcw,
   RefreshCw,
@@ -54,6 +55,7 @@ export const ReturnRefundManager: React.FC = () => {
     dispatchReturnReplacement,
     ridersList,
     orders,
+    products,
     outlets,
     activeOutlet,
     currentRole,
@@ -71,6 +73,16 @@ export const ReturnRefundManager: React.FC = () => {
     const ordStoreId = ord?.outletId || ord?.dispatchDetails?.outletId || 'out_hazratganj';
     return ordStoreId === myStoreId;
   });
+
+  const isRequestBlocked = (req: ReturnExchangeRequest) => {
+    const ord = orders.find((o) => o.id === req.orderId);
+    const prod = products.find((p) => p.id === req.productId);
+    const openBoxBlocked = ord
+      ? getOrderItemReturnBlockInfo(ord, prod).isOpenBoxAutoClosed
+      : prod?.openBoxDeliveryEnabled === true;
+    const missingComplaint = !req.reasonDescription || !req.reasonDescription.trim();
+    return { openBoxBlocked, missingComplaint, disabled: openBoxBlocked || missingComplaint };
+  };
 
   const [activeTab, setActiveTab] = useState<'policies' | 'requests' | 'terms_preview'>('requests');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -174,13 +186,24 @@ export const ReturnRefundManager: React.FC = () => {
     e.preventDefault();
     if (!actionModal) return;
     const req = actionModal.request;
+    const blockState = isRequestBlocked(req);
+    if (blockState.disabled) {
+      showToast(
+        blockState.openBoxBlocked
+          ? 'Open-Box Delivery SKU: Pickup is disabled.'
+          : 'Customer complaint/request is required.',
+        'error'
+      );
+      setActionModal(null);
+      return;
+    }
     const rider = ridersList.find((r) => r.id === assignedRiderId);
     void confirmAction({
       action: `approve doorstep return pickup for request ${req.id}`,
       module: 'returns_refunds',
       targetId: req.id,
       onConfirm: () => {
-        updateReturnRequestStatus(
+        const res = updateReturnRequestStatus(
           req.id,
           'pickup_scheduled',
           `Doorstep pickup approved. Rider ${rider?.name || 'Assigned Courier'} assigned for ${pickupDate} (${pickupSlot}).`,
@@ -188,8 +211,8 @@ export const ReturnRefundManager: React.FC = () => {
           rider ? { id: rider.id, name: rider.name } : undefined
         );
         setActionModal(null);
-        showToast(`Doorstep pickup scheduled for request ${req.id}!`, 'success');
-        return { success: true, message: `Doorstep pickup scheduled for ${req.id}.` };
+        showToast(res.success ? `Doorstep pickup scheduled for ${req.id}.` : res.message, res.success ? 'success' : 'error');
+        return res;
       },
     });
   };
@@ -199,6 +222,17 @@ export const ReturnRefundManager: React.FC = () => {
     e.preventDefault();
     if (!actionModal) return;
     const req = actionModal.request;
+    const blockState = isRequestBlocked(req);
+    if (blockState.disabled) {
+      showToast(
+        blockState.openBoxBlocked
+          ? 'Open-Box Delivery SKU: Refund is disabled.'
+          : 'Customer complaint/request is required.',
+        'error'
+      );
+      setActionModal(null);
+      return;
+    }
     void confirmAction({
       action: `process refund of ${formatINR(req.refundAmount)} for return request ${req.id}`,
       module: 'returns_refunds',
@@ -226,6 +260,17 @@ export const ReturnRefundManager: React.FC = () => {
     e.preventDefault();
     if (!actionModal) return;
     const req = actionModal.request;
+    const blockState = isRequestBlocked(req);
+    if (blockState.disabled) {
+      showToast(
+        blockState.openBoxBlocked
+          ? 'Open-Box Delivery SKU: Replacement/exchange is disabled.'
+          : 'Customer complaint/request is required.',
+        'error'
+      );
+      setActionModal(null);
+      return;
+    }
     void confirmAction({
       action: `dispatch replacement unit for return request ${req.id}`,
       module: 'returns_refunds',
@@ -305,37 +350,34 @@ export const ReturnRefundManager: React.FC = () => {
         </div>
       )}
 
-      {/* Clean & Clear Header */}
+      {/* Clean Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
-        <div>
-          <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <RotateCcw className="w-4 h-4 text-slate-700" />
-            <span>Refunds &amp; Returns</span>
-          </h2>
-        </div>
+        <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
+          Refunds &amp; Returns
+        </h2>
 
-        <div className="flex items-center gap-2 self-start sm:self-center">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('requests')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'requests'
-                ? 'bg-blue-600 text-white shadow-2xs'
+                ? 'bg-slate-900 text-white'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
             }`}
           >
-            Orders Queue ({scopedReturnRequests.length})
+            Queue ({scopedReturnRequests.length})
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('policies')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'policies'
-                ? 'bg-blue-600 text-white shadow-2xs'
+                ? 'bg-slate-900 text-white'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
             }`}
           >
-            Category Policies ({categoryReturnPolicies.length})
+            Policies ({categoryReturnPolicies.length})
           </button>
         </div>
       </div>
@@ -394,9 +436,11 @@ export const ReturnRefundManager: React.FC = () => {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] border-b border-slate-200">
-                      <th className="py-3 px-3 whitespace-nowrap">Order ID</th>
-                      <th className="py-3 px-3 whitespace-nowrap">Status</th>
-                      <th className="py-3 px-3 text-right whitespace-nowrap">Action</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Order</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Product</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Type</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
+                      <th className="py-2.5 px-3 text-right whitespace-nowrap">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -425,156 +469,175 @@ export const ReturnRefundManager: React.FC = () => {
                         }
                       };
 
+                      const blockState = isRequestBlocked(req);
+                      const typeLabel = blockState.openBoxBlocked
+                        ? 'Open-Box'
+                        : isRefund
+                        ? 'Refund'
+                        : isReplacement
+                        ? 'Replacement'
+                        : 'Exchange';
+
                       return (
-                        <tr key={req.id} className="hover:bg-slate-50/80 transition-colors">
-                          {/* ORDER ID */}
-                          <td className="py-3 px-3">
+                        <tr
+                          key={req.id}
+                          className={`transition-colors whitespace-nowrap ${
+                            blockState.disabled ? 'bg-slate-50/80 opacity-75' : 'hover:bg-slate-50/80'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 align-middle whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => setViewingRequest(req)}
-                              className="font-mono font-black text-blue-600 hover:text-blue-800 text-xs sm:text-sm hover:underline cursor-pointer block whitespace-nowrap text-left"
-                              title="Click to view details"
+                              className="font-mono font-bold text-blue-600 hover:text-blue-800 text-xs hover:underline cursor-pointer truncate max-w-[140px]"
+                              title={`${req.orderId} · ${req.id} · ${req.customerName}`}
                             >
                               {req.orderId}
                             </button>
-                            <span className="text-[11px] text-slate-600 font-medium block truncate max-w-[220px]">
-                              {req.productName} ({formatINR(req.itemTotal)})
-                            </span>
-                            <span className="text-[10px] text-slate-400 block font-mono">
-                              Req: {req.id} • {req.customerName}
-                            </span>
                           </td>
 
-                          {/* STATUS */}
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className="py-2.5 px-3 align-middle whitespace-nowrap max-w-[240px]">
                             <span
-                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border uppercase tracking-wider inline-block ${getStatusBadgeStyle(
-                                req.status
-                              )}`}
+                              className="text-xs text-slate-800 font-medium block truncate max-w-[220px]"
+                              title={`${req.productName} (${formatINR(req.itemTotal)})`}
                             >
-                              {req.status.replace(/_/g, ' ')}
-                            </span>
-                            <span className="text-[10px] text-slate-400 block mt-0.5 capitalize">
-                              {isRefund
-                                ? '• Refund Requested'
-                                : isReplacement
-                                ? '• Replacement'
-                                : '• Size/Color Exchange'}
+                              {req.productName}
                             </span>
                           </td>
 
-                          {/* ACTION BUTTON */}
-                          <td className="py-3 px-3 text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              {/* Primary Action Button Based on Current Status */}
-                              {['requested', 'approved'].includes(req.status) && (
-                                <button
-                                  type="button"
-                                  onClick={() => setActionModal({ type: 'approve_pickup', request: req })}
-                                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
-                                >
-                                  <Truck className="w-3.5 h-3.5" />
-                                  <span>Schedule Pickup</span>
-                                </button>
-                              )}
+                          <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase whitespace-nowrap ${
+                                blockState.openBoxBlocked
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {typeLabel}
+                            </span>
+                          </td>
 
-                              {['pickup_scheduled', 'out_for_pickup', 'item_picked_up'].includes(req.status) && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    updateReturnRequestStatus(
-                                      req.id,
-                                      'inspected_passed',
-                                      'Quality inspection passed. Item in acceptable condition for resolution.',
-                                      currentUser.name
-                                    );
-                                    showToast(`Quality verification recorded for ${req.orderId}!`, 'success');
-                                  }}
-                                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
-                                >
-                                  <PackageCheck className="w-3.5 h-3.5" />
-                                  <span>Pass QC</span>
-                                </button>
-                              )}
+                          <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded border uppercase whitespace-nowrap ${
+                                blockState.openBoxBlocked
+                                  ? 'bg-slate-100 text-slate-500 border-slate-200'
+                                  : getStatusBadgeStyle(req.status)
+                              }`}
+                            >
+                              {blockState.openBoxBlocked
+                                ? 'Disabled'
+                                : blockState.missingComplaint
+                                ? 'No Request'
+                                : req.status.replace(/_/g, ' ')}
+                            </span>
+                          </td>
 
-                              {isRefund && ['inspected_passed'].includes(req.status) && (
-                                <button
-                                  type="button"
-                                  onClick={() => setActionModal({ type: 'process_refund', request: req })}
-                                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
+                          <td className="py-2.5 px-3 align-middle text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5 flex-nowrap">
+                              {blockState.disabled ? (
+                                <span
+                                  className="px-2.5 py-1 bg-slate-100 text-slate-500 border border-slate-200 rounded-lg text-[11px] font-semibold cursor-not-allowed whitespace-nowrap"
+                                  title={
+                                    blockState.openBoxBlocked
+                                      ? 'Open-Box Delivery SKU — all options disabled'
+                                      : 'Customer complaint or request required'
+                                  }
                                 >
-                                  <Wallet className="w-3.5 h-3.5" />
-                                  <span>Disburse Refund</span>
-                                </button>
-                              )}
-
-                              {(isReplacement || isExchange) && ['inspected_passed'].includes(req.status) && (
-                                <button
-                                  type="button"
-                                  onClick={() => setActionModal({ type: 'dispatch_replacement', request: req })}
-                                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs transition-colors"
-                                >
-                                  <RefreshCw className="w-3.5 h-3.5" />
-                                  <span>Dispatch</span>
-                                </button>
-                              )}
-
-                              {req.status === 'refund_processed' && (
-                                <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold inline-flex items-center gap-1">
-                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>Refunded</span>
+                                  {blockState.openBoxBlocked ? 'Open-Box Disabled' : 'Disabled'}
                                 </span>
+                              ) : (
+                                <>
+                                  {['requested', 'approved'].includes(req.status) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setActionModal({ type: 'approve_pickup', request: req })}
+                                      className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                    >
+                                      Schedule Pickup
+                                    </button>
+                                  )}
+
+                                  {['pickup_scheduled', 'out_for_pickup', 'item_picked_up'].includes(req.status) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const res = updateReturnRequestStatus(
+                                          req.id,
+                                          'inspected_passed',
+                                          'Quality inspection passed. Item in acceptable condition for resolution.',
+                                          currentUser.name
+                                        );
+                                        showToast(
+                                          res.success ? `QC passed for ${req.orderId}` : res.message,
+                                          res.success ? 'success' : 'error'
+                                        );
+                                      }}
+                                      className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                    >
+                                      Pass QC
+                                    </button>
+                                  )}
+
+                                  {isRefund && ['inspected_passed'].includes(req.status) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setActionModal({ type: 'process_refund', request: req })}
+                                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                    >
+                                      Refund
+                                    </button>
+                                  )}
+
+                                  {(isReplacement || isExchange) && ['inspected_passed'].includes(req.status) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setActionModal({ type: 'dispatch_replacement', request: req })}
+                                      className="px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                    >
+                                      Dispatch
+                                    </button>
+                                  )}
+
+                                  <select
+                                    value={req.status}
+                                    disabled={blockState.disabled}
+                                    onChange={(e) => {
+                                      const newStatus = e.target.value as ReturnRequestStatus;
+                                      const res = updateReturnRequestStatus(
+                                        req.id,
+                                        newStatus,
+                                        `Status updated to ${newStatus.replace(/_/g, ' ')}`,
+                                        currentUser.name
+                                      );
+                                      showToast(
+                                        res.success
+                                          ? `${req.orderId}: ${newStatus.replace(/_/g, ' ')}`
+                                          : res.message,
+                                        res.success ? 'success' : 'error'
+                                      );
+                                    }}
+                                    className="text-[11px] font-semibold px-2 py-1 bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none cursor-pointer max-w-[140px] truncate"
+                                  >
+                                    <option value="requested">Requested</option>
+                                    <option value="approved">Approved</option>
+                                    <option value="pickup_scheduled">Pickup Scheduled</option>
+                                    <option value="item_picked_up">Item Picked Up</option>
+                                    <option value="inspected_passed">QC Passed</option>
+                                    <option value="refund_processed">Refunded</option>
+                                    <option value="replacement_dispatched">Dispatched</option>
+                                    <option value="completed">Completed</option>
+                                    <option value="rejected">Rejected</option>
+                                  </select>
+                                </>
                               )}
 
-                              {req.status === 'completed' && (
-                                <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold inline-flex items-center gap-1">
-                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>Completed</span>
-                                </span>
-                              )}
-
-                              {req.status === 'rejected' && (
-                                <span className="px-2.5 py-1 bg-rose-50 text-rose-800 border border-rose-200 rounded-lg text-xs font-bold inline-flex items-center gap-1">
-                                  <X className="w-3.5 h-3.5 text-rose-600" />
-                                  <span>Rejected</span>
-                                </span>
-                              )}
-
-                              {/* Direct Status Selector Dropdown */}
-                              <select
-                                value={req.status}
-                                onChange={(e) => {
-                                  const newStatus = e.target.value as ReturnRequestStatus;
-                                  updateReturnRequestStatus(
-                                    req.id,
-                                    newStatus,
-                                    `Status updated to ${newStatus.replace(/_/g, ' ')} via quick selector`,
-                                    currentUser.name
-                                  );
-                                  showToast(`Order ${req.orderId} status updated to ${newStatus.replace(/_/g, ' ')}.`, 'success');
-                                }}
-                                className="text-xs font-semibold px-2 py-1 bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-600 cursor-pointer"
-                                title="Change status directly"
-                              >
-                                <option value="requested">Requested</option>
-                                <option value="approved">Approved</option>
-                                <option value="pickup_scheduled">Pickup Scheduled</option>
-                                <option value="item_picked_up">Item Picked Up</option>
-                                <option value="inspected_passed">QC Inspection Passed</option>
-                                <option value="refund_processed">Refund Processed</option>
-                                <option value="replacement_dispatched">Replacement Dispatched</option>
-                                <option value="completed">Completed</option>
-                                <option value="rejected">Rejected</option>
-                              </select>
-
-                              {/* View Details Button */}
                               <button
                                 type="button"
                                 onClick={() => setViewingRequest(req)}
-                                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
-                                title="View details"
+                                className="px-2 py-1 text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                               >
-                                <Eye className="w-4 h-4" />
+                                View
                               </button>
                             </div>
                           </td>
@@ -599,9 +662,6 @@ export const ReturnRefundManager: React.FC = () => {
               <h3 className="text-sm sm:text-base font-black text-slate-900">
                 Category-Specific Return Windows & Eligibility Rules
               </h3>
-              <p className="text-xs text-slate-500">
-                Configure return window closing days, policy mode, refund bonus, and condition terms per category.
-              </p>
             </div>
             <span className="text-xs font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1 rounded-xl self-start sm:self-center">
               {categoryReturnPolicies.length} Active Categories Configured
@@ -675,7 +735,6 @@ export const ReturnRefundManager: React.FC = () => {
 
                       {policy.walletBonusPercentage > 0 && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5 rounded-md">
-                          <Sparkles className="w-3 h-3 text-amber-600" />
                           +{policy.walletBonusPercentage}% Wallet Bonus
                         </span>
                       )}
@@ -790,9 +849,6 @@ export const ReturnRefundManager: React.FC = () => {
             <h3 className="text-sm sm:text-base font-black text-slate-900 mb-1">
               Customer Policy Disclosure & Standard Operating Procedures (SOP)
             </h3>
-            <p className="text-xs text-slate-500">
-              These guidelines are rendered dynamically on the order tracking screens and checkout guarantees to establish full transparency.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -801,19 +857,12 @@ export const ReturnRefundManager: React.FC = () => {
                 <Clock className="w-4 h-4" />
                 <span>Return Window Countdown Timer</span>
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                The return window countdown begins precisely upon verified delivery (marked via OTP or rider delivery confirmation). Customers can view the exact closing date and real-time days/hours remaining in their tracking panel.
-              </p>
             </div>
 
             <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-2">
               <div className="flex items-center gap-2 text-emerald-700 font-bold text-xs uppercase">
-                <Sparkles className="w-4 h-4" />
                 <span>Wallet Refund +5% Bonus</span>
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                When customers opt for store wallet credits instead of bank/UPI transfer, an automated 5% extra bonus credit is disbursed immediately upon pickup verification to encourage reinvestment into your store.
-              </p>
             </div>
 
             <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-2">
@@ -821,9 +870,6 @@ export const ReturnRefundManager: React.FC = () => {
                 <ArrowLeftRight className="w-4 h-4" />
                 <span>Hassle-Free Apparel Exchange</span>
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                For clothing, men's, women's, and kids apparel, customers can select new size and color variants with free reverse pickup. Tags and brand hangers must remain intact.
-              </p>
             </div>
           </div>
         </div>
@@ -1275,7 +1321,6 @@ export const ReturnRefundManager: React.FC = () => {
                   {refundMethod === 'wallet_credits' && (
                     <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-[11px] space-y-1">
                       <div className="flex items-center gap-1 font-bold">
-                        <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
                         <span>Includes 5% JE Cash Bonus Credit!</span>
                       </div>
                       <p>

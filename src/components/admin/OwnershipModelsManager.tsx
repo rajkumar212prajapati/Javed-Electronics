@@ -178,7 +178,6 @@ export const OwnershipModelsManager: React.FC = () => {
                 <h3 className="font-bold text-slate-900 text-base sm:text-lg">
                   Configure {editingModel.title}
                 </h3>
-                <p className="text-xs text-slate-500">Update financial distribution and contract parameters</p>
               </div>
               <button
                 onClick={() => setEditingModel(null)}

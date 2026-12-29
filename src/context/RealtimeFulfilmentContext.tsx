@@ -54,8 +54,10 @@ interface RealtimeFulfilmentContextValue {
 const RealtimeFulfilmentContext = createContext<RealtimeFulfilmentContextValue | null>(null);
 
 export const RealtimeFulfilmentProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, currentRole, currentUser } = useStore();
-  const isOperationalSession = Boolean(isAuthenticated && OPERATIONAL_ROLES.has(currentRole));
+  const { isAuthenticated, currentRole, currentUser, isOperationalView } = useStore();
+  const isOperationalSession = Boolean(
+    isOperationalView && isAuthenticated && OPERATIONAL_ROLES.has(currentRole)
+  );
 
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('disconnected');
   const [audioStatus, setAudioStatus] = useState(() => AudioNotificationService.getAudioStatus());

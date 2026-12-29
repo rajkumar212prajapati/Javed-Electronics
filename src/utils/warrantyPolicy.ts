@@ -249,10 +249,14 @@ export function getOrderItemReturnBlockInfo(
   headline: string;
   message: string;
 } {
+  const isSkuOpenBox = Boolean(
+    product?.openBoxDeliveryEnabled === true ||
+      (product ? isProductEligibleForOpenBox(product) : false)
+  );
   const isOpenBox = Boolean(
     order.isOpenBoxDelivery ||
-      (order.deliveryType !== 'store_pickup' &&
-        (product?.openBoxDeliveryEnabled === true || isOrderEligibleForOpenBox(order)))
+      isSkuOpenBox ||
+      (order.deliveryType !== 'store_pickup' && isOrderEligibleForOpenBox(order))
   );
 
   if (isOpenBox) {
@@ -261,9 +265,9 @@ export function getOrderItemReturnBlockInfo(
       isOpenBoxAutoClosed: true,
       isNonReturnable: true,
       warrantyByBrandOnly: true,
-      headline: 'Return & Replacement Auto-Closed (Open-Box Delivery)',
+      headline: 'Open-Box Delivery — Disabled',
       message:
-        'This order was verified via Open-Box Delivery. Return and replacement are automatically closed after OTP verification. Warranty (if applicable) is provided strictly by the Brand only.',
+        'Open-Box Delivery SKU. Return, refund, exchange, pickup, and complaints are disabled. Warranty is provided by the Brand only.',
     };
   }
 

@@ -449,7 +449,7 @@ export const DeliveryStaffPortal: React.FC = () => {
       targetId: activeRider.id,
       onConfirm: () => {
         toggleRiderOnlineStatus(activeRider.id, nextStatus);
-        setToastMessage(nextStatus ? '🟢 ID is now Online! You are available to receive orders.' : '⚪ ID is now Offline. You will not receive new assignments.');
+        setToastMessage(nextStatus ? 'ID is now Online! You are available to receive orders.' : 'ID is now Offline. You will not receive new assignments.');
         setTimeout(() => setToastMessage(null), 3500);
         return { success: true, message: `Rider duty status set to ${nextStatus ? 'ONLINE' : 'OFFLINE'}.` };
       },
@@ -1563,7 +1563,7 @@ export const DeliveryStaffPortal: React.FC = () => {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-300">
-                    <Sparkles className="w-3 h-3" /> Ready for Store / Admin Approval
+                    Pending Approval
                   </span>
                   <h4 className="text-base font-black text-slate-900 mt-1">
                     Share this 8-Digit Code at Store Counter or Admin Portal
@@ -1761,9 +1761,6 @@ export const DeliveryStaffPortal: React.FC = () => {
                   <h3 className="text-sm font-black text-slate-900">
                     My Comprehensive 6-Tier Earnings Breakdown
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Live transparent calculation synced with Admin Earning Structure Rate Card
-                  </p>
                 </div>
               </div>
 
@@ -1842,7 +1839,6 @@ export const DeliveryStaffPortal: React.FC = () => {
               <div className="p-3.5 bg-amber-50/60 rounded-xl border border-amber-200 space-y-1">
                 <div className="flex items-center justify-between text-amber-800">
                   <span className="font-bold flex items-center gap-1.5 text-amber-900">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-600" />
                     Surge-Based Multiplier
                   </span>
                   <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded font-semibold">
@@ -1953,9 +1949,6 @@ export const DeliveryStaffPortal: React.FC = () => {
                   <Clock className="w-4 h-4 text-indigo-600" />
                   <span>Available Delivery Shift Slots ({riderSlots.filter((s) => s.isActive).length})</span>
                 </h4>
-                <p className="text-xs text-slate-500">
-                  Book or unbook delivery shift slots to lock in guaranteed Slot Base Pay and Peak Order Surge bonuses
-                </p>
               </div>
             </div>
 
@@ -2366,7 +2359,7 @@ export const DeliveryStaffPortal: React.FC = () => {
               </div>
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
-                  RTO REQUEST DECLINED BY STORE
+                  RTO Declined
                 </span>
                 <h3 className="text-base font-black text-slate-900 mt-0.5">
                   Re-attempt Delivery Required!
@@ -2721,9 +2714,6 @@ export const DeliveryStaffPortal: React.FC = () => {
             <h3 className="text-sm font-bold text-rose-900">
               Report Delivery Failed: {failureOrder.id}
             </h3>
-            <p className="text-slate-600 text-[11px]">
-              Package will be marked as delivery failed and staged for customer callback or redelivery.
-            </p>
 
             <div>
               <label className="font-semibold text-slate-700 block mb-1">Reason for Failure *</label>

@@ -479,9 +479,6 @@ export const AdminAuthenticatorQrModal: React.FC<AdminAuthenticatorQrModalProps>
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
               <span>Verify Connection with Google Authenticator:</span>
             </h4>
-            <p className="text-[11px] text-slate-500">
-              After scanning the QR code above, type the 6-digit code currently appearing in your Google Authenticator app to test and confirm.
-            </p>
 
             <form onSubmit={handleTestVerify} className="flex gap-2">
               <input

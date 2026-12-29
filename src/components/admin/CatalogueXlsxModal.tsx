@@ -232,9 +232,6 @@ export const CatalogueXlsxModal: React.FC<CatalogueXlsxModalProps> = ({
               <h2 className="text-base sm:text-lg font-black tracking-tight truncate">
                 Excel (.xlsx) Bulk Download &amp; Upload — Products &amp; Categories
               </h2>
-              <p className="text-xs text-slate-300 truncate">
-                Export current catalogue to .xlsx, download templates, or upload .xlsx sheets to create &amp; update in bulk.
-              </p>
             </div>
           </div>
 
@@ -324,9 +321,6 @@ export const CatalogueXlsxModal: React.FC<CatalogueXlsxModalProps> = ({
                 <h3 className="text-xs font-black uppercase tracking-wider text-indigo-900">
                   2. Download Sample Upload Template (.xlsx)
                 </h3>
-                <p className="text-xs text-indigo-800/80 mt-1">
-                  Need a clean Excel sheet for new entries? Download our formatted template with sample rows and column instructions.
-                </p>
               </div>
               <button
                 type="button"

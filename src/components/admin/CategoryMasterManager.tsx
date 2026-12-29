@@ -39,6 +39,7 @@ import {
   Link2,
   Download,
   FileSpreadsheet,
+  ChevronDown,
 } from 'lucide-react';
 import { CatalogueXlsxModal } from './CatalogueXlsxModal';
 import { downloadCategoriesXlsx } from '../../utils/catalogueXlsx';
@@ -95,6 +96,7 @@ export const CategoryMasterManager: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
   const [showXlsxModal, setShowXlsxModal] = useState(false);
+  const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
 
   // Add / Edit Category Modal State
   const [showCatModal, setShowCatModal] = useState(false);
@@ -424,13 +426,13 @@ export const CategoryMasterManager: React.FC = () => {
             className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Add Category</span>
+            <span>Add Category</span>
           </button>
         </div>
       </div>
 
-      {/* All Categories Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {/* All Categories List (One-line collapsed, image & details shown when opened) */}
+      <div className="space-y-2">
         {filteredCategories.map((cat) => {
           const catProductsCount = products.filter((p) => p.categoryId === cat.id).length;
           const subCats = cat.subCategories || [];
@@ -440,195 +442,208 @@ export const CategoryMasterManager: React.FC = () => {
             fixedFee: 15,
             gstRate: 18,
           };
+          const commLabel =
+            comm.type === 'fixed'
+              ? `₹${comm.fixedFee}`
+              : comm.type === 'hybrid'
+              ? `${comm.commissionPercent}% + ₹${comm.fixedFee}`
+              : `${comm.commissionPercent}%`;
+          const isExpanded = expandedCatId === cat.id;
 
           return (
             <div
               key={cat.id}
-              className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs hover:shadow-md transition-all flex flex-col justify-between"
+              className={`bg-white rounded-xl border transition-all overflow-hidden ${
+                isExpanded ? 'border-slate-300 shadow-sm' : 'border-slate-200 hover:border-slate-300 hover:shadow-xs'
+              }`}
             >
-              <div>
-                {/* Category Banner / Image + Icon Header */}
-                <div className="relative h-32 bg-slate-100 overflow-hidden border-b border-slate-100">
-                  {cat.imageUrl ? (
-                    <img
-                      src={cat.imageUrl}
-                      alt={cat.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-indigo-500/10 via-slate-100 to-blue-500/10 flex items-center justify-center">
-                      <div className="w-14 h-14 rounded-2xl bg-white shadow-sm flex items-center justify-center text-indigo-600">
-                        {renderCategoryIconByName(cat.iconName, 'w-7 h-7')}
-                      </div>
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-900/20 to-transparent" />
-
-                  {/* Top Badges */}
-                  <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur-xs text-slate-900 text-[11px] font-extrabold flex items-center gap-1.5 shadow-xs">
-                      <span className="text-indigo-600">
-                        {renderCategoryIconByName(cat.iconName, 'w-3.5 h-3.5')}
-                      </span>
-                      <span>{cat.iconName}</span>
-                    </span>
-
-                    <span className="px-2.5 py-1 rounded-lg bg-slate-900/85 backdrop-blur-xs text-white text-[11px] font-bold">
-                      {catProductsCount} Items
-                    </span>
-                  </div>
-
-                  {/* Category Name & Fullscreen Preview Button */}
-                  <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
-                    <div>
-                      <h3 className="text-base font-black text-white leading-tight drop-shadow-xs">
-                        {cat.name}
-                      </h3>
-                      <p className="text-[11px] text-slate-200 line-clamp-1">
-                        {cat.description}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategory(cat.id);
-                        setFullScreenCategory(cat.id);
-                      }}
-                      title="Open Full-Screen Category Storefront View"
-                      className="shrink-0 p-1.5 rounded-lg bg-white/20 hover:bg-white/35 text-white backdrop-blur-xs cursor-pointer transition-colors"
-                    >
-                      <Maximize2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+              {/* Single-Line Category Row */}
+              <button
+                type="button"
+                onClick={() => setExpandedCatId(isExpanded ? null : cat.id)}
+                aria-expanded={isExpanded}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left cursor-pointer hover:bg-slate-50/70 transition-colors"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="text-sm font-semibold text-slate-900 truncate" title={cat.name}>
+                    {cat.name}
+                  </span>
                 </div>
 
-                {/* Commission Structure Strip */}
-                <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-700">
-                    <Percent className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                    <span>Commission:</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                    <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 font-extrabold text-[11px]">
-                      {comm.type === 'fixed'
-                        ? `₹${comm.fixedFee} Fixed`
-                        : comm.type === 'hybrid'
-                        ? `${comm.commissionPercent}% + ₹${comm.fixedFee}`
-                        : `${comm.commissionPercent}%`}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px]">
-                      GST {comm.gstRate}%
-                    </span>
-                  </div>
+                <div className="flex items-center gap-2 shrink-0 text-[11px] whitespace-nowrap">
+                  <span className="text-slate-500 tabular-nums">{catProductsCount} items</span>
+                  <span className="text-slate-300">·</span>
+                  <span className="font-semibold text-indigo-700 tabular-nums">{commLabel}</span>
+                  <span className="hidden sm:inline text-slate-300">·</span>
+                  <span className="hidden sm:inline text-emerald-700 font-medium tabular-nums">GST {comm.gstRate}%</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${
+                      isExpanded ? 'rotate-180 text-slate-700' : ''
+                    }`}
+                  />
                 </div>
+              </button>
 
-                {/* Linked Subcategories Section */}
-                <div className="p-3.5">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                      <Link2 className="w-3.5 h-3.5 text-indigo-600" />
-                      Linked Subcategories ({subCats.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => openSubCategoryModal(cat)}
-                      className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5 cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Link / Edit Sub</span>
-                    </button>
-                  </div>
-
-                  {subCats.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
-                      {subCats.map((sub) => (
-                        <div
-                          key={sub.id}
-                          onClick={() => openSubCategoryModal(cat)}
-                          className="group flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 border border-slate-200/80 hover:border-indigo-200 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
-                        >
-                          {sub.imageUrl ? (
-                            <img
-                              src={sub.imageUrl}
-                              alt={sub.name}
-                              className="w-5 h-5 rounded-md object-cover shrink-0 bg-white"
-                            />
-                          ) : (
-                            <span className="w-5 h-5 rounded-md bg-white flex items-center justify-center text-indigo-600 shrink-0">
-                              {renderCategoryIconByName(sub.iconName || cat.iconName, 'w-3 h-3')}
-                            </span>
-                          )}
-                          <span className="truncate max-w-[130px]">{sub.name}</span>
-                          {sub.commissionPercent !== undefined && (
-                            <span className="text-[10px] font-bold text-indigo-600">
-                              ({sub.commissionPercent}%)
-                            </span>
-                          )}
+              {/* Expanded Details & Image */}
+              {isExpanded && (
+                <div className="border-t border-slate-200/80">
+                  {/* Category Banner Image */}
+                  <div className="relative h-36 bg-slate-100 overflow-hidden border-b border-slate-100">
+                    {cat.imageUrl ? (
+                      <img
+                        src={cat.imageUrl}
+                        alt={cat.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-indigo-500/10 via-slate-100 to-blue-500/10 flex items-center justify-center">
+                        <div className="w-12 h-12 rounded-xl bg-white shadow-sm flex items-center justify-center text-indigo-600">
+                          {renderCategoryIconByName(cat.iconName, 'w-6 h-6')}
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="py-3 px-3 rounded-xl border border-dashed border-slate-200 text-center">
-                      <p className="text-[11px] text-slate-400 font-medium">
-                        No subcategories linked yet
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Card Footer Actions: Edit / Link Subcategory / Delete */}
-              <div className="px-3.5 py-2.5 bg-slate-50/70 border-t border-slate-200/80 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openEditCategoryModal(cat)}
-                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openSubCategoryModal(cat)}
-                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Subcategories</span>
-                  </button>
-                </div>
-
-                {canDeleteCategory && (
-                  confirmDeleteCatId === cat.id ? (
-                    <div className="flex items-center gap-1">
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-slate-900/15 to-transparent" />
+                    <div className="absolute bottom-2.5 left-3 right-3 flex items-end justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-white truncate drop-shadow-xs">
+                          {cat.name}
+                        </h3>
+                        {cat.description && (
+                          <p className="text-[11px] text-slate-200 truncate">
+                            {cat.description}
+                          </p>
+                        )}
+                      </div>
                       <button
                         type="button"
-                        onClick={() => handleDeleteCategory(cat)}
-                        className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer transition-colors"
+                        onClick={() => {
+                          setSelectedCategory(cat.id);
+                          setFullScreenCategory(cat.id);
+                        }}
+                        title="Open Full-Screen View"
+                        className="shrink-0 p-1.5 rounded-lg bg-white/20 hover:bg-white/35 text-white backdrop-blur-xs cursor-pointer transition-colors"
                       >
-                        Confirm
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Commission & GST Strip */}
+                  <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-600 whitespace-nowrap">Commission</span>
+                    <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[11px] tabular-nums">
+                        {comm.type === 'fixed' ? `${commLabel} Fixed` : commLabel}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px] tabular-nums">
+                        GST {comm.gstRate}%
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Linked Subcategories */}
+                  <div className="p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                        Subcategories ({subCats.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openSubCategoryModal(cat)}
+                        className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Link / Edit</span>
+                      </button>
+                    </div>
+
+                    {subCats.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                        {subCats.map((sub) => (
+                          <div
+                            key={sub.id}
+                            onClick={() => openSubCategoryModal(cat)}
+                            className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 border border-slate-200/80 hover:border-indigo-200 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
+                          >
+                            {sub.imageUrl ? (
+                              <img
+                                src={sub.imageUrl}
+                                alt={sub.name}
+                                className="w-5 h-5 rounded-md object-cover shrink-0 bg-white"
+                              />
+                            ) : (
+                              <span className="w-5 h-5 rounded-md bg-white flex items-center justify-center text-indigo-600 shrink-0">
+                                {renderCategoryIconByName(sub.iconName || cat.iconName, 'w-3 h-3')}
+                              </span>
+                            )}
+                            <span className="truncate max-w-[140px]">{sub.name}</span>
+                            {sub.commissionPercent !== undefined && (
+                              <span className="text-[10px] font-bold text-indigo-600 whitespace-nowrap">
+                                ({sub.commissionPercent}%)
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400">No subcategories</p>
+                    )}
+                  </div>
+
+                  {/* Footer Actions */}
+                  <div className="px-3.5 py-2.5 bg-slate-50/70 border-t border-slate-200/80 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditCategoryModal(cat)}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>Edit</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteCatId(null)}
-                        className="px-2 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold cursor-pointer"
+                        onClick={() => openSubCategoryModal(cat)}
+                        className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                       >
-                        Cancel
+                        <Plus className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Sub</span>
                       </button>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteCatId(cat.id)}
-                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 hover:border-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                      title="Delete category (Admin & Catalogue Manager)"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete</span>
-                    </button>
-                  )
-                )}
-              </div>
+
+                    {canDeleteCategory && (
+                      confirmDeleteCatId === cat.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCategory(cat)}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteCatId(null)}
+                            className="px-2 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCatId(cat.id)}
+                          className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 hover:border-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                          title="Delete category"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}
@@ -648,9 +663,6 @@ export const CategoryMasterManager: React.FC = () => {
                   <h3 className="text-base font-semibold text-slate-900">
                     {editingCatId ? `Edit Category: ${catName}` : 'Add New Category'}
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Configure Category Name, Image/Icon, Commission Structure &amp; Linked Subcategories
-                  </p>
                 </div>
               </div>
               <button
@@ -1047,9 +1059,6 @@ export const CategoryMasterManager: React.FC = () => {
                   <h3 className="text-sm font-semibold text-slate-900">
                     Subcategories for {liveSubModalCategory.name}
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Link subcategories, upload subcategory images &amp; set commission
-                  </p>
                 </div>
               </div>
               <button

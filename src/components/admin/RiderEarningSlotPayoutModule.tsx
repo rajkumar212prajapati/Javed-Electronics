@@ -694,7 +694,6 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
             <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-4 text-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-amber-600" />
                   <span className="font-black text-amber-950 text-sm">
                     4. Surge-Based Dynamic Multiplier (Monsoon / Rush / Festival)
                   </span>
@@ -718,8 +717,8 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
                     />
                     <span>
                       {draftStructure.surgeConfig.isSurgeActive
-                        ? '🟢 Live Surge Pay ACTIVE'
-                        : '⚪ Surge Pay Inactive'}
+                        ? 'Live Surge Pay ACTIVE'
+                        : 'Surge Pay Inactive'}
                     </span>
                   </label>
 
@@ -983,9 +982,6 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
                 <h4 className="text-sm font-black text-slate-900">
                   Fleet Rider 6-Tier Earning Ledgers (Admin Override &amp; Audit)
                 </h4>
-                <p className="text-xs text-slate-500">
-                  Inspect or manually adjust any rider's Slot, Order, Distance, Incentive, Surge, or Milestone earnings.
-                </p>
               </div>
               <span className="font-mono text-xs font-black text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-xl border border-indigo-200">
                 Total Fleet Earnings: {formatINR(totalFleetGrossEarnings)}
@@ -1091,9 +1087,6 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
               <h4 className="text-base font-black text-slate-900 mt-1.5">
                 Delivery Shift Slots Management (Create, Edit, Delete &amp; Rider Roster)
               </h4>
-              <p className="text-xs text-slate-500">
-                Create shift slots with base pay guarantees and peak order bonuses. Assign riders or let riders book slots from their portal.
-              </p>
             </div>
 
             <button
@@ -1110,9 +1103,6 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
             <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
               <Clock className="w-10 h-10 text-slate-400 mx-auto" />
               <h4 className="text-sm font-black text-slate-800">No Delivery Slots Configured</h4>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Click "Create New Delivery Slot" to set up morning, afternoon, evening peak, or late-night rider shifts.
-              </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1419,9 +1409,6 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
                 <h4 className="text-sm font-black text-slate-900">
                   Rider Payout Vouchers &amp; Bank UTR Settlement Ledger ({riderPayouts.length})
                 </h4>
-                <p className="text-xs text-slate-500">
-                  Approve pending payouts with Bank UTR / NEFT / IMPS reference numbers or inspect itemized payout slips.
-                </p>
               </div>
             </div>
 
@@ -1559,9 +1546,6 @@ export const RiderEarningSlotPayoutModule: React.FC<RiderEarningSlotPayoutModule
                 <h3 className="text-base font-black text-slate-900">
                   {editingSlot ? `Edit Delivery Slot: ${editingSlot.title}` : 'Create New Delivery Shift Slot'}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Set slot timing, store hub, guaranteed base pay, and rider capacity
-                </p>
               </div>
               <button
                 type="button"

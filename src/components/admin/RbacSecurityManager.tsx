@@ -728,7 +728,7 @@ export const RbacSecurityManager: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
                 >
-                  Create Role & Configure Matrix
+                  Create Role
                 </button>
               </div>
             </form>
@@ -893,9 +893,6 @@ export const RbacSecurityManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Granular 12-Action Permission Matrix
               </h3>
-              <p className="text-xs text-slate-500">
-                Changes apply instantaneously across navigation, routes, and mutations (deny-by-default).
-              </p>
             </div>
             <div className="flex items-center gap-2">
               <label className="text-xs font-bold text-slate-600">Select Role:</label>
@@ -1398,9 +1395,6 @@ export const RbacSecurityManager: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900">
                   Immutable Access & Security Audit Log
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Append-only, hash-chained trail. Modification and deletion are strictly disabled.
-                </p>
               </div>
             </div>
 

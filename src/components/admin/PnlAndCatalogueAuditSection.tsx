@@ -166,9 +166,6 @@ export const PnlAndCatalogueAuditSection: React.FC = () => {
           <h3 className="text-base font-extrabold text-slate-900">
             True Accrual P&amp;L Waterfall &amp; Catalogue Health Inspection
           </h3>
-          <p className="text-xs text-slate-600">
-            Eliminates GST-inflated profit illusions, separates COCO vs Marketplace economics, values DEQ at cost, and audits every SKU for real margin, HSN, duplicates &amp; phantom bundle stock.
-          </p>
         </div>
 
         <button
@@ -200,9 +197,6 @@ export const PnlAndCatalogueAuditSection: React.FC = () => {
               )}
               1. True Accrual P&amp;L Statement (All-Time Orders: {pnl.totalOrders})
             </h4>
-            <p className="text-[11px] text-slate-500">
-              Strips Output GST, excludes Cancelled/Refunded revenue, applies active-qty COGS, and deducts PG MDR (2%), Free Shipping Subsidy, RTO Logistics Burn &amp; DEQ Write-Off (at Cost).
-            </p>
           </div>
           {pnl.profitOverstatementVariance > 0 && (
             <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-extrabold">

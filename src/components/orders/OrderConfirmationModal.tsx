@@ -408,7 +408,7 @@ export const OrderConfirmationModal: React.FC = () => {
               <div className="p-3.5 bg-indigo-50/80 border border-indigo-200 rounded-xl text-left space-y-2 text-xs">
                 <div className="flex items-center justify-between border-b border-indigo-200/70 pb-1.5">
                   <span className="font-extrabold uppercase tracking-wider text-indigo-950 text-[10px]">
-                    🏪 Store Pickup Counter Details
+                    Store Pickup Counter Details
                   </span>
                   <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono text-[10px] font-extrabold">
                     {order.pickupCounterNumber || 'Counter #1'}

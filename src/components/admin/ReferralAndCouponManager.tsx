@@ -433,7 +433,6 @@ export const ReferralAndCouponManager: React.FC = () => {
               : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Sparkles className="w-4 h-4" />
           <span>Influencer &amp; Affiliate System</span>
         </button>
 
@@ -732,9 +731,6 @@ export const ReferralAndCouponManager: React.FC = () => {
                 <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
                 <span>Refer &amp; Earn Incentive Program Rules</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Configure both sides of the referral loop: the new friend's instant shopping discount and the referrer's wallet cashback.
-              </p>
             </div>
 
             <div className="flex items-center gap-3">
@@ -1184,9 +1180,6 @@ export const ReferralAndCouponManager: React.FC = () => {
                 <Wallet className="w-4 h-4 text-emerald-600" />
                 <span>Customer JE Cash Balances &amp; Manual Adjustment</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Inspect customer balances earned from refills and referrals, and manually credit or debit JE Cash promotional funds.
-              </p>
             </div>
           </div>
 

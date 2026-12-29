@@ -94,6 +94,7 @@ export const DarkStoreExpansionHub: React.FC = () => {
     checkPermission,
     createOutlet,
     createSupplyChainPO,
+    requestWarehouseHierarchyChange,
     motherHubs,
     b2bDealers,
     currentUser,
@@ -397,9 +398,13 @@ export const DarkStoreExpansionHub: React.FC = () => {
       };
       const uniqueSuffix = Date.now().toString().slice(-6);
       const outletResult = createOutlet({
-        code: plan.storeCode || `DS-${uniqueSuffix}`,
+        code: plan.storeCode || `WH-${uniqueSuffix}`,
         name: plan.proposedStoreName,
-        storeType: 'electronics_superstore',
+        storeType: 'warehouse',
+        facilityType: 'warehouse',
+        wmsEnabled: true,
+        posEnabled: false,
+        convertedFromPlanId: plan.id,
         businessCategoryId: 'cat_electronics',
         ownershipModel: modelMap[plan.businessModelType] || 'COCO',
         parentCompany: 'Javed Electronics',
@@ -427,13 +432,36 @@ export const DarkStoreExpansionHub: React.FC = () => {
         serviceablePincodes: plan.pincode ? [plan.pincode] : [],
         deliveryRadiusKm: plan.deliveryServiceRadiusKm || 5,
         staffCount: selectedDetail.calculation.manpower.totalHeadcount || 0,
-        commissionRate: plan.responsibilityMatrix.royaltyPercentOnSales || 0,
+        commissionRate: 0,
         status: 'active',
       });
 
       if (!outletResult.success || !outletResult.outlet) {
-        throw new Error(outletResult.message || 'Outlet creation failed.');
+        throw new Error(outletResult.message || 'Warehouse creation failed.');
       }
+
+      // Register directly in WMS Warehouses (Manager + Manpower, Inventory handled by Inventory Manager, Salary by HR)
+      requestWarehouseHierarchyChange({
+        entityType: 'warehouse',
+        action: 'add',
+        targetName: outletResult.outlet.name,
+        requestedByRole: 'admin',
+        requestedByName: currentUser.name || 'Super Admin',
+        warehouseName: outletResult.outlet.name,
+        details: {
+          id: `wh_${outletResult.outlet.id}`,
+          code: outletResult.outlet.code,
+          name: outletResult.outlet.name,
+          outletId: outletResult.outlet.id,
+          city: outletResult.outlet.city,
+          address: outletResult.outlet.address,
+          pincode: outletResult.outlet.pincode,
+          totalAisles: 2,
+          totalBins: Math.max(8, Math.round((plan.proposedUsableAreaSqft || 800) / 100)),
+          activePickersCount: selectedDetail.calculation.manpower.totalHeadcount || 1,
+        },
+        reason: `Converted from approved Dark Store Plan ${plan.planningId} (WMS enabled, POS disabled).`,
+      });
 
       const updated = await convertExpansionPlanToStore(plan.id, {
         branchId: outletResult.outlet.id,
@@ -444,11 +472,11 @@ export const DarkStoreExpansionHub: React.FC = () => {
       const logs = await fetchExpansionAuditLogs(updated.plan.id, 120);
       setAuditLogs(logs);
       setSuccessBanner(
-        `Approved plan ${plan.planningId} converted to live outlet "${outletResult.outlet.name}" (${outletResult.outlet.code}).`
+        `Approved dark store plan ${plan.planningId} converted to Warehouse "${outletResult.outlet.name}" (${outletResult.outlet.code}). WMS enabled, POS disabled. Inventory handled by Inventory Manager; staff salary managed by HR team.`
       );
       await loadPortfolio(filters);
     } catch (err: any) {
-      setErrorBanner(err?.message || 'Failed to convert approved plan to live store.');
+      setErrorBanner(err?.message || 'Failed to convert approved plan to Warehouse.');
     } finally {
       setSaving(false);
     }

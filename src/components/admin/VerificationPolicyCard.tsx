@@ -117,10 +117,6 @@ export const VerificationPolicyCard: React.FC = () => {
             <ShieldCheck className="w-4 h-4 text-[#0F7652]" />
             <span>Verification Bypass Controls (Email &amp; Mobile)</span>
           </h3>
-          <p className="text-xs text-slate-500">
-            Temporarily bypass email or mobile OTP verification during registration when needed.
-            Changes take effect immediately and are recorded in the server audit log.
-          </p>
         </div>
 
         <button

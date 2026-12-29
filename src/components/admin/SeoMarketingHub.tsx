@@ -327,9 +327,6 @@ export const SeoMarketingHub: React.FC = () => {
                 </span>
               </div>
 
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Your store serves a search-engine optimized <code className="bg-slate-100 px-1 py-0.5 rounded text-blue-700">robots.txt</code> directly from the backend server to instruct Googlebot, Googlebot-Mobile, and Bingbot to index products and categories while protecting admin and internal APIs.
-              </p>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
@@ -482,9 +479,6 @@ Sitemap: https://javed-electronics.vercel.app/sitemap.xml`}
                     Dynamic XML Sitemap (sitemap.xml)
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Standard Sitemaps XML protocol (v0.9) with image extensions for Google Search Console and Bing Webmaster.
-                </p>
               </div>
 
               <div className="flex items-center gap-2">
@@ -610,9 +604,6 @@ Sitemap: https://javed-electronics.vercel.app/sitemap.xml`}
                   Product Backlink & Partner Anchor Generator
                 </h3>
               </div>
-              <p className="text-xs text-slate-500">
-                Generate high-quality dofollow backlinks and UTM tagged links for local Mumbai tech blogs, YouTube reviewers, and coupon partners.
-              </p>
 
               <div className="space-y-3 text-xs">
                 <div>
@@ -748,9 +739,6 @@ Sitemap: https://javed-electronics.vercel.app/sitemap.xml`}
                   <Megaphone className="w-5 h-5 text-indigo-600" />
                   Active Ad & Marketing Campaigns
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Track ad spend, live clicks, conversion rate and ROAS across Google Ads, Meta Ads and WhatsApp.
-                </p>
               </div>
               <div className="text-right">
                 <span className="text-xs text-slate-500">Overall Blended ROAS:</span>
@@ -843,9 +831,6 @@ Sitemap: https://javed-electronics.vercel.app/sitemap.xml`}
                   <BarChart3 className="w-5 h-5 text-blue-600" />
                   Analytics & Tracking Pixel Configuration
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Connect your Google Analytics 4 (GA4), Google Tag Manager, and Meta / Facebook Pixel.
-                </p>
               </div>
             </div>
 
@@ -918,7 +903,7 @@ Sitemap: https://javed-electronics.vercel.app/sitemap.xml`}
                 type="submit"
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-xs"
               >
-                Save Tracking Configuration
+                Save Tracking
               </button>
             </div>
           </form>

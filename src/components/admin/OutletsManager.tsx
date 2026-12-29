@@ -1537,9 +1537,6 @@ export const OutletsManager: React.FC = () => {
                 <h3 className="text-base sm:text-lg font-black text-slate-900">
                   Delivery Slots & Order Acceptance Manager: {slotModalOutlet.name}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Manage slot timings, hourly capacity caps, cutoff windows and instant order acceptance
-                </p>
               </div>
               <button
                 onClick={() => setSlotModalOutlet(null)}
@@ -1559,9 +1556,6 @@ export const OutletsManager: React.FC = () => {
                       <Power className="w-4 h-4 text-blue-600" />
                       Master Store Order Acceptance Status
                     </h4>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Toggle to immediately pause or resume incoming orders across all customer touchpoints
-                    </p>
                   </div>
 
                   <button
@@ -1637,9 +1631,6 @@ export const OutletsManager: React.FC = () => {
                 <div className="flex items-center justify-between mb-3">
                   <div>
                     <h4 className="font-bold text-slate-900 text-sm">Configured Delivery Slots</h4>
-                    <p className="text-xs text-slate-500">
-                      Customers select from these time slots during checkout. Adjust order caps and cutoff timing.
-                    </p>
                   </div>
 
                   <div className="flex items-center gap-2">

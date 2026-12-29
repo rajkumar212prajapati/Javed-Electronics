@@ -958,10 +958,6 @@ export const OperationalProfileModal: React.FC = () => {
             <form onSubmit={handleChangePassword} className="space-y-4 max-w-md mx-auto py-1">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">Change login password</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Enter your current password to verify your identity, then choose a new password
-                  with at least 8 characters.
-                </p>
               </div>
 
               <div>
@@ -1079,10 +1075,6 @@ export const OperationalProfileModal: React.FC = () => {
                   <h3 className="text-sm font-semibold text-slate-900">
                     {mpinStatus?.hasMpin ? 'Change your M-PIN' : 'Create your M-PIN'}
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Used to quickly unlock your operational session when you step away or sign in on
-                    another device.
-                  </p>
                 </div>
                 <button
                   type="button"

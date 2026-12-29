@@ -452,24 +452,16 @@ export const OperationalAuthPage: React.FC = () => {
       {/* Top Bar */}
       <header className="w-full bg-slate-900 border-b border-slate-800 px-4 sm:px-6 py-3.5 shrink-0">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shrink-0 shadow-xs">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-black text-white tracking-tight truncate">
-                {brandingSettings.brandName} · Operational Login
-              </h1>
-              <p className="text-[11px] text-slate-400 truncate">
-                Single sign-in — your role-based dashboard opens automatically
-              </p>
-            </div>
+          <div className="min-w-0">
+            <h1 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
+              {brandingSettings.brandName} Login
+            </h1>
           </div>
 
           <button
             type="button"
             onClick={handleClose}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition cursor-pointer shrink-0 whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back</span>
@@ -481,20 +473,10 @@ export const OperationalAuthPage: React.FC = () => {
       <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
           {/* Card Header */}
-          <div className="px-5 pt-5 pb-4 border-b border-slate-100 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center shrink-0">
-              {pendingAccount ? <ShieldCheck className="w-5 h-5" /> : <KeyRound className="w-5 h-5" />}
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-extrabold text-slate-900">
-                {pendingAccount ? '2-Step Verification' : 'Sign In to Your Dashboard'}
-              </h2>
-              <p className="text-xs text-slate-500">
-                {pendingAccount
-                  ? 'Enter your 6-digit OTP to continue'
-                  : 'Enter your credentials — access is routed by your assigned role'}
-              </p>
-            </div>
+          <div className="px-5 pt-5 pb-4 border-b border-slate-100">
+            <h2 className="text-base font-bold text-slate-900 truncate">
+              {pendingAccount ? '2-Step Verification' : 'Sign In'}
+            </h2>
           </div>
 
           {/* Status Message */}
@@ -598,21 +580,20 @@ export const OperationalAuthPage: React.FC = () => {
               </form>
             ) : (
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
+                <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
                   <button
                     type="button"
                     onClick={() => {
                       setLoginMethod('credentials');
                       setStatusMessage(null);
                     }}
-                    className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    className={`py-2 px-2 rounded-lg transition cursor-pointer whitespace-nowrap truncate ${
                       loginMethod === 'credentials'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Login with Password</span>
+                    Password
                   </button>
                   <button
                     type="button"
@@ -620,14 +601,13 @@ export const OperationalAuthPage: React.FC = () => {
                       setLoginMethod('firebase_mobile');
                       setStatusMessage(null);
                     }}
-                    className={`py-2 px-2 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    className={`py-2 px-2 rounded-lg transition cursor-pointer whitespace-nowrap truncate ${
                       loginMethod === 'firebase_mobile'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <Smartphone className="w-3.5 h-3.5" />
-                    <span>Login with OTP</span>
+                    Mobile OTP
                   </button>
                 </div>
 
@@ -680,18 +660,17 @@ export const OperationalAuthPage: React.FC = () => {
                 ) : (
                   <form onSubmit={handleCredentialsSubmit} className="space-y-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Email, Mobile Number, or Login ID
+                      <label className="block text-xs font-semibold text-slate-700 mb-1 truncate">
+                        Email / Mobile / ID
                       </label>
                       <div className="relative">
-                        <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           value={identifier}
                           onChange={(e) => setIdentifier(e.target.value)}
-                          placeholder="Enter your email, mobile, or username"
+                          placeholder="Email, mobile, or login ID"
                           autoComplete="username"
-                          className="w-full text-xs pl-9 pr-3 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 font-mono"
+                          className="w-full text-xs px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 font-mono"
                           required
                         />
                       </div>
@@ -702,14 +681,13 @@ export const OperationalAuthPage: React.FC = () => {
                         Password
                       </label>
                       <div className="relative">
-                        <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type={showPassword ? 'text' : 'password'}
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Enter your password"
+                          placeholder="Password"
                           autoComplete="current-password"
-                          className="w-full text-xs pl-9 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                          className="w-full text-xs pl-3 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
                           required
                         />
                         <button
@@ -737,7 +715,7 @@ export const OperationalAuthPage: React.FC = () => {
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="w-full py-3 px-4 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2"
+                      className="w-full py-3 px-4 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white font-bold text-xs sm:text-sm rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2 whitespace-nowrap"
                     >
                       {isSubmitting ? (
                         <>
@@ -745,31 +723,26 @@ export const OperationalAuthPage: React.FC = () => {
                           <span>Signing in...</span>
                         </>
                       ) : (
-                        <>
-                          <span>Sign In &amp; Open Dashboard</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </>
+                        <span>Sign In</span>
                       )}
                     </button>
                   </form>
                 )}
 
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
                   <button
                     type="button"
                     onClick={() => setActiveModal('operational_register')}
-                    className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                    className="font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer whitespace-nowrap truncate"
                   >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>Internal Staff Registration</span>
+                    Staff Registration
                   </button>
                   <button
                     type="button"
                     onClick={handleOpenPartnerRegistration}
-                    className="inline-flex items-center gap-1 font-bold text-slate-700 hover:text-blue-700 cursor-pointer"
+                    className="font-semibold text-slate-700 hover:text-blue-700 cursor-pointer whitespace-nowrap truncate"
                   >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>Partner Registration</span>
+                    Partner Registration
                   </button>
                 </div>
               </div>

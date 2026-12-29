@@ -1067,7 +1067,7 @@ export const OrderTrackingModal: React.FC = () => {
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
                       <span className="font-extrabold uppercase tracking-wider text-slate-800 text-[10px]">
-                        🏪 Store Pickup Counter:{' '}
+                        Store Pickup Counter:{' '}
                         <span className="text-indigo-700 font-mono">
                           {activeOrder.pickupCounterNumber || 'Counter #1'} ({activeOrder.pickupCounterName || 'Order Pickup Desk'})
                         </span>
@@ -1156,7 +1156,7 @@ export const OrderTrackingModal: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/90 p-2.5 rounded-xl border border-indigo-200 text-xs">
                       <div>
                         <span className="text-[10px] font-extrabold uppercase text-indigo-950 block">
-                          📦 Dispatched Packet &amp; Container ID
+                          Dispatched Packet &amp; Container ID
                         </span>
                         <span className="text-[10px] text-indigo-700">
                           {activeOrder.deliveryType === 'store_pickup'
@@ -1306,29 +1306,22 @@ export const OrderTrackingModal: React.FC = () => {
                               </button>
                             ) : isDelivered && returnBlock.blocked ? (
                               <span
-                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold border ${
+                                className={`inline-flex items-center px-2 py-1 rounded-lg text-[10px] font-bold border whitespace-nowrap truncate max-w-[160px] cursor-not-allowed ${
                                   returnBlock.isOpenBoxAutoClosed
-                                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                    ? 'bg-slate-100 text-slate-500 border-slate-200'
                                     : 'bg-rose-50 text-rose-800 border-rose-200'
                                 }`}
                                 title={returnBlock.message}
                               >
-                                {returnBlock.isOpenBoxAutoClosed ? (
-                                  <Lock className="w-3 h-3 text-amber-700" />
-                                ) : (
-                                  <Ban className="w-3 h-3 text-rose-600" />
-                                )}
-                                <span>
-                                  {returnBlock.isOpenBoxAutoClosed
-                                    ? 'Return/Replacement Auto-Closed'
-                                    : 'Non-Returnable'}
-                                </span>
+                                {returnBlock.isOpenBoxAutoClosed
+                                  ? 'Open-Box Disabled'
+                                  : 'Non-Returnable'}
                               </span>
                             ) : isDelivered && policy.policyType !== 'non_returnable' ? (
                               <button
                                 type="button"
                                 onClick={() => setSelectedItemForReturn(item)}
-                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors"
+                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
                               >
                                 Return / Exchange
                               </button>

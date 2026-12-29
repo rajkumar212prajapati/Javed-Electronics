@@ -1172,40 +1172,29 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
     <div className="space-y-5">
       {/* Clean Flat SaaS Workspace Header */}
       <div className="bg-white rounded-xl border border-slate-200/90 p-4 sm:p-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-semibold text-slate-900 tracking-tight">
-                {activeRoleView === 'influencer'
-                  ? 'Influencer Partner Dashboard'
-                  : activeRoleView === 'manager'
-                  ? 'Influencer Manager Workspace'
-                  : 'Influencer & Affiliate Management System'}
-              </h2>
-              <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 capitalize">
-                {dashboard?.actor?.role?.replace(/_/g, ' ') || activeRoleView}
-              </span>
-              {selfInfluencer && (
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-emerald-50 text-[#0F7652]">
-                  {selfInfluencer.defaultReferralCode} · {selfInfluencer.tierLevel}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-lg font-semibold text-slate-900 tracking-tight truncate">
               {activeRoleView === 'influencer'
-                ? 'Track your referral clicks, attributed orders, multi-tier commissions, wallet ledger, and withdrawal requests.'
-                : 'Manage influencers, 6-tier priority commission structures, deductions, promotional campaigns, fraud reviews, payouts, and exports.'}
-            </p>
+                ? 'Influencer Dashboard'
+                : activeRoleView === 'manager'
+                ? 'Influencer Manager'
+                : 'Influencer & Affiliate'}
+            </h2>
+            {selfInfluencer && (
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-emerald-50 text-[#0F7652] whitespace-nowrap shrink-0">
+                {selfInfluencer.defaultReferralCode} · {selfInfluencer.tierLevel}
+              </span>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Super Admin quick role preview toggle */}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             {isSuperAdminAccount && !forcedMode && (
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs">
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs shrink-0">
                 {[
-                  { id: 'default', label: 'Super Admin' },
-                  { id: 'influencer_manager', label: 'Manager view' },
-                  { id: 'influencer', label: 'Influencer view' },
+                  { id: 'default', label: 'Admin' },
+                  { id: 'influencer_manager', label: 'Manager' },
+                  { id: 'influencer', label: 'Influencer' },
                 ].map((opt) => (
                   <button
                     key={opt.id}
@@ -1214,7 +1203,7 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
                       setPreviewPersona(opt.id as any);
                       setPreviewTargetId('');
                     }}
-                    className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       previewPersona === opt.id
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -1229,9 +1218,8 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
             <button
               type="button"
               onClick={() => void loadAllData()}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </button>
 
@@ -1239,32 +1227,29 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCreateInfluencer(true)}
-                className="px-3.5 py-1.5 rounded-lg bg-[#0F7652] hover:bg-[#0c6143] text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-[#0F7652] hover:bg-[#0c6143] text-white text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Plus className="w-3.5 h-3.5" />
-                Add influencer
+                + Add Influencer
               </button>
             )}
           </div>
         </div>
 
         {/* Clean Underline Navigation Tabs */}
-        <div className="mt-4 -mb-4 sm:-mb-5 border-t border-slate-100 flex items-center gap-5 overflow-x-auto text-xs font-medium">
+        <div className="mt-4 -mb-4 sm:-mb-5 border-t border-slate-100 flex items-center gap-4 overflow-x-auto text-xs font-medium">
           {navItems.map((item) => {
-            const Icon = item.icon;
             const active = section === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setSection(item.id)}
-                className={`py-3 flex items-center gap-1.5 whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+                className={`py-3 flex items-center gap-1.5 whitespace-nowrap border-b-2 transition-colors cursor-pointer shrink-0 ${
                   active
                     ? 'border-[#0F7652] text-[#0F7652]'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
                 <span>{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
                   <span className="ml-0.5 text-[10px] font-semibold tabular-nums text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">
@@ -2407,7 +2392,6 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
 
                 {c.bonusTargets?.length > 0 && (
                   <div className="text-[11px] text-slate-600 bg-slate-50 rounded-lg px-3 py-2 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#0F7652] shrink-0" />
                     <span>
                       Bonus targets:{' '}
                       {c.bonusTargets.map((b) => `${b.label} (${formatINR(b.bonusAmount)})`).join(' · ')}
@@ -3039,7 +3023,7 @@ export const InfluencerAffiliateHub: React.FC<InfluencerAffiliateHubProps> = ({
             type="submit"
             className="px-4 py-2 rounded-lg bg-[#0F7652] hover:bg-[#0c6143] text-white text-xs font-medium cursor-pointer"
           >
-            Save profile &amp; payment details
+            Save Profile
           </button>
         </form>
       )}

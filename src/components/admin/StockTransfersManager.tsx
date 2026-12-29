@@ -325,7 +325,6 @@ export const StockTransfersManager: React.FC = () => {
             <div className="flex items-start justify-between">
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Request Inter-Outlet Transfer</h3>
-                <p className="text-xs text-slate-500">Initiate inventory movement between branches</p>
               </div>
               <button
                 onClick={() => setShowRequestModal(false)}

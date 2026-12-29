@@ -150,9 +150,6 @@ export const CarrierCodSettlementModal: React.FC<CarrierCodSettlementModalProps>
               <h3 className="text-base font-black text-slate-900">
                 Record Delivery Partner COD Settlement
               </h3>
-              <p className="text-xs text-slate-500">
-                Manually record and reconcile COD cash settled by Shiprocket or 3P carrier to Admin bank account
-              </p>
             </div>
           </div>
           <button

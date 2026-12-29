@@ -427,29 +427,22 @@ Login URL: ${window.location.origin}`;
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
-      <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1 flex-wrap">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider bg-purple-100 text-purple-700 px-2.5 py-0.5 rounded-full border border-purple-200">
-              Account Governance &amp; Security Controls
-            </span>
-            <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-              Store Staff Accounts: {scopedStoreAccounts.length}
-            </span>
-          </div>
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-slate-700 shrink-0" />
-            <span>Staff Accounts · {activeOutlet?.name || 'Selected Store'}</span>
+      <div className="bg-white px-4 py-3.5 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <h2 className="text-base font-bold text-slate-900 truncate whitespace-nowrap" title={`Staff Accounts · ${activeOutlet?.name || 'Selected Store'}`}>
+            Staff Accounts · {activeOutlet?.name || 'Selected Store'}
           </h2>
+          <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded whitespace-nowrap shrink-0 tabular-nums">
+            {scopedStoreAccounts.length}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => setShowPackerManagerModal(true)}
-            className="flex items-center justify-center gap-2 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer min-h-[40px]"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Packer Requests &amp; WMS Access</span>
+            <span>Packer Requests</span>
             {scopedPendingPackerRequestsCount > 0 && (
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-400 text-slate-900">
                 {scopedPendingPackerRequestsCount}
@@ -460,10 +453,10 @@ Login URL: ${window.location.origin}`;
           <button
             type="button"
             onClick={() => setActiveModal('operational_register')}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer min-h-[40px]"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Plus className="w-4 h-4" />
-            <span>Open Internal User Registration</span>
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>Register User</span>
           </button>
         </div>
       </div>
@@ -480,9 +473,6 @@ Login URL: ${window.location.origin}`;
                 <h3 className="text-sm sm:text-base font-black text-amber-950">
                   Pending Super Admin Approvals ({pendingApprovalAccounts.length})
                 </h3>
-                <p className="text-xs text-amber-900">
-                  All staff users and managers requested by Dispatch, Finance, or Branch leads remain locked until you approve their login.
-                </p>
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-lg bg-amber-200/80 text-amber-950 font-black text-[11px] uppercase self-start sm:self-center">
@@ -934,21 +924,21 @@ Login URL: ${window.location.origin}`;
 
                 {/* Login Credentials Box */}
                 <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 text-xs space-y-1.5 font-mono mt-3">
-                  <div className="flex items-center justify-between text-slate-600">
-                    <span className="text-[10px] uppercase font-sans font-bold text-slate-400">Login ID</span>
-                    <span className="font-semibold text-slate-900 truncate max-w-[190px]">{acc.email}</span>
+                  <div className="flex items-center justify-between gap-2 text-slate-600 min-w-0">
+                    <span className="text-[10px] uppercase font-sans font-bold text-slate-400 whitespace-nowrap shrink-0">Login ID</span>
+                    <span className="font-semibold text-slate-900 truncate min-w-0" title={acc.email}>{acc.email}</span>
                   </div>
 
-                  <div className="flex items-center justify-between text-slate-600 pt-1 border-t border-slate-200">
-                    <span className="text-[10px] uppercase font-sans font-bold text-slate-400">Password</span>
-                    <div className="flex items-center gap-1">
-                      <span className="font-bold text-slate-900">
+                  <div className="flex items-center justify-between gap-2 text-slate-600 pt-1 border-t border-slate-200 min-w-0">
+                    <span className="text-[10px] uppercase font-sans font-bold text-slate-400 whitespace-nowrap shrink-0">Password</span>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="font-bold text-slate-900 truncate">
                         {isVisible ? acc.password || '••••••' : '••••••••'}
                       </span>
                       <button
                         type="button"
                         onClick={() => toggleRevealPassword(acc.id)}
-                        className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                        className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer shrink-0"
                       >
                         {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
@@ -956,9 +946,9 @@ Login URL: ${window.location.origin}`;
                   </div>
 
                   {acc.phone && (
-                    <div className="flex items-center justify-between text-slate-600 pt-1 border-t border-slate-200">
-                      <span className="text-[10px] uppercase font-sans font-bold text-slate-400">Phone</span>
-                      <span className="text-slate-700">{acc.phone}</span>
+                    <div className="flex items-center justify-between gap-2 text-slate-600 pt-1 border-t border-slate-200 min-w-0">
+                      <span className="text-[10px] uppercase font-sans font-bold text-slate-400 whitespace-nowrap shrink-0">Phone</span>
+                      <span className="text-slate-700 whitespace-nowrap truncate">{acc.phone}</span>
                     </div>
                   )}
                 </div>
@@ -1001,28 +991,28 @@ Login URL: ${window.location.origin}`;
                   <button
                     type="button"
                     onClick={() => handleOpenSanctionModal(acc, currentStatus === 'active' ? 'suspended' : currentStatus)}
-                    className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1 shadow-xs"
+                    className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
                   >
-                    <Sliders className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Action / Sanction</span>
+                    <Sliders className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <span>Action</span>
                   </button>
 
                   {currentStatus !== 'active' ? (
                     <button
                       type="button"
                       onClick={() => handleQuickLiftSanction(acc)}
-                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1 shadow-xs"
+                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
                     >
-                      <UserCheck className="w-3.5 h-3.5" />
+                      <UserCheck className="w-3.5 h-3.5 shrink-0" />
                       <span>Reactivate</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => handleOpenSanctionModal(acc, 'suspended')}
-                      className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1"
+                      className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                     >
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                       <span>Suspend</span>
                     </button>
                   )}
@@ -1147,7 +1137,6 @@ Login URL: ${window.location.origin}`;
                       <AlertTriangle className="w-4 h-4" />
                       <span>Suspend</span>
                     </div>
-                    <p className="text-[11px] text-slate-500">Temporarily lock access for a defined time window</p>
                   </div>
 
                   <div

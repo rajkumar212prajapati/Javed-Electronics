@@ -224,16 +224,16 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
 
     setBannerImageUrlForm(PRESET_BANNERS[0].url);
     setBannerVideoUrlForm('');
-    setBannerHeadlineForm('🔥 Special Promotion Deals');
+    setBannerHeadlineForm('Special Promotion Deals');
     setBannerSubtextForm('Handpicked electronics with express same-day delivery & JE Assured warranty.');
     setBannerThemeForm(PRESET_BANNERS[0].theme);
     setBadgeTextForm('LIVE PROMO');
-    setTickerTextForm('⚡ Limited time promotional offers — Genuine warranty + Free delivery in Nalasopara & Vasai!');
+    setTickerTextForm('Limited time promotional offers — Genuine warranty + Free delivery in Nalasopara & Vasai!');
 
     setHomepagePlacementsForm(['top', 'middle']);
     setPlacementDisplayTypeForm('strip_banner');
     setPlacementIconForm('Sparkles');
-    setPlacementTextForm('🔥 Live Promotion: Click to explore special pricing');
+    setPlacementTextForm('Live Promotion: Click to explore special pricing');
     setPriorityForm(1);
 
     setProductSelectionModeForm('manual');
@@ -443,7 +443,7 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
                 className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
               >
                 <Plus className="w-4 h-4 text-emerald-400" />
-                <span>Create Promotion Sale Page</span>
+                <span>Create Sale Page</span>
               </button>
             )}
           </div>
@@ -820,7 +820,6 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
           <div className="bg-white rounded-2xl p-5 sm:p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto space-y-5 shadow-2xl">
             <div className="flex justify-between items-center border-b border-slate-200 pb-3">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-purple-600" />
                 <h3 className="text-base font-extrabold text-slate-900">
                   {editingPromo ? `Edit: ${editingPromo.title}` : 'Create New Promotional Landing Page'}
                 </h3>
@@ -1178,7 +1177,7 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
                     type="text"
                     value={bannerHeadlineForm}
                     onChange={(e) => setBannerHeadlineForm(e.target.value)}
-                    placeholder="e.g. ⚡ 4-Hour Weekend Tech Flash — Up to 45% Off"
+                    placeholder="e.g. 4-Hour Weekend Tech Flash — Up to 45% Off"
                     className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold"
                     required
                   />
@@ -1253,12 +1252,12 @@ export const PromotionalPagesManager: React.FC<PromotionalPagesManagerProps> = (
                       onChange={(e) => setPlacementIconForm(e.target.value)}
                       className="w-full p-2 bg-white border border-slate-300 rounded-lg font-semibold"
                     >
-                      <option value="Sparkles">Sparkles ✨</option>
-                      <option value="Zap">Zap ⚡</option>
-                      <option value="Flame">Flame 🔥</option>
-                      <option value="Gift">Gift 🎁</option>
-                      <option value="Clock">Clock ⏰</option>
-                      <option value="Tag">Tag 🏷️</option>
+                      <option value="Flame">Flame</option>
+                      <option value="Zap">Zap</option>
+                      <option value="Flame">Flame</option>
+                      <option value="Gift">Gift</option>
+                      <option value="Clock">Clock</option>
+                      <option value="Tag">Tag</option>
                     </select>
                   </div>
 

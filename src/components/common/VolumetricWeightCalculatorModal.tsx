@@ -46,7 +46,7 @@ const PRESET_PACKAGES = [
     widthCm: 9,
     heightCm: 5,
     deadWeightKg: 0.38,
-    icon: '📱',
+    icon: '',
   },
   {
     name: 'TWS Earbuds Case',
@@ -54,7 +54,7 @@ const PRESET_PACKAGES = [
     widthCm: 8,
     heightCm: 4,
     deadWeightKg: 0.14,
-    icon: '🎧',
+    icon: '',
   },
   {
     name: 'Fast Charger & Cable',
@@ -62,7 +62,7 @@ const PRESET_PACKAGES = [
     widthCm: 8,
     heightCm: 4.5,
     deadWeightKg: 0.22,
-    icon: '⚡',
+    icon: '',
   },
   {
     name: 'Smartwatch Box',
@@ -78,7 +78,7 @@ const PRESET_PACKAGES = [
     widthCm: 12,
     heightCm: 10,
     deadWeightKg: 2.8,
-    icon: '🔊',
+    icon: '',
   },
   {
     name: '43" LED Smart TV',
@@ -86,7 +86,7 @@ const PRESET_PACKAGES = [
     widthCm: 65,
     heightCm: 14,
     deadWeightKg: 8.5,
-    icon: '📺',
+    icon: '',
   },
 ];
 
@@ -403,7 +403,7 @@ export const VolumetricWeightCalculatorModal: React.FC<VolumetricWeightCalculato
               <div className="text-[11px] text-slate-500">
                 {metrics.isVolumetricHigher ? (
                   <span className="text-amber-700 font-medium">
-                    ⚠️ Volumetric weight is <strong>+{metrics.weightDifferenceKg} kg higher</strong> than actual dead weight. Couriers will bill on volumetric dimensions.
+                    Volumetric weight is <strong>+{metrics.weightDifferenceKg} kg higher</strong> than actual dead weight. Couriers will bill on volumetric dimensions.
                   </span>
                 ) : (
                   <span className="text-emerald-700 font-medium">

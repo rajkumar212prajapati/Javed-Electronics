@@ -962,7 +962,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                 </h2>
                 {!canAdjustInventory && (
                   <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                    🔒 Read-Only: Store Inventory Adjustment Restricted
+                    Read-Only: Store Inventory Adjustment Restricted
                   </span>
                 )}
               </div>
@@ -1079,9 +1079,6 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                     <h2 className="text-sm font-black text-slate-900">
                       JE Assured Badge &amp; Store Certifications
                     </h2>
-                    <p className="text-[11px] text-slate-500">
-                      Products with JE Assured earn customer trust, prime promotion spots, and top search ranking.
-                    </p>
                   </div>
                 </div>
 
@@ -1122,9 +1119,6 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                        Guarantees 100% genuine brand OEM authenticity, brand warranty assurance, fast 4-hour local dispatch, and damage-free packaging.
-                      </p>
                     </div>
                   </div>
 
@@ -1154,7 +1148,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                       className="w-4 h-4 text-blue-600 rounded"
                     />
                     <div>
-                      <div className="text-xs font-bold text-slate-900">🔥 Trending Product</div>
+                      <div className="text-xs font-bold text-slate-900">Trending Product</div>
                       <div className="text-[10px] text-slate-500">Highlight in popular search feeds</div>
                     </div>
                   </label>
@@ -1167,7 +1161,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                       className="w-4 h-4 text-blue-600 rounded"
                     />
                     <div>
-                      <div className="text-xs font-bold text-slate-900">⭐ Best Seller</div>
+                      <div className="text-xs font-bold text-slate-900">Best Seller</div>
                       <div className="text-[10px] text-slate-500">Show Best Seller gold ribbon</div>
                     </div>
                   </label>
@@ -1180,7 +1174,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                       className="w-4 h-4 text-blue-600 rounded"
                     />
                     <div>
-                      <div className="text-xs font-bold text-slate-900">✨ New Arrival</div>
+                      <div className="text-xs font-bold text-slate-900">New Arrival</div>
                       <div className="text-[10px] text-slate-500">Feature in Latest Launches strip</div>
                     </div>
                   </label>
@@ -1193,7 +1187,7 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                       className="w-4 h-4 text-blue-600 rounded"
                     />
                     <div>
-                      <div className="text-xs font-bold text-slate-900">🎉 Festive Deal Special</div>
+                      <div className="text-xs font-bold text-slate-900">Festive Deal Special</div>
                       <div className="text-[10px] text-slate-500">Eligible for festive mega discounts</div>
                     </div>
                   </label>
@@ -1213,9 +1207,6 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                       <Video className="w-4 h-4 text-indigo-600" />
                       <span>Front / Main Product Video (JE Verified Exclusive)</span>
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Autoplays continuously in a loop with zero pause, forward, or playback buttons. Clicking the video redirects customers directly to the product page.
-                    </p>
                   </div>
                   <span
                     className={`self-start sm:self-auto px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
@@ -1373,9 +1364,6 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                       <Video className="w-4 h-4 text-emerald-600" />
                       <span>Product Reel (Optional)</span>
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Shown after all uploaded product images. Auto-plays forward and backward silently with no stop or playback buttons.
-                    </p>
                   </div>
                   <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold uppercase tracking-wide">
                     Optional
@@ -1581,7 +1569,6 @@ export const ProductEditFullScreenModal: React.FC<ProductEditFullScreenModalProp
                         }}
                         className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
                         <span>{altTextLoading ? '...' : 'Suggest'}</span>
                       </button>
                     </div>

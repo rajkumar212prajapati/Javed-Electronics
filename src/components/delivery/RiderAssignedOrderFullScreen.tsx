@@ -60,7 +60,7 @@ const STEP_TITLES: Record<RiderFlowStep, string> = {
   assigned: 'Assigned',
   pickup_counter: 'Pickup for Counter',
   mark_dispatched: 'Mark Dispatched',
-  arrived_customer: 'Arrived At Customer Address',
+  arrived_customer: 'Arrived',
   cod_collected: 'COD Collected',
   product_pod: 'Product POD',
   final_action: 'Mark Delivered or Mark RTO',
@@ -1388,7 +1388,7 @@ export const RiderAssignedOrderFullScreen: React.FC<RiderAssignedOrderFullScreen
                 onClick={handleStep1Accept}
                 className="w-full py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
-                <span>Proceed to Pickup for Counter</span>
+                <span>Go to Pickup</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             )}

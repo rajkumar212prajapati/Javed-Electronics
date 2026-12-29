@@ -1581,9 +1581,6 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <p className="text-xs text-slate-500">
-                    Manage Tot ID dispatch, FBA SKU scan receiving &amp; pallet putaway.
-                  </p>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -2822,11 +2819,6 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                         <h3 className="text-sm font-extrabold text-slate-900">
                           Scan Bin to Start Cycle Count & Inventory Audit
                         </h3>
-                        <p className="text-xs text-slate-500 leading-relaxed">
-                          Scan a Bin barcode to see all products &amp; quantities inside the bin. You
-                          can then directly scan product EAN barcodes using the camera scanner icon
-                          to verify counts or add unlisted stock with MRP &amp; expiry.
-                        </p>
                       </div>
                     </div>
                   ) : auditMatches.length === 0 ? (
@@ -3213,10 +3205,6 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                           <h3 className="text-lg font-extrabold text-slate-900">
                             Add Stock to Bin {activeAuditBin.binCode}
                           </h3>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            SKU will be added to this bin and overall inventory will be updated at
-                            the same time.
-                          </p>
                         </div>
 
                         {/* Product MRP Dropdown */}
@@ -3338,7 +3326,7 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                           className="w-full py-3.5 px-5 rounded-xl bg-[#ff0f59] hover:bg-[#e10a4d] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition mt-2"
                         >
                           <CheckCircle2 className="w-5 h-5" />
-                          <span>Confirm &amp; Add to Bin Inventory</span>
+                          <span>Add to Bin</span>
                         </button>
                       </form>
                     )}
@@ -3440,7 +3428,7 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                       className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer transition"
                     >
                       <Check className="w-4 h-4" />
-                      <span>Confirm Qty &amp; Sync Inventory</span>
+                      <span>Confirm Qty</span>
                     </button>
                   </form>
                 </div>
@@ -3720,7 +3708,7 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                       className="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition"
                     >
                       <AlertTriangle className="w-4 h-4" />
-                      <span>Mark SKU as DEQ & Auto-Move to Bad Bin</span>
+                      <span>Mark DEQ</span>
                     </button>
                   </>
                 )}
@@ -4409,7 +4397,7 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                               : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-100/50'
                           }`}
                         >
-                          <span>🛍️ Pouch / Bag</span>
+                          <span>Pouch / Bag</span>
                         </button>
                         <button
                           type="button"
@@ -4420,7 +4408,7 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                               : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-100/50'
                           }`}
                         >
-                          <span>📦 Carton Box</span>
+                          <span>Carton Box</span>
                         </button>
                         <button
                           type="button"
@@ -4431,7 +4419,7 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                               : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-100/50'
                           }`}
                         >
-                          <span>🛍️+📦 Both</span>
+                          <span>+Both</span>
                         </button>
                       </div>
 
@@ -6467,9 +6455,6 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                         <h3 className="text-sm font-extrabold text-slate-900">
                           Scan or Search Putaway Bin / PO / SKU
                         </h3>
-                        <p className="text-xs text-slate-500 leading-relaxed">
-                          Scan a Putaway Task, Target Bin barcode, PO number, or SKU barcode.
-                        </p>
                       </div>
                     </div>
                   ) : matchedPutawayTasks.length === 0 && matchedGrnItems.length === 0 ? (
@@ -6664,10 +6649,6 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                 <p className="text-sm font-extrabold text-slate-900">
                   Scan a Return Package RMA or SKU
                 </p>
-                <p className="text-xs text-slate-500">
-                  Scan with camera to view only that returned SKU&apos;s details,{' '}
-                  <strong>Qty</strong>, and <strong>Lot</strong>.
-                </p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -6838,10 +6819,6 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                 <ShieldCheck className="w-7 h-7 text-indigo-500 mx-auto" />
                 <p className="text-sm font-extrabold text-slate-900">
                   Scan a Security Seal or AWB Barcode
-                </p>
-                <p className="text-xs text-slate-500">
-                  Scan with camera to view only that consignment&apos;s verified seal,{' '}
-                  <strong>Qty</strong>, and <strong>Lot</strong>.
                 </p>
               </div>
             ) : (
@@ -7195,7 +7172,6 @@ export const PackerMobileLayout: React.FC<PackerMobileLayoutProps> = ({
                 className="w-full p-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-between text-slate-800 font-semibold text-base shadow-xs transition cursor-pointer"
               >
                 <div className="flex items-center gap-2.5">
-                  <Sparkles className="w-5 h-5 text-purple-600" />
                   <span>Go To Control Tower</span>
                 </div>
                 <ExternalLink className="w-5 h-5 text-slate-600" />

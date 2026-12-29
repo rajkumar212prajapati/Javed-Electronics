@@ -69,8 +69,13 @@ export const Header: React.FC = () => {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [dismissedOrderBannerId, setDismissedOrderBannerId] = useState<string | null>(null);
+  const [logoLoadFailed, setLogoLoadFailed] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setLogoLoadFailed(false);
+  }, [brandingSettings.logoUrl]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -349,11 +354,12 @@ export const Header: React.FC = () => {
                 aria-label={`${brandName} Home`}
                 className="flex items-center gap-2 text-left cursor-pointer group min-w-0 shrink-0"
               >
-                {brandingSettings.logoUrl ? (
+                {brandingSettings.logoUrl && !logoLoadFailed ? (
                   <img
                     src={brandingSettings.logoUrl}
                     alt={brandName}
                     referrerPolicy="no-referrer"
+                    onError={() => setLogoLoadFailed(true)}
                     className="w-9 h-9 rounded-lg object-contain bg-slate-50 border border-slate-200 p-0.5 shrink-0"
                   />
                 ) : (

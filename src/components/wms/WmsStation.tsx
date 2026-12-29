@@ -278,11 +278,36 @@ export const WmsStation: React.FC<WmsStationProps> = ({
     return outlets.find((o) => o.id === (currentUser?.storeId || activeOutletId));
   }, [outlets, currentUser?.storeId, activeOutletId]);
 
+  const isWarehouseRole = useMemo(
+    () =>
+      [
+        'warehouse_manager',
+        'warehouse_operator',
+        'inventory_manager',
+        'mother_hub_admin',
+        'mother_hub_user',
+      ].includes(currentRole),
+    [currentRole]
+  );
+
+  const isStoreRoleBlocked = useMemo(() => {
+    if (isSuperAdmin || isWarehouseRole) return false;
+    return [
+      'outlet_owner',
+      'store_manager',
+      'store_supervisor',
+      'store_packer',
+      'store_counter_staff',
+      'pos_user',
+    ].includes(currentRole);
+  }, [isSuperAdmin, isWarehouseRole, currentRole]);
+
   const isNonCocoStoreBlocked = useMemo(() => {
-    if (isSuperAdmin) return false;
+    if (isSuperAdmin || isWarehouseRole) return false;
+    if (isStoreRoleBlocked) return true;
     if (!activeUserOutlet) return false;
-    return activeUserOutlet.ownershipModel !== 'COCO';
-  }, [isSuperAdmin, activeUserOutlet]);
+    return activeUserOutlet.facilityType !== 'warehouse' && activeUserOutlet.storeType !== 'warehouse' && activeUserOutlet.ownershipModel !== 'COCO';
+  }, [isSuperAdmin, isWarehouseRole, isStoreRoleBlocked, activeUserOutlet]);
 
   // Current Warehouse & Operator
   const currentWarehouse = useMemo(() => {
@@ -764,7 +789,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200 uppercase tracking-wide">
             <PackageCheck className="w-3.5 h-3.5 text-purple-600" />
-            Picked (Ready to Pack)
+            Picked
           </span>
         );
       case 'picking':
@@ -882,18 +907,17 @@ export const WmsStation: React.FC<WmsStationProps> = ({
             </div>
             <div className="space-y-1.5">
               <h2 className="text-lg font-extrabold text-slate-900">
-                FullfilmentOS is Restricted to COCO Stores
+                {isStoreRoleBlocked
+                  ? 'Stores Cannot Access WMS'
+                  : 'WMS is Restricted to Warehouses'}
               </h2>
               <p className="text-xs text-slate-600 leading-relaxed">
-                <strong>{activeUserOutlet?.name}</strong> operates under the{' '}
-                <span className="font-mono font-bold text-slate-900">
-                  {activeUserOutlet?.ownershipModel}
-                </span>{' '}
-                model. Direct FullfilmentOS access is available exclusively for company-owned COCO stores.
+                {isStoreRoleBlocked
+                  ? 'Stores operate using POS counter sales and Store Inventory only. Warehouse Management (WMS) is restricted to approved warehouses, Warehouse Managers, Warehouse Manpower, and Inventory Managers.'
+                  : <><strong>{activeUserOutlet?.name || 'This location'}</strong> is not configured as a warehouse. Convert an approved dark store plan to a warehouse to enable WMS.</>}
               </p>
               <p className="text-xs text-slate-500 leading-relaxed">
-                To sell inventory through FullfilmentOS, send your stock via an{' '}
-                <strong>FBA Inbound Request to HubOS</strong> for SKU scan receiving, Auto-GRN, and pallet putaway.
+                Use <strong>Store Inventory</strong> to manage store stock and <strong>POS</strong> for counter sales.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -903,7 +927,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                 className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Go Back &amp; Raise FBA Request in HubOS</span>
+                <span>Go Back</span>
               </button>
               <button
                 type="button"
@@ -1563,9 +1587,6 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                       {wmsBins.filter((b) => b.warehouseId === currentWarehouse.id).length} Bins
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Bulk create or update bins via Excel (.xlsx / .csv), download sample template, or export live bin inventory
-                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1606,7 +1627,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                     className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>+ Single Bin / Master</span>
+                    <span>Add Bin</span>
                   </button>
                 </div>
               </div>
@@ -1713,7 +1734,6 @@ export const WmsStation: React.FC<WmsStationProps> = ({
               <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-xs">
                 <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-amber-500" />
                     <h3 className="text-sm font-bold text-slate-900">
                       Active Putaway Tasks ({activePutawayTasks.length})
                     </h3>
@@ -2122,7 +2142,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    🛍️ Pouch / Bag
+                    Pouch / Bag
                   </button>
                   <button
                     type="button"
@@ -2133,7 +2153,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    📦 Carton Box
+                    Carton Box
                   </button>
                   <button
                     type="button"
@@ -2144,7 +2164,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    🛍️+📦 Both
+Both
                   </button>
                 </div>
                 <span className="text-[11px] font-mono text-indigo-700">
@@ -2494,9 +2514,6 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                     <h4 className="text-xs font-extrabold uppercase tracking-wider text-indigo-950">
                       Container & Packet Identification (Ask ID Only for Selected)
                     </h4>
-                    <p className="text-[11px] text-indigo-700">
-                      Select container for putting SKU inside. Only ID for the chosen container is required.
-                    </p>
                   </div>
                   <button
                     type="button"
@@ -2526,7 +2543,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                           : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-50/50'
                       }`}
                     >
-                      <span>🛍️ Pouch / Bag</span>
+                      <span>Pouch / Bag</span>
                     </button>
                     <button
                       type="button"
@@ -2537,7 +2554,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                           : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-50/50'
                       }`}
                     >
-                      <span>📦 Carton Box</span>
+                      <span>Carton Box</span>
                     </button>
                     <button
                       type="button"
@@ -2548,7 +2565,7 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                           : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-50/50'
                       }`}
                     >
-                      <span>🛍️+📦 Both</span>
+                      <span>+Both</span>
                     </button>
                   </div>
                 </div>
@@ -2892,7 +2909,6 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                       <div className="p-4 rounded-xl bg-white border border-indigo-200 space-y-3 shadow-xs">
                         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                           <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
                             <span>Adjust Physical Quantity for Bin {activeFullScreenBin.binCode}</span>
                           </h4>
                           <button
@@ -3622,7 +3638,6 @@ export const WmsStation: React.FC<WmsStationProps> = ({
               </div>
               <div>
                 <h3 className="font-bold text-slate-900 text-base">Restore to Default?</h3>
-                <p className="text-xs text-slate-500">Reset all WMS bins, picklists & orders</p>
               </div>
             </div>
 
@@ -3906,9 +3921,6 @@ export const WmsStation: React.FC<WmsStationProps> = ({
                   <h3 className="font-bold text-slate-900 text-base">
                     WMS Store Desk: Packer Login OTP Queue
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    6-digit random OTPs visible to Store / Admin for packer tablet logins
-                  </p>
                 </div>
               </div>
               <button

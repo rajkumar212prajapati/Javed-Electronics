@@ -1801,9 +1801,6 @@ export const CategoryApprovalManager: React.FC<CategoryApprovalManagerProps> = (
                 <h3 className="font-bold text-slate-900 text-base sm:text-lg">
                   Propose New Business Category
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Configure taxonomy, commission, GST rate, and barcode rules
-                </p>
               </div>
               <button
                 onClick={() => setShowCreateModal(false)}

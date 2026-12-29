@@ -745,59 +745,38 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
   return (
     <div className="space-y-5">
       {/* Top Header & Store Scope Selector */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
-              <Calculator className="w-4 h-4 text-emerald-400" />
-            </div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-              Cost &amp; Margin Controls
-            </h2>
-          </div>
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
+            Cost &amp; P&amp;L
+          </h2>
 
-          {/* Store Selector / Locked Store Badge */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {lockedOutletId ? (
-              <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
-                <Store className="w-4 h-4 text-emerald-400 shrink-0" />
-                <div>
-                  <span className="text-[10px] uppercase tracking-wider text-slate-400 block leading-none">
-                    Store Scope (Isolated)
-                  </span>
-                  <span>{selectedOutletObj?.name || lockedOutletId}</span>
-                </div>
-              </div>
+              <span className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold whitespace-nowrap truncate max-w-[200px]">
+                {selectedOutletObj?.name || lockedOutletId}
+              </span>
             ) : (
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
-                <Store className="w-4 h-4 text-indigo-600 shrink-0" />
-                <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block leading-none mb-0.5">
-                    Inspect Store Catalogue
-                  </label>
-                  <select
-                    value={selectedOutletId}
-                    onChange={(e) => setSelectedOutletId(e.target.value)}
-                    className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none cursor-pointer pr-2"
-                  >
-                    <option value="ALL">Master Catalogue (All Stores Default)</option>
-                    {outlets.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name} ({o.code || o.id} · {o.ownershipModel})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              <select
+                value={selectedOutletId}
+                onChange={(e) => setSelectedOutletId(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none cursor-pointer max-w-[240px] truncate"
+              >
+                <option value="ALL">All Stores (Master)</option>
+                {outlets.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
             )}
 
             <button
               type="button"
               onClick={handleExportCsv}
-              className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5 text-slate-500" />
-              <span>Export P&amp;L CSV</span>
+              Export CSV
             </button>
           </div>
         </div>
@@ -830,31 +809,14 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
         )}
       </div>
 
-      {/* Store-Wise Discount & Safe Margin Guardrail Policy Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-          <div className="flex items-start gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0 mt-0.5">
-              <Sliders className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <span>
-                  Store-Wise Safe Discount &amp; Margin Guardrails —{' '}
-                  <span className="text-indigo-700">
-                    {selectedOutletId === 'ALL'
-                      ? 'Master Catalogue'
-                      : selectedOutletObj?.name || selectedOutletId}
-                  </span>
-                </span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Set the minimum and maximum allowed discount % off MRP and minimum safe margin % above Landed Price for this store.
-              </p>
-            </div>
-          </div>
+      {/* Guardrail Policy Bar */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <h3 className="text-sm font-bold text-slate-900 truncate">
+            Guardrails · {selectedOutletId === 'ALL' ? 'Master' : selectedOutletObj?.name || selectedOutletId}
+          </h3>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <button
               type="button"
               onClick={() => {
@@ -869,10 +831,9 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
                   },
                 });
               }}
-              className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <Save className="w-3.5 h-3.5" />
-              <span>Save Store Guardrail</span>
+              Save
             </button>
 
             <button
@@ -890,10 +851,9 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
                   },
                 });
               }}
-              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <Check className="w-3.5 h-3.5" />
-              <span>Apply Min/Max % to All Store SKUs</span>
+              Apply All
             </button>
 
             <button
@@ -911,252 +871,172 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
                   },
                 });
               }}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>
-                Auto-Protect Safe Margin ({summaryStats.lossCount + summaryStats.breachCount} SKU
-                {summaryStats.lossCount + summaryStats.breachCount === 1 ? '' : 's'})
-              </span>
+              Auto-Fix ({summaryStats.lossCount + summaryStats.breachCount})
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4">
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-            <label className="text-[11px] font-bold text-slate-700 flex items-center justify-between mb-1">
-              <span>Minimum Discount (% off MRP)</span>
-              <span className="font-mono text-indigo-700">{guardrailForm.minDiscountPct}%</span>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3">
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+            <label className="text-[11px] font-semibold text-slate-700 flex items-center justify-between gap-2 mb-1 whitespace-nowrap">
+              <span className="truncate">Min Disc %</span>
+              <span className="font-mono text-indigo-700 shrink-0">{guardrailForm.minDiscountPct}%</span>
             </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                min={0}
-                max={75}
-                step={0.5}
-                value={guardrailForm.minDiscountPct}
-                onChange={(e) =>
-                  setGuardrailForm((prev) => ({
-                    ...prev,
-                    minDiscountPct: Number(e.target.value),
-                  }))
-                }
-                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 tabular-nums"
-              />
-              <span className="text-xs font-mono font-bold text-slate-500">%</span>
-            </div>
-            <span className="text-[10px] text-slate-500 mt-1 block">
-              Ensures competitive store pricing below MRP
-            </span>
+            <input
+              type="number"
+              min={0}
+              max={75}
+              step={0.5}
+              value={guardrailForm.minDiscountPct}
+              onChange={(e) =>
+                setGuardrailForm((prev) => ({
+                  ...prev,
+                  minDiscountPct: Number(e.target.value),
+                }))
+              }
+              className="w-full px-2 py-1 bg-white border border-slate-300 rounded-md text-xs font-mono font-bold text-slate-900 tabular-nums"
+            />
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-            <label className="text-[11px] font-bold text-slate-700 flex items-center justify-between mb-1">
-              <span>Maximum Safe Discount (% off MRP)</span>
-              <span className="font-mono text-rose-700">{guardrailForm.maxDiscountPct}%</span>
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+            <label className="text-[11px] font-semibold text-slate-700 flex items-center justify-between gap-2 mb-1 whitespace-nowrap">
+              <span className="truncate">Max Disc %</span>
+              <span className="font-mono text-rose-700 shrink-0">{guardrailForm.maxDiscountPct}%</span>
             </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                min={guardrailForm.minDiscountPct}
-                max={90}
-                step={0.5}
-                value={guardrailForm.maxDiscountPct}
-                onChange={(e) =>
-                  setGuardrailForm((prev) => ({
-                    ...prev,
-                    maxDiscountPct: Number(e.target.value),
-                  }))
-                }
-                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 tabular-nums"
-              />
-              <span className="text-xs font-mono font-bold text-slate-500">%</span>
-            </div>
-            <span className="text-[10px] text-slate-500 mt-1 block">
-              Hard cap on regular &amp; campaign discounts
-            </span>
+            <input
+              type="number"
+              min={guardrailForm.minDiscountPct}
+              max={90}
+              step={0.5}
+              value={guardrailForm.maxDiscountPct}
+              onChange={(e) =>
+                setGuardrailForm((prev) => ({
+                  ...prev,
+                  maxDiscountPct: Number(e.target.value),
+                }))
+              }
+              className="w-full px-2 py-1 bg-white border border-slate-300 rounded-md text-xs font-mono font-bold text-slate-900 tabular-nums"
+            />
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-            <label className="text-[11px] font-bold text-slate-700 flex items-center justify-between mb-1">
-              <span>Min Safe Profit Margin (% over Landed)</span>
-              <span className="font-mono text-emerald-700">{guardrailForm.minSafeMarginPct}%</span>
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+            <label className="text-[11px] font-semibold text-slate-700 flex items-center justify-between gap-2 mb-1 whitespace-nowrap">
+              <span className="truncate">Min Margin %</span>
+              <span className="font-mono text-emerald-700 shrink-0">{guardrailForm.minSafeMarginPct}%</span>
             </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                min={1}
-                max={60}
-                step={0.5}
-                value={guardrailForm.minSafeMarginPct}
-                onChange={(e) =>
-                  setGuardrailForm((prev) => ({
-                    ...prev,
-                    minSafeMarginPct: Number(e.target.value),
-                  }))
-                }
-                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 tabular-nums"
-              />
-              <span className="text-xs font-mono font-bold text-slate-500">%</span>
-            </div>
-            <span className="text-[10px] text-slate-500 mt-1 block">
-              Protects net margin above Landed Cost
-            </span>
+            <input
+              type="number"
+              min={1}
+              max={60}
+              step={0.5}
+              value={guardrailForm.minSafeMarginPct}
+              onChange={(e) =>
+                setGuardrailForm((prev) => ({
+                  ...prev,
+                  minSafeMarginPct: Number(e.target.value),
+                }))
+              }
+              className="w-full px-2 py-1 bg-white border border-slate-300 rounded-md text-xs font-mono font-bold text-slate-900 tabular-nums"
+            />
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-            <label className="text-[11px] font-bold text-slate-700 flex items-center justify-between mb-1">
-              <span>Default Landed Overhead (% on Purchase)</span>
-              <span className="font-mono text-slate-700">
-                +{guardrailForm.defaultLandedOverheadPct}%
-              </span>
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+            <label className="text-[11px] font-semibold text-slate-700 flex items-center justify-between gap-2 mb-1 whitespace-nowrap">
+              <span className="truncate">Overhead %</span>
+              <span className="font-mono text-slate-700 shrink-0">+{guardrailForm.defaultLandedOverheadPct}%</span>
             </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                min={0}
-                max={40}
-                step={0.5}
-                value={guardrailForm.defaultLandedOverheadPct}
-                onChange={(e) =>
-                  setGuardrailForm((prev) => ({
-                    ...prev,
-                    defaultLandedOverheadPct: Number(e.target.value),
-                  }))
-                }
-                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 tabular-nums"
-              />
-              <span className="text-xs font-mono font-bold text-slate-500">%</span>
-            </div>
-            <span className="text-[10px] text-slate-500 mt-1 block">
-              Inward freight, packaging &amp; handling overhead
-            </span>
+            <input
+              type="number"
+              min={0}
+              max={40}
+              step={0.5}
+              value={guardrailForm.defaultLandedOverheadPct}
+              onChange={(e) =>
+                setGuardrailForm((prev) => ({
+                  ...prev,
+                  defaultLandedOverheadPct: Number(e.target.value),
+                }))
+              }
+              className="w-full px-2 py-1 bg-white border border-slate-300 rounded-md text-xs font-mono font-bold text-slate-900 tabular-nums"
+            />
           </div>
         </div>
       </div>
 
       {/* 4-Card KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {/* Card 1: Total Catalogue SKUs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           type="button"
           onClick={() => setStatusFilter('all')}
-          className={`text-left p-4 rounded-xl bg-white border transition-all cursor-pointer ${
+          className={`text-left p-3 rounded-xl bg-white border transition-all cursor-pointer ${
             statusFilter === 'all'
-              ? 'border-slate-900 ring-2 ring-slate-900/10'
+              ? 'border-slate-900 ring-1 ring-slate-900/15'
               : 'border-slate-200 hover:border-slate-300'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Store Catalogue Audited</span>
-            <Package className="w-4 h-4 text-slate-500" />
+          <span className="text-[11px] font-semibold text-slate-500 block truncate">Total SKUs</span>
+          <div className="mt-1 text-xl font-bold text-slate-900 font-mono tabular-nums truncate">
+            {summaryStats.totalSkus}
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-              {summaryStats.totalSkus}
-            </span>
-            <span className="text-xs font-semibold text-slate-500">SKUs</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600">
-            <span>Active in Sale: {summaryStats.activeSaleCount} SKUs</span>
-            <span className="font-mono font-bold text-indigo-700">
-              Avg {summaryStats.avgEffectiveMargin}% Margin
-            </span>
-          </div>
+          <span className="text-[10px] text-slate-500 block truncate">
+            Avg {summaryStats.avgEffectiveMargin}% margin
+          </span>
         </button>
 
-        {/* Card 2: Safe Profit SKUs */}
         <button
           type="button"
           onClick={() => setStatusFilter('profit')}
-          className={`text-left p-4 rounded-xl bg-white border transition-all cursor-pointer ${
+          className={`text-left p-3 rounded-xl bg-white border transition-all cursor-pointer ${
             statusFilter === 'profit'
-              ? 'border-emerald-600 ring-2 ring-emerald-500/15'
+              ? 'border-emerald-600 ring-1 ring-emerald-500/20'
               : 'border-slate-200 hover:border-emerald-300'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-emerald-700">
-              Profitable Catalogue (Safe)
-            </span>
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
+          <span className="text-[11px] font-semibold text-emerald-700 block truncate">Safe Profit</span>
+          <div className="mt-1 text-xl font-bold text-emerald-700 font-mono tabular-nums truncate">
+            {summaryStats.safeProfitCount}
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-emerald-700 font-mono tabular-nums">
-              {summaryStats.safeProfitCount}
-            </span>
-            <span className="text-xs font-semibold text-emerald-600">
-              SKUs ({summaryStats.totalSkus > 0 ? Math.round((summaryStats.safeProfitCount / summaryStats.totalSkus) * 100) : 0}%)
-            </span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600">
-            <span>Unit Profit Sum:</span>
-            <span className="font-mono font-bold text-emerald-700 tabular-nums">
-              +{formatINR(summaryStats.totalUnitProfitPool)} / unit
-            </span>
-          </div>
+          <span className="text-[10px] font-mono text-emerald-700 block truncate">
+            +{formatINR(summaryStats.totalUnitProfitPool)}
+          </span>
         </button>
 
-        {/* Card 3: Discount / Margin Breach SKUs */}
         <button
           type="button"
           onClick={() => setStatusFilter('breach')}
-          className={`text-left p-4 rounded-xl bg-white border transition-all cursor-pointer ${
+          className={`text-left p-3 rounded-xl bg-white border transition-all cursor-pointer ${
             statusFilter === 'breach'
-              ? 'border-amber-600 ring-2 ring-amber-500/15'
+              ? 'border-amber-600 ring-1 ring-amber-500/20'
               : 'border-slate-200 hover:border-amber-300'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-amber-700">
-              Discount / Margin Guardrail Breach
-            </span>
-            <AlertTriangle className="w-4 h-4 text-amber-600" />
+          <span className="text-[11px] font-semibold text-amber-700 block truncate">Breach</span>
+          <div className="mt-1 text-xl font-bold text-amber-700 font-mono tabular-nums truncate">
+            {summaryStats.breachCount}
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-amber-700 font-mono tabular-nums">
-              {summaryStats.breachCount}
-            </span>
-            <span className="text-xs font-semibold text-amber-600">SKUs at Risk</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600">
-            <span>Band: {activeStoreGuardrail.minDiscountPct}%–{activeStoreGuardrail.maxDiscountPct}% Disc</span>
-            <span className="font-mono font-bold text-amber-700">
-              &lt; {activeStoreGuardrail.minSafeMarginPct}% Margin
-            </span>
-          </div>
+          <span className="text-[10px] text-amber-700 block truncate">
+            {activeStoreGuardrail.minDiscountPct}%–{activeStoreGuardrail.maxDiscountPct}% disc
+          </span>
         </button>
 
-        {/* Card 4: Loss-Making SKUs */}
         <button
           type="button"
           onClick={() => setStatusFilter('loss')}
-          className={`text-left p-4 rounded-xl bg-white border transition-all cursor-pointer ${
+          className={`text-left p-3 rounded-xl bg-white border transition-all cursor-pointer ${
             statusFilter === 'loss'
-              ? 'border-rose-600 ring-2 ring-rose-500/15'
+              ? 'border-rose-600 ring-1 ring-rose-500/20'
               : 'border-slate-200 hover:border-rose-300'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-rose-700">
-              Loss-Making Catalogue (Below Landed)
-            </span>
-            <TrendingDown className="w-4 h-4 text-rose-600" />
+          <span className="text-[11px] font-semibold text-rose-700 block truncate">Loss</span>
+          <div className="mt-1 text-xl font-bold text-rose-700 font-mono tabular-nums truncate">
+            {summaryStats.lossCount}
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-rose-700 font-mono tabular-nums">
-              {summaryStats.lossCount}
-            </span>
-            <span className="text-xs font-semibold text-rose-600">
-              SKUs ({summaryStats.activeSaleLossCount} in Active Sale)
-            </span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-600">
-            <span>Unit Loss Exposure:</span>
-            <span className="font-mono font-bold text-rose-700 tabular-nums">
-              -{formatINR(summaryStats.totalUnitLossExposure)} / unit
-            </span>
-          </div>
+          <span className="text-[10px] font-mono text-rose-700 block truncate">
+            -{formatINR(summaryStats.totalUnitLossExposure)}
+          </span>
         </button>
       </div>
 
@@ -1164,19 +1044,19 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Status Filter Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto">
             {[
-              { id: 'all', label: `All Catalogue (${summaryStats.totalSkus})` },
-              { id: 'profit', label: `Safe Profit (${summaryStats.safeProfitCount})` },
-              { id: 'loss', label: `Loss Making (${summaryStats.lossCount})` },
-              { id: 'active_sale', label: `Active Sale (${summaryStats.activeSaleCount})` },
-              { id: 'breach', label: `Discount / Margin Breach (${summaryStats.breachCount})` },
+              { id: 'all', label: `All (${summaryStats.totalSkus})` },
+              { id: 'profit', label: `Profit (${summaryStats.safeProfitCount})` },
+              { id: 'loss', label: `Loss (${summaryStats.lossCount})` },
+              { id: 'active_sale', label: `Sale (${summaryStats.activeSaleCount})` },
+              { id: 'breach', label: `Breach (${summaryStats.breachCount})` },
             ].map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setStatusFilter(tab.id as typeof statusFilter)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   statusFilter === tab.id
                     ? 'bg-slate-900 text-white'
                     : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
@@ -1222,41 +1102,23 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 text-slate-600 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider">
-                <th className="py-3 px-3 min-w-[230px]">Catalogue SKU &amp; Active Sale</th>
-                <th className="py-3 px-2.5 text-right font-mono">MRP</th>
-                <th className="py-3 px-2.5 text-right font-mono min-w-[115px]">
-                  Purchase Price (₹)
-                </th>
-                <th className="py-3 px-2.5 text-right font-mono min-w-[125px]">
-                  Landed Price (₹)
-                </th>
-                <th className="py-3 px-2.5 text-right font-mono min-w-[150px]">
-                  Selling Price &amp; Reg P&amp;L
-                </th>
-                <th className="py-3 px-2.5 text-right font-mono min-w-[160px]">
-                  Active Sale Price &amp; Sale P&amp;L
-                </th>
-                <th className="py-3 px-2.5 text-center min-w-[165px]">
-                  Store Min / Max Discount %
-                </th>
-                <th className="py-3 px-2.5 text-right min-w-[145px]">
-                  Net Profit / Loss Verdict
-                </th>
-                <th className="py-3 px-3 text-right min-w-[130px]">Actions</th>
+              <tr className="bg-slate-50 text-slate-600 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
+                <th className="py-2.5 px-3">Product</th>
+                <th className="py-2.5 px-2.5 text-right font-mono">MRP</th>
+                <th className="py-2.5 px-2.5 text-right font-mono">Purchase</th>
+                <th className="py-2.5 px-2.5 text-right font-mono">Landed</th>
+                <th className="py-2.5 px-2.5 text-right font-mono">Selling</th>
+                <th className="py-2.5 px-2.5 text-right font-mono">Sale</th>
+                <th className="py-2.5 px-2.5 text-center">Disc %</th>
+                <th className="py-2.5 px-2.5 text-right">Status</th>
+                <th className="py-2.5 px-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-500">
-                    <Calculator className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                    <p className="font-bold text-slate-700 text-sm">
-                      No catalogue SKUs match the current filter
-                    </p>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Try switching the status tab or clearing your search query.
-                    </p>
+                  <td colSpan={9} className="py-10 text-center text-xs text-slate-500">
+                    No matching products
                   </td>
                 </tr>
               ) : (
@@ -1269,303 +1131,172 @@ export const CostManageEngine: React.FC<CostManageEngineProps> = ({ lockedOutlet
                       : 'hover:bg-slate-50/80';
 
                   return (
-                    <tr key={row.rowKey} className={`${rowBg} transition-colors align-top`}>
-                      {/* 1. Catalogue SKU & Active Sale */}
-                      <td className="py-3 px-3">
-                        <div className="flex items-start gap-2.5">
+                    <tr key={row.rowKey} className={`${rowBg} transition-colors align-middle whitespace-nowrap`}>
+                      {/* Product */}
+                      <td className="py-2.5 px-3 max-w-[230px]">
+                        <div className="flex items-center gap-2 min-w-0">
                           <img
                             src={row.product.images[0]}
                             alt={row.product.name}
-                            className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
+                            className="w-8 h-8 rounded object-cover border border-slate-200 shrink-0 bg-white"
                           />
                           <div className="min-w-0">
-                            <span className="font-bold text-slate-900 block leading-snug line-clamp-2">
+                            <span
+                              className="font-semibold text-slate-900 text-xs block truncate max-w-[180px]"
+                              title={row.product.name}
+                            >
                               {row.product.name}
                             </span>
-                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                              <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                                {row.product.sku}
-                              </span>
-                              <span className="text-[10px] text-slate-500 capitalize">
-                                {row.product.brand} · {row.product.categoryId.replace(/_/g, ' ')}
-                              </span>
-                              <span className="text-[10px] font-mono text-slate-400">
-                                GST {row.product.gstRate}%
-                              </span>
-                            </div>
-
-                            {/* Active Sale Campaign Tag */}
-                            {row.hasActiveSale && row.saleName && (
-                              <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                                <Flame className="w-3 h-3 text-rose-600 shrink-0" />
-                                <span>{row.saleName}</span>
-                              </div>
-                            )}
+                            <span className="text-[10px] font-mono text-slate-400 block truncate max-w-[180px]">
+                              {row.product.sku}
+                            </span>
                           </div>
                         </div>
                       </td>
 
-                      {/* 2. MRP */}
-                      <td className="py-3 px-2.5 text-right font-mono tabular-nums">
-                        <span className="font-bold text-slate-700">
-                          {formatINR(row.product.mrp)}
-                        </span>
-                        <span className="block text-[10px] text-slate-400 mt-0.5">Max Retail</span>
+                      {/* MRP */}
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700 font-semibold">
+                        {formatINR(row.product.mrp)}
                       </td>
 
-                      {/* 3. Purchase Price */}
-                      <td className="py-3 px-2.5 text-right font-mono tabular-nums">
-                        <div className="inline-flex items-center justify-end">
-                          <span className="text-slate-400 mr-1 text-[11px]">₹</span>
+                      {/* Purchase */}
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
+                        <input
+                          type="number"
+                          min={0}
+                          value={row.purchasePrice}
+                          onChange={(e) =>
+                            handleRowFieldChange(row, 'purchasePrice', Number(e.target.value))
+                          }
+                          className="w-20 px-2 py-1 text-right bg-white border border-slate-300 rounded font-mono font-semibold text-slate-900 text-xs tabular-nums focus:outline-none"
+                        />
+                      </td>
+
+                      {/* Landed */}
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
+                        <input
+                          type="number"
+                          min={row.purchasePrice}
+                          value={row.landedPrice}
+                          onChange={(e) =>
+                            handleRowFieldChange(row, 'landedPrice', Number(e.target.value))
+                          }
+                          className="w-20 px-2 py-1 text-right bg-white border border-slate-300 rounded font-mono font-semibold text-slate-900 text-xs tabular-nums focus:outline-none"
+                        />
+                      </td>
+
+                      {/* Selling */}
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
+                        <input
+                          type="number"
+                          min={1}
+                          value={row.sellingPrice}
+                          onChange={(e) =>
+                            handleRowFieldChange(row, 'sellingPrice', Number(e.target.value))
+                          }
+                          className={`w-20 px-2 py-1 text-right bg-white border rounded font-mono font-semibold text-xs tabular-nums focus:outline-none ${
+                            row.isRegularLoss
+                              ? 'border-rose-400 text-rose-700 bg-rose-50/50'
+                              : 'border-slate-300 text-slate-900'
+                          }`}
+                        />
+                      </td>
+
+                      {/* Sale */}
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="-"
+                          value={
+                            rowEdits[row.rowKey] !== undefined
+                              ? rowEdits[row.rowKey].activeSalePrice
+                              : row.activeSalePrice !== null
+                              ? String(row.activeSalePrice)
+                              : ''
+                          }
+                          onChange={(e) =>
+                            handleRowFieldChange(row, 'activeSalePrice', e.target.value)
+                          }
+                          className={`w-20 px-2 py-1 text-right bg-white border rounded font-mono font-semibold text-xs tabular-nums focus:outline-none ${
+                            row.isSaleLoss
+                              ? 'border-rose-400 text-rose-700 bg-rose-50'
+                              : row.hasActiveSale
+                              ? 'border-indigo-300 text-indigo-900 bg-indigo-50/30'
+                              : 'border-slate-200 text-slate-500'
+                          }`}
+                        />
+                      </td>
+
+                      {/* Min / Max Disc % */}
+                      <td className="py-2.5 px-2.5 text-center font-mono tabular-nums">
+                        <div className="inline-flex items-center gap-1">
                           <input
                             type="number"
                             min={0}
-                            value={row.purchasePrice}
+                            max={80}
+                            step={0.5}
+                            value={row.minDiscountPct}
                             onChange={(e) =>
-                              handleRowFieldChange(row, 'purchasePrice', Number(e.target.value))
+                              handleRowFieldChange(row, 'minDiscountPct', Number(e.target.value))
                             }
-                            className="w-20 px-2 py-1 text-right bg-white border border-slate-300 rounded-lg font-mono font-bold text-slate-900 text-xs tabular-nums focus:border-indigo-500 focus:outline-none"
+                            className="w-12 px-1 py-1 text-center bg-white border border-slate-300 rounded font-mono font-semibold text-xs text-slate-800"
+                          />
+                          <span className="text-slate-400">-</span>
+                          <input
+                            type="number"
+                            min={row.minDiscountPct}
+                            max={90}
+                            step={0.5}
+                            value={row.maxDiscountPct}
+                            onChange={(e) =>
+                              handleRowFieldChange(row, 'maxDiscountPct', Number(e.target.value))
+                            }
+                            className="w-12 px-1 py-1 text-center bg-white border border-slate-300 rounded font-mono font-semibold text-xs text-slate-800"
                           />
                         </div>
-                        <span className="block text-[10px] text-slate-400 mt-1">
-                          Base Procurement
+                      </td>
+
+                      {/* Status */}
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border whitespace-nowrap ${
+                            row.verdict === 'LOSS'
+                              ? 'bg-rose-100 text-rose-800 border-rose-300'
+                              : row.verdict === 'BREACH'
+                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                              : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                          }`}
+                          title={`Floor: ${formatINR(row.safeFloorPrice)} · Disc: ${row.effectiveDiscountPct}%`}
+                        >
+                          {row.effectiveProfitAmt >= 0 ? '+' : ''}
+                          {formatINR(row.effectiveProfitAmt)} ({row.effectiveMarginPct}%)
                         </span>
                       </td>
 
-                      {/* 4. Landed Price */}
-                      <td className="py-3 px-2.5 text-right font-mono tabular-nums">
-                        <div className="inline-flex items-center justify-end">
-                          <span className="text-slate-400 mr-1 text-[11px]">₹</span>
-                          <input
-                            type="number"
-                            min={row.purchasePrice}
-                            value={row.landedPrice}
-                            onChange={(e) =>
-                              handleRowFieldChange(row, 'landedPrice', Number(e.target.value))
-                            }
-                            className="w-20 px-2 py-1 text-right bg-white border border-slate-300 rounded-lg font-mono font-bold text-slate-900 text-xs tabular-nums focus:border-indigo-500 focus:outline-none"
-                          />
-                        </div>
-                        <span className="block text-[10px] text-slate-500 mt-1">
-                          +{formatINR(row.landedOverheadAmt)} ({row.landedOverheadPct}% overhead)
-                        </span>
-                      </td>
-
-                      {/* 5. Regular Selling Price & Regular P&L */}
-                      <td className="py-3 px-2.5 text-right font-mono tabular-nums">
-                        <div className="inline-flex items-center justify-end">
-                          <span className="text-slate-400 mr-1 text-[11px]">₹</span>
-                          <input
-                            type="number"
-                            min={1}
-                            value={row.sellingPrice}
-                            onChange={(e) =>
-                              handleRowFieldChange(row, 'sellingPrice', Number(e.target.value))
-                            }
-                            className={`w-20 px-2 py-1 text-right bg-white border rounded-lg font-mono font-bold text-xs tabular-nums focus:outline-none ${
-                              row.isRegularLoss
-                                ? 'border-rose-400 text-rose-700 bg-rose-50/50'
-                                : 'border-slate-300 text-slate-900 focus:border-indigo-500'
-                            }`}
-                          />
-                        </div>
-                        <div className="mt-1 flex items-center justify-end gap-1 text-[10px]">
-                          <span className="text-slate-500">
-                            -{row.regularDiscountOffMrpPct}% MRP
-                          </span>
-                          <span>·</span>
-                          <span
-                            className={`font-bold ${
-                              row.regularProfitAmt >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                            }`}
-                          >
-                            {row.regularProfitAmt >= 0 ? '+' : ''}
-                            {formatINR(row.regularProfitAmt)} ({row.regularMarginPct}%)
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* 6. Active Sale Price & Sale P&L */}
-                      <td className="py-3 px-2.5 text-right font-mono tabular-nums">
-                        <div className="inline-flex items-center justify-end">
-                          <span className="text-slate-400 mr-1 text-[11px]">₹</span>
-                          <input
-                            type="number"
-                            min={0}
-                            placeholder="No Sale"
-                            value={
-                              rowEdits[row.rowKey] !== undefined
-                                ? rowEdits[row.rowKey].activeSalePrice
-                                : row.activeSalePrice !== null
-                                ? String(row.activeSalePrice)
-                                : ''
-                            }
-                            onChange={(e) =>
-                              handleRowFieldChange(row, 'activeSalePrice', e.target.value)
-                            }
-                            className={`w-20 px-2 py-1 text-right bg-white border rounded-lg font-mono font-bold text-xs tabular-nums focus:outline-none ${
-                              row.isSaleLoss
-                                ? 'border-rose-400 text-rose-700 bg-rose-50'
-                                : row.hasActiveSale
-                                ? 'border-indigo-300 text-indigo-900 bg-indigo-50/30'
-                                : 'border-slate-200 text-slate-500'
-                            }`}
-                          />
-                        </div>
-                        {row.activeSalePrice !== null && row.saleProfitAmt !== null ? (
-                          <div className="mt-1 flex items-center justify-end gap-1 text-[10px]">
-                            <span className="text-slate-500">
-                              -{row.saleDiscountOffMrpPct}% MRP
-                            </span>
-                            <span>·</span>
-                            <span
-                              className={`font-bold ${
-                                row.saleProfitAmt >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                              }`}
-                            >
-                              {row.saleProfitAmt >= 0 ? '+' : ''}
-                              {formatINR(row.saleProfitAmt)} ({row.saleMarginPct}%)
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="block text-[10px] text-slate-400 mt-1">
-                            No active sale price
-                          </span>
-                        )}
-                      </td>
-
-                      {/* 7. Store Min / Max Discount Guardrail & Safe Floor */}
-                      <td className="py-3 px-2.5 text-center">
-                        <div className="inline-flex items-center gap-1 font-mono tabular-nums">
-                          <div className="text-left">
-                            <span className="text-[9px] text-slate-400 block leading-none mb-0.5">
-                              Min %
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={80}
-                              step={0.5}
-                              value={row.minDiscountPct}
-                              onChange={(e) =>
-                                handleRowFieldChange(
-                                  row,
-                                  'minDiscountPct',
-                                  Number(e.target.value)
-                                )
-                              }
-                              className="w-14 px-1.5 py-1 text-center bg-white border border-slate-300 rounded font-mono font-bold text-xs text-slate-800 tabular-nums"
-                            />
-                          </div>
-                          <span className="text-slate-400 font-bold mt-3">–</span>
-                          <div className="text-left">
-                            <span className="text-[9px] text-slate-400 block leading-none mb-0.5">
-                              Max %
-                            </span>
-                            <input
-                              type="number"
-                              min={row.minDiscountPct}
-                              max={90}
-                              step={0.5}
-                              value={row.maxDiscountPct}
-                              onChange={(e) =>
-                                handleRowFieldChange(
-                                  row,
-                                  'maxDiscountPct',
-                                  Number(e.target.value)
-                                )
-                              }
-                              className="w-14 px-1.5 py-1 text-center bg-white border border-slate-300 rounded font-mono font-bold text-xs text-slate-800 tabular-nums"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="mt-1 text-[10px] font-mono text-slate-600 tabular-nums">
-                          Safe Floor:{' '}
-                          <strong className="text-slate-900">
-                            {formatINR(row.safeFloorPrice)}
-                          </strong>{' '}
-                          (≤{row.maxSafeDiscountOffMrpPct}%)
-                        </div>
-                      </td>
-
-                      {/* 8. Net Profit / Loss Verdict */}
-                      <td className="py-3 px-2.5 text-right font-mono tabular-nums">
-                        {row.verdict === 'LOSS' ? (
-                          <div className="inline-flex flex-col items-end">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-                              <ArrowDownRight className="w-3 h-3 text-rose-600" />
-                              <span>
-                                {row.isSaleLoss ? 'SALE LOSS' : 'CATALOGUE LOSS'}
-                              </span>
-                            </span>
-                            <span className="text-xs font-bold text-rose-700 mt-1">
-                              {formatINR(row.effectiveProfitAmt)} / unit ({row.effectiveMarginPct}%)
-                            </span>
-                            <span className="text-[10px] text-rose-600">
-                              Below Landed by {formatINR(Math.abs(row.effectiveProfitAmt))}
-                            </span>
-                          </div>
-                        ) : row.verdict === 'BREACH' ? (
-                          <div className="inline-flex flex-col items-end">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                              <AlertTriangle className="w-3 h-3 text-amber-600" />
-                              <span>
-                                {row.exceedsMaxDiscount
-                                  ? `DISC > ${row.maxDiscountPct}% MAX`
-                                  : row.belowMinDiscount
-                                  ? `DISC < ${row.minDiscountPct}% MIN`
-                                  : `LOW MARGIN (<${row.minSafeMarginPct}%)`}
-                              </span>
-                            </span>
-                            <span className="text-xs font-bold text-amber-800 mt-1">
-                              +{formatINR(row.effectiveProfitAmt)} / unit ({row.effectiveMarginPct}%)
-                            </span>
-                            <span className="text-[10px] text-amber-700">
-                              Curr Disc: {row.effectiveDiscountPct}% off MRP
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="inline-flex flex-col items-end">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                              <ArrowUpRight className="w-3 h-3 text-emerald-600" />
-                              <span>SAFE PROFIT</span>
-                            </span>
-                            <span className="text-xs font-bold text-emerald-700 mt-1">
-                              +{formatINR(row.effectiveProfitAmt)} / unit (+{row.effectiveMarginPct}%)
-                            </span>
-                            <span className="text-[10px] text-slate-500">
-                              Disc {row.effectiveDiscountPct}% within [{row.minDiscountPct}%–{row.maxDiscountPct}%]
-                            </span>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* 9. Actions */}
-                      <td className="py-3 px-3 text-right">
-                        <div className="flex flex-col items-end gap-1.5">
+                      {/* Actions */}
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5 flex-nowrap">
                           <button
                             type="button"
                             onClick={() => handleSaveRow(row)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
                               row.isDirty
-                                ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-xs'
+                                ? 'bg-slate-900 hover:bg-slate-800 text-white'
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                             }`}
                           >
-                            <Save className="w-3 h-3" />
-                            <span>{row.isDirty ? 'Save Changes' : 'Update SKU'}</span>
+                            {row.isDirty ? 'Save' : 'Update'}
                           </button>
 
                           {(row.verdict === 'LOSS' || row.verdict === 'BREACH') && (
                             <button
                               type="button"
                               onClick={() => handleClampSingleRow(row)}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer shadow-xs"
-                              title={`Set price to Safe Floor ${formatINR(row.safeFloorPrice)}`}
+                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                              title={`Set safe floor ${formatINR(row.safeFloorPrice)}`}
                             >
-                              <ShieldCheck className="w-3 h-3" />
-                              <span>Fix to {formatINR(row.safeFloorPrice)}</span>
+                              Fix
                             </button>
                           )}
                         </div>

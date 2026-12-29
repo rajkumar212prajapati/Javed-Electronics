@@ -179,6 +179,32 @@ export const STORE_TYPES_METADATA: Record<StoreType, StoreTypeMeta> = {
     licensingLabel: 'MSME / Trade License & Technician Verification Records',
     suggestedPincodeRadiusKm: 12,
   },
+  warehouse: {
+    type: 'warehouse',
+    title: 'Fulfillment Warehouse',
+    shortTitle: 'Warehouse',
+    tagline: 'Converted from an approved dark store plan. WMS enabled, POS disabled, inventory handled by Inventory Manager, payroll by HR.',
+    defaultDeliveryTime: 'Hub Dispatch & Replenishment',
+    defaultDeliveryMode: 'slot_scheduled',
+    averagePrepTimeMinutes: 15,
+    iconName: 'Boxes',
+    colorScheme: {
+      bg: 'bg-slate-50',
+      border: 'border-slate-300',
+      text: 'text-slate-800',
+      badgeBg: 'bg-slate-100',
+      badgeText: 'text-slate-900',
+      linearBg: 'from-slate-700 to-slate-900',
+    },
+    keyFeatures: [
+      'Full WMS access for warehouse manager and manpower',
+      'POS counter terminal disabled for warehouses',
+      'Inventory controlled by Inventory Manager',
+      'Staff salary and payroll managed by HR team',
+    ],
+    licensingLabel: 'Warehouse License / GST Registration',
+    suggestedPincodeRadiusKm: 20,
+  },
 };
 
 export const getDefaultSlotsForStoreType = (type: StoreType): StoreDeliverySlot[] => {

@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Laptop,
   LogOut,
   Monitor,
@@ -21,7 +23,11 @@ import {
   revokeMyDeviceSession,
 } from '../../services/deviceService';
 import type { DeviceCategory, UserDeviceSummaryView } from '../../types/device';
-import { getStoredDeviceSessionToken } from '../../utils/deviceDetection';
+import {
+  detectCurrentDevice,
+  getStoredDeviceSessionToken,
+  setStoredDeviceSession,
+} from '../../utils/deviceDetection';
 
 interface MyDevicesPanelProps {
   userId: string;
@@ -84,6 +90,19 @@ export const MyDevicesPanel: React.FC<MyDevicesPanelProps> = ({
     isCurrentSession?: boolean;
   } | null>(null);
 
+  const [currentDeviceInfo] = useState(() => detectCurrentDevice());
+  const [copiedDeviceId, setCopiedDeviceId] = useState(false);
+
+  const handleCopyDeviceId = () => {
+    try {
+      void navigator.clipboard?.writeText(currentDeviceInfo.deviceId);
+      setCopiedDeviceId(true);
+      window.setTimeout(() => setCopiedDeviceId(false), 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
   const loadDevices = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
@@ -98,7 +117,25 @@ export const MyDevicesPanel: React.FC<MyDevicesPanelProps> = ({
           eventKind: 'login',
         });
       }
-      const res = await fetchMyDevices(userId);
+      let res;
+      try {
+        res = await fetchMyDevices(userId);
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message : '';
+        if (/401|authentication required|expired|missing/i.test(msg)) {
+          setStoredDeviceSession(null, null);
+          await registerDeviceLoginSession({
+            userId,
+            userName,
+            userEmail,
+            userRole,
+            eventKind: 'login',
+          });
+          res = await fetchMyDevices(userId);
+        } else {
+          throw firstErr;
+        }
+      }
       setDevices(res.devices);
       setCurrentSessionId(res.currentSessionId);
     } catch (err) {
@@ -201,6 +238,26 @@ export const MyDevicesPanel: React.FC<MyDevicesPanelProps> = ({
             Refresh
           </button>
         </div>
+      </div>
+
+      {/* Live Detected Current Device ID */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div className="min-w-0 space-y-0.5">
+          <div className="font-semibold text-slate-900">
+            This Device: {currentDeviceInfo.operatingSystem} {currentDeviceInfo.osVersion} · {currentDeviceInfo.browser} {currentDeviceInfo.browserVersion} ({currentDeviceInfo.deviceType})
+          </div>
+          <div className="font-mono text-[11px] text-slate-600 break-all">
+            Device ID: {currentDeviceInfo.deviceId}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleCopyDeviceId}
+          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+        >
+          {copiedDeviceId ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+          <span>{copiedDeviceId ? 'Copied' : 'Copy ID'}</span>
+        </button>
       </div>
 
       {/* Inline Confirmation Card (zero window.confirm) */}

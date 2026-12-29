@@ -268,9 +268,6 @@ export const SopSlaMatrixSection: React.FC = () => {
                 <h2 className="text-lg font-black text-slate-900 tracking-tight">
                   SOP & SLA Operations Matrix
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Define ideal, warning, and critical operational thresholds across Lucknow fulfillment nodes.
-                </p>
               </div>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-2">
@@ -347,9 +344,6 @@ export const SopSlaMatrixSection: React.FC = () => {
             <div className="text-2xl font-black text-slate-900 font-mono">
               {overallMetricsSummary.compliancePct}%
             </div>
-            <p className="text-[11px] text-slate-500 mt-1">
-              Weighted composite of all 18 operational stress & health indicators
-            </p>
           </div>
 
           {/* Gauge 2: Ideal Flow (Green) */}
@@ -362,9 +356,6 @@ export const SopSlaMatrixSection: React.FC = () => {
               {overallMetricsSummary.greenCount}{' '}
               <span className="text-xs font-medium text-emerald-700">/ {overallMetricsSummary.total} Metrics</span>
             </div>
-            <p className="text-[11px] text-emerald-700 mt-1">
-              Parameters operating within optimal zero-delay boundaries
-            </p>
           </div>
 
           {/* Gauge 3: Moderate Warning (Yellow) */}
@@ -377,9 +368,6 @@ export const SopSlaMatrixSection: React.FC = () => {
               {overallMetricsSummary.yellowCount}{' '}
               <span className="text-xs font-medium text-amber-700">Indices</span>
             </div>
-            <p className="text-[11px] text-amber-700 mt-1">
-              Approaching threshold limit; proactive supervision active
-            </p>
           </div>
 
           {/* Gauge 4: Critical Bottlenecks (Red) */}
@@ -499,9 +487,6 @@ export const SopSlaMatrixSection: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900">
                 Order Fulfillment Stage Timers & SLA Boundaries
               </h3>
-              <p className="text-xs text-slate-500">
-                Define exact ideal (Green), warning (Yellow), and critical breach (Red) minutes for every stage of the order funnel.
-              </p>
             </div>
             <span className="text-[11px] font-mono font-bold bg-white px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700">
               6 Active Funnel Stages
@@ -582,7 +567,7 @@ export const SopSlaMatrixSection: React.FC = () => {
 
                         <div>
                           <label className="text-[11px] font-bold text-emerald-800 flex items-center justify-between">
-                            <span>🟢 Ideal (Green Max):</span>
+                            <span>Ideal (Green Max):</span>
                             <span className="font-mono">{rule.unit}</span>
                           </label>
                           <input
@@ -600,7 +585,7 @@ export const SopSlaMatrixSection: React.FC = () => {
 
                         <div>
                           <label className="text-[11px] font-bold text-amber-800 flex items-center justify-between">
-                            <span>🟡 Warning (Yellow Max):</span>
+                            <span>Warning (Yellow Max):</span>
                             <span className="font-mono">{rule.unit}</span>
                           </label>
                           <input
@@ -618,7 +603,7 @@ export const SopSlaMatrixSection: React.FC = () => {
 
                         <div>
                           <label className="text-[11px] font-bold text-rose-800 flex items-center justify-between">
-                            <span>🔴 Critical (Red Above):</span>
+                            <span>Critical (Red Above):</span>
                             <span className="font-mono">{rule.unit}</span>
                           </label>
                           <input
@@ -675,19 +660,19 @@ export const SopSlaMatrixSection: React.FC = () => {
                         {/* Traffic light bar */}
                         <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
                           <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-lg">
-                            <span className="text-[10px] uppercase font-bold text-emerald-800 block">🟢 Ideal</span>
+                            <span className="text-[10px] uppercase font-bold text-emerald-800 block">Ideal</span>
                             <span className="font-mono font-black text-emerald-900 text-xs">
                               ≤ {rule.idealGreenMax} {rule.unit}
                             </span>
                           </div>
                           <div className="p-2 bg-amber-50 border border-amber-200 rounded-lg">
-                            <span className="text-[10px] uppercase font-bold text-amber-800 block">🟡 Warning</span>
+                            <span className="text-[10px] uppercase font-bold text-amber-800 block">Warning</span>
                             <span className="font-mono font-black text-amber-900 text-xs">
                               {rule.idealGreenMax + 1}-{rule.warningYellowMax} {rule.unit}
                             </span>
                           </div>
                           <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg">
-                            <span className="text-[10px] uppercase font-bold text-rose-800 block">🔴 Critical</span>
+                            <span className="text-[10px] uppercase font-bold text-rose-800 block">Critical</span>
                             <span className="font-mono font-black text-rose-900 text-xs">
                               &gt; {rule.criticalRedAbove} {rule.unit}
                             </span>
@@ -738,13 +723,13 @@ export const SopSlaMatrixSection: React.FC = () => {
               </span>
               {[
                 { id: 'all', label: 'All Matrices' },
-                { id: 'inventory_health', label: '📦 Inventory Health' },
-                { id: 'order_stress', label: '⚡ Order Stress' },
-                { id: 'inventory_stress', label: '🔒 Inventory Stress' },
-                { id: 'outlet_demand', label: '🏬 Outlet Demand' },
-                { id: 'product_demand', label: '🔥 Product Demand' },
-                { id: 'location_stress', label: '📍 Location Stress' },
-                { id: 'seller_stress', label: '🏪 Seller Stress' },
+                { id: 'inventory_health', label: 'Inventory Health' },
+                { id: 'order_stress', label: 'Order Stress' },
+                { id: 'inventory_stress', label: 'Inventory Stress' },
+                { id: 'outlet_demand', label: 'Outlet Demand' },
+                { id: 'product_demand', label: 'Product Demand' },
+                { id: 'location_stress', label: 'Location Stress' },
+                { id: 'seller_stress', label: 'Seller Stress' },
               ].map((c) => (
                 <button
                   key={c.id}
@@ -765,9 +750,9 @@ export const SopSlaMatrixSection: React.FC = () => {
               <span className="text-xs font-bold text-slate-700">Status:</span>
               {[
                 { id: 'all', label: 'All' },
-                { id: 'green', label: '🟢 Ideal' },
-                { id: 'yellow', label: '🟡 Warning' },
-                { id: 'red', label: '🔴 Critical' },
+                { id: 'green', label: 'Ideal' },
+                { id: 'yellow', label: 'Warning' },
+                { id: 'red', label: 'Critical' },
               ].map((s) => (
                 <button
                   key={s.id}
@@ -849,7 +834,7 @@ export const SopSlaMatrixSection: React.FC = () => {
 
                         <div className="grid grid-cols-3 gap-2">
                           <div>
-                            <label className="text-[10px] font-bold text-emerald-800 block">🟢 Ideal</label>
+                            <label className="text-[10px] font-bold text-emerald-800 block">Ideal</label>
                             <input
                               type="number"
                               step="0.1"
@@ -865,7 +850,7 @@ export const SopSlaMatrixSection: React.FC = () => {
                           </div>
 
                           <div>
-                            <label className="text-[10px] font-bold text-amber-800 block">🟡 Warning</label>
+                            <label className="text-[10px] font-bold text-amber-800 block">Warning</label>
                             <input
                               type="number"
                               step="0.1"
@@ -881,7 +866,7 @@ export const SopSlaMatrixSection: React.FC = () => {
                           </div>
 
                           <div>
-                            <label className="text-[10px] font-bold text-rose-800 block">🔴 Critical</label>
+                            <label className="text-[10px] font-bold text-rose-800 block">Critical</label>
                             <input
                               type="number"
                               step="0.1"
@@ -952,19 +937,19 @@ export const SopSlaMatrixSection: React.FC = () => {
                         {/* Traffic light ranges */}
                         <div className="grid grid-cols-3 gap-1 text-center text-[10px]">
                           <div className="p-1.5 bg-emerald-50 border border-emerald-200 rounded">
-                            <span className="font-bold text-emerald-800 block">🟢 Ideal</span>
+                            <span className="font-bold text-emerald-800 block">Ideal</span>
                             <span className="font-mono text-slate-700 font-semibold">
                               {m.higherIsBetter ? `≥ ${m.idealGreen}` : `≤ ${m.idealGreen}`}
                             </span>
                           </div>
                           <div className="p-1.5 bg-amber-50 border border-amber-200 rounded">
-                            <span className="font-bold text-amber-800 block">🟡 Warning</span>
+                            <span className="font-bold text-amber-800 block">Warning</span>
                             <span className="font-mono text-slate-700 font-semibold">
                               {m.warningYellow}
                             </span>
                           </div>
                           <div className="p-1.5 bg-rose-50 border border-rose-200 rounded">
-                            <span className="font-bold text-rose-800 block">🔴 Critical</span>
+                            <span className="font-bold text-rose-800 block">Critical</span>
                             <span className="font-mono text-slate-700 font-semibold">
                               {m.higherIsBetter ? `< ${m.criticalRed}` : `> ${m.criticalRed}`}
                             </span>
@@ -1014,9 +999,6 @@ export const SopSlaMatrixSection: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900">
                   Lucknow Multi-Branch Operational SLA Compliance
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Live fulfillment performance, active order queues, and bottlenecks across physical store branches.
-                </p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-slate-500 font-medium">Auto-Refreshed:</span>
@@ -1134,9 +1116,6 @@ export const SopSlaMatrixSection: React.FC = () => {
                   <Users className="w-4 h-4 text-indigo-600" />
                   <span>Customer Tier Tags & SLA Fulfillment Policies</span>
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Categorize customers by lifetime spend and risk profile. Higher trust customers receive expedited bypass queues.
-                </p>
               </div>
 
               {isSuperAdmin && (
@@ -1247,9 +1226,6 @@ export const SopSlaMatrixSection: React.FC = () => {
                   <Store className="w-4 h-4 text-emerald-600" />
                   <span>Seller & Store Tier Tags & SLA Enforcements</span>
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Enforce fulfillment latency rules for Lucknow outlets and marketplace merchant partners.
-                </p>
               </div>
 
               {isSuperAdmin && (
@@ -1359,9 +1335,6 @@ export const SopSlaMatrixSection: React.FC = () => {
               <h3 className="text-base font-black text-slate-900">
                 Official E-Commerce Fulfillment SOP & SLA Operations Manual
               </h3>
-              <p className="text-xs text-slate-500">
-                Laminated desk copy for warehouse supervisors, picker/packers, branch managers, and dispatch couriers.
-              </p>
             </div>
             <button
               type="button"
@@ -1509,9 +1482,9 @@ export const SopSlaMatrixSection: React.FC = () => {
                     }
                     className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                   >
-                    <option value="green">🟢 Ideal (Green)</option>
-                    <option value="yellow">🟡 Warning (Yellow)</option>
-                    <option value="red">🔴 Critical (Red)</option>
+                    <option value="green">Ideal (Green)</option>
+                    <option value="yellow">Warning (Yellow)</option>
+                    <option value="red">Critical (Red)</option>
                   </select>
                 </div>
 
@@ -1661,9 +1634,9 @@ export const SopSlaMatrixSection: React.FC = () => {
                     }
                     className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                   >
-                    <option value="green">🟢 Ideal (Green)</option>
-                    <option value="yellow">🟡 Warning (Yellow)</option>
-                    <option value="red">🔴 Critical (Red)</option>
+                    <option value="green">Ideal (Green)</option>
+                    <option value="yellow">Warning (Yellow)</option>
+                    <option value="red">Critical (Red)</option>
                   </select>
                 </div>
 

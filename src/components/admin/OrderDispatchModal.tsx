@@ -452,9 +452,6 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
                   {order.id}
                 </span>
               </div>
-              <p className="text-xs text-slate-500">
-                Choose between Local In-House Rider or Express Shiprocket / 3P Delivery.
-              </p>
             </div>
           </div>
           <button
@@ -900,12 +897,10 @@ export const OrderDispatchModal: React.FC<OrderDispatchModalProps> = ({
                       disabled={isGeneratingAwb}
                       className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
-                      {isGeneratingAwb ? (
+                      {isGeneratingAwb && (
                         <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
-                      ) : (
-                        <Sparkles className="w-3 h-3 text-amber-500" />
                       )}
-                      <span>{isGeneratingAwb ? 'Connecting Shiprocket...' : `⚡ Auto-Generate ${carrier} AWB`}</span>
+                      <span className="whitespace-nowrap">{isGeneratingAwb ? 'Connecting...' : `Auto-Generate ${carrier} AWB`}</span>
                     </button>
                   </div>
                 </div>

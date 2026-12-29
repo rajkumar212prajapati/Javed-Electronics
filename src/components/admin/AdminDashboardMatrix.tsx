@@ -887,9 +887,6 @@ export const AdminDashboardMatrix: React.FC = () => {
                 Overall RTO: {matrixTotals.overallRtoPct}%
               </span>
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Compare every store&apos;s delivery execution, RTO %, commission contribution, and day-wise RTO trends over the 15-day window.
-            </p>
           </div>
 
           <div className="inline-flex rounded-xl bg-slate-200/80 p-1 shrink-0">
@@ -1097,9 +1094,6 @@ export const AdminDashboardMatrix: React.FC = () => {
               <Calendar className="w-4 h-4 text-indigo-600" />
               <span>Day-Wise Order Profit / Loss &amp; Admin Earning Commission (15 Days)</span>
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Daily breakdown of gross order sales, product COGS, Admin earning commission, RTO deductions, and net order profit or loss.
-            </p>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">

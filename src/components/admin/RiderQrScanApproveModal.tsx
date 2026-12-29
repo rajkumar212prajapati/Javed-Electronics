@@ -144,9 +144,6 @@ export const RiderQrScanApproveModal: React.FC<RiderQrScanApproveModalProps> = (
               <h3 className="text-base font-black text-slate-900">
                 Enter 8-Digit Rider Code &amp; Approve Cash Collected
               </h3>
-              <p className="text-xs text-slate-500">
-                Verify rider&apos;s 8-digit deposit code, confirm cash amount, and issue receipt
-              </p>
             </div>
           </div>
           <button
@@ -168,9 +165,6 @@ export const RiderQrScanApproveModal: React.FC<RiderQrScanApproveModalProps> = (
               <h4 className="text-lg font-black text-slate-900">
                 8-Digit Code Verified — Cash Collected &amp; Approved!
               </h4>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Rider&apos;s cash in hand deducted. Store register cash drawer credited.
-              </p>
             </div>
 
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs font-mono text-left space-y-1.5 max-w-sm mx-auto shadow-xs">

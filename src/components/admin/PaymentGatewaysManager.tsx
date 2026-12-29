@@ -518,9 +518,6 @@ export const PaymentGatewaysManager: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900">
                   Dynamic QR Payment Gateway — Receive UPI ID
                 </h3>
-                <p className="text-xs text-slate-500">
-                  QR code automatically updates with exact cart/product value on checkout.
-                </p>
               </div>
             </div>
 
@@ -598,9 +595,6 @@ export const PaymentGatewaysManager: React.FC = () => {
             <h3 className="text-sm font-bold text-slate-900">
               COD Extra Charge & Prepaid Order Discount Setup
             </h3>
-            <p className="text-xs text-slate-500">
-              Automatically apply an extra handling charge on Cash on Delivery (COD) orders and an instant discount on Prepaid orders at checkout.
-            </p>
           </div>
           <button
             type="submit"
@@ -668,7 +662,6 @@ export const PaymentGatewaysManager: React.FC = () => {
           <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-emerald-700" />
                 <span className="text-xs font-bold text-slate-900">
                   Discount on Prepaid Order
                 </span>
@@ -804,9 +797,6 @@ export const PaymentGatewaysManager: React.FC = () => {
                   · Internal Operations Only
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Customers never see their risk score. Tier D customers are restricted from 100% COD to prevent fake/refused deliveries.
-              </p>
             </div>
           </div>
 
@@ -1410,7 +1400,6 @@ export const PaymentGatewaysManager: React.FC = () => {
                         </>
                       ) : (
                         <>
-                          <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
                           <span>
                             {gw.feeOrDiscountType === 'fixed_discount'
                               ? formatINR(gw.feeOrDiscountValue)
@@ -1811,9 +1800,6 @@ export const PaymentGatewaysManager: React.FC = () => {
             <h3 className="text-sm font-bold text-slate-900">
               Payment Gateway Security & Activation Audit Trail
             </h3>
-            <p className="text-xs text-slate-500">
-              Tracks all admin activations, deactivations, credential updates, and fee configuration changes.
-            </p>
           </div>
         </div>
 

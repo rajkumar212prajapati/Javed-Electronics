@@ -321,9 +321,6 @@ export const PackerBarcodeScanPanel: React.FC<{ activeStoreId?: string }> = ({ a
             <h3 className="text-sm font-bold text-slate-900">
               Packer Barcode Verification & Relay Seal Station
             </h3>
-            <p className="text-xs text-slate-500">
-              USB, Bluetooth & camera scan validation with live audio feedback
-            </p>
           </div>
         </div>
 

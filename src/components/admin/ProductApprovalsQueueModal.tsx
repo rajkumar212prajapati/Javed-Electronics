@@ -89,9 +89,6 @@ export const ProductApprovalsQueueModal: React.FC<ProductApprovalsQueueModalProp
                   <span className="text-xs font-medium text-amber-700">· {pendingCount} Pending Review</span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Catalogue Manager reviews, approves, or rejects new products and product edits submitted by stores.
-              </p>
             </div>
           </div>
           <button

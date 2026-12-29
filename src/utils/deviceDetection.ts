@@ -299,11 +299,55 @@ export function detectCurrentDevice(): DetectedDeviceInfo {
       (navigator as Navigator & { standalone?: boolean }).standalone
   );
 
+  const uaData = (navigator as Navigator & {
+    userAgentData?: {
+      platform?: string;
+      mobile?: boolean;
+      brands?: Array<{ brand: string; version: string }>;
+    };
+  }).userAgentData;
+
   const parsed = parseUserAgentDevice(navigator.userAgent || '', {
-    platform: navigator.platform || '',
+    platform: uaData?.platform || navigator.platform || '',
     maxTouchPoints: navigator.maxTouchPoints || 0,
     isStandalonePwa,
   });
+
+  if (uaData) {
+    if (typeof uaData.mobile === 'boolean' && uaData.mobile && parsed.deviceType === 'Desktop') {
+      parsed.deviceType = 'Mobile';
+    }
+    if (uaData.platform) {
+      const p = uaData.platform.toLowerCase();
+      if (p.includes('android') && parsed.deviceCategory === 'Other') {
+        parsed.deviceCategory = 'Android';
+        parsed.operatingSystem = 'Android';
+      } else if (p.includes('win') && parsed.deviceCategory === 'Other') {
+        parsed.deviceCategory = 'Windows';
+        parsed.operatingSystem = 'Windows';
+      } else if (p.includes('mac') && parsed.deviceCategory === 'Other') {
+        parsed.deviceCategory = 'macOS';
+        parsed.operatingSystem = 'macOS';
+      } else if (p.includes('chrome os') && parsed.deviceCategory === 'Other') {
+        parsed.deviceCategory = 'ChromeOS';
+        parsed.operatingSystem = 'ChromeOS';
+      } else if (p.includes('linux') && parsed.deviceCategory === 'Other') {
+        parsed.deviceCategory = 'Linux';
+        parsed.operatingSystem = 'Linux';
+      }
+    }
+    if (parsed.browser === 'Unknown Browser' && Array.isArray(uaData.brands)) {
+      const realBrand = uaData.brands.find(
+        (b) => b.brand && !/not.*brand|chromium/i.test(b.brand)
+      );
+      if (realBrand) {
+        parsed.browser = realBrand.brand;
+        parsed.browserVersion = realBrand.version || parsed.browserVersion;
+      }
+    }
+    const pwaSuffix = isStandalonePwa ? ' (App)' : '';
+    parsed.deviceName = `${parsed.deviceCategory} ${parsed.deviceType} · ${parsed.browser}${pwaSuffix}`;
+  }
 
   const screenResolution =
     typeof window.screen !== 'undefined' && window.screen.width && window.screen.height

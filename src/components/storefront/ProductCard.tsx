@@ -103,10 +103,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, index = 0 }) 
           handleQuickView();
         }
       }}
-      className="group cursor-pointer flex flex-col w-full max-w-full min-w-0 select-none rounded-2xl"
+      className="group cursor-pointer flex flex-col w-full max-w-full min-w-0 select-none rounded-2xl bg-white border border-slate-200/80 p-1.5 sm:p-2 clickable-shadow"
     >
-      {/* Product Image / Autoplay Video Card (Tall Rounded Container matching screenshot) */}
-      <div className="relative w-full aspect-[4/5] rounded-2xl bg-[#f3f4f6] overflow-hidden mb-2">
+      {/* Product Image / Autoplay Video Card */}
+      <div className="relative w-full aspect-[4/5] rounded-xl bg-[#f3f4f6] overflow-hidden mb-2">
         {mainVideoSrc ? (
           <AutoplaySilentVideo
             src={mainVideoSrc}

@@ -194,9 +194,6 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
               <h3 className="text-base font-black text-slate-900">
                 Rider Cash Remittance to Store / Admin
               </h3>
-              <p className="text-xs text-slate-500">
-                Submit doorstep COD cash collected by rider to the store counter drawer
-              </p>
             </div>
           </div>
           <button
@@ -330,7 +327,7 @@ export const RiderCashSubmitModal: React.FC<RiderCashSubmitModalProps> = ({
                 className="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Store Scan & Approve Cash Deposit</span>
+                <span>Approve Deposit</span>
               </button>
             </div>
           </div>

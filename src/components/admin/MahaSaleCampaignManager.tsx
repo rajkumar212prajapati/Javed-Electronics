@@ -538,9 +538,6 @@ export const MahaSaleCampaignManager: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900 tracking-tight">
                 Available Maha Sale Slots
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Stores can view available campaign slots and participate with single or bulk discounts.
-              </p>
             </div>
 
             {isSuperAdmin && (
@@ -1130,9 +1127,6 @@ export const MahaSaleCampaignManager: React.FC = () => {
                     Participate in &ldquo;{targetSlot.title}&rdquo;
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Select products one-by-one or in bulk with % or ₹ discounts. <strong>Auto-approved instantly!</strong>
-                </p>
               </div>
               <button
                 type="button"

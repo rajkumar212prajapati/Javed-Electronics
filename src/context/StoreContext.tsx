@@ -81,7 +81,10 @@ import {
   recordDeviceLogout,
   registerDeviceLoginSession,
 } from '../services/deviceService';
-import { setStoredDeviceSession } from '../utils/deviceDetection';
+import {
+  getStoredDeviceSessionToken,
+  setStoredDeviceSession,
+} from '../utils/deviceDetection';
 import {
   OPERATIONAL_MPIN_EVENT,
   OPERATIONAL_POLICY_EVENT,
@@ -5194,6 +5197,57 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       root.style.setProperty('--brand-secondary', brandingSettings.theme.secondaryColor);
       root.style.setProperty('--brand-accent', brandingSettings.theme.accentColor);
       root.style.setProperty('--brand-font', brandingSettings.theme.fontFamily);
+
+      const resolvedFavicon = (
+        brandingSettings.faviconUrl?.trim() ||
+        brandingSettings.logoUrl?.trim() ||
+        '/icon.svg'
+      );
+      const inferIconMime = (href: string): string => {
+        if (href.startsWith('data:image/')) {
+          const match = href.match(/^data:(image\/[a-z0-9.+-]+);/i);
+          return match ? match[1] : '';
+        }
+        const clean = href.split('?')[0].split('#')[0].toLowerCase();
+        if (clean.endsWith('.svg')) return 'image/svg+xml';
+        if (clean.endsWith('.ico')) return 'image/x-icon';
+        if (clean.endsWith('.png')) return 'image/png';
+        if (clean.endsWith('.webp')) return 'image/webp';
+        if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+        return '';
+      };
+
+      const iconType = inferIconMime(resolvedFavicon);
+      const iconLinks = Array.from(
+        document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]')
+      );
+      if (iconLinks.length === 0) {
+        const created = document.createElement('link');
+        created.rel = 'icon';
+        document.head.appendChild(created);
+        iconLinks.push(created);
+      }
+      iconLinks.forEach((link) => {
+        link.href = resolvedFavicon;
+        link.removeAttribute('sizes');
+        if (iconType) {
+          link.type = iconType;
+        } else {
+          link.removeAttribute('type');
+        }
+      });
+
+      const appleTouchIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+      if (appleTouchIcon) {
+        appleTouchIcon.href = resolvedFavicon;
+      }
+
+      if (brandingSettings.brandName?.trim()) {
+        const baseTitle = brandingSettings.brandName.trim();
+        document.title = brandingSettings.tagline?.trim()
+          ? `${baseTitle} | ${brandingSettings.tagline.trim()}`
+          : baseTitle;
+      }
     }
   }, [brandingSettings]);
 
@@ -9240,10 +9294,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           message: blockInfo.message,
         };
       }
-    } else if (matchedProduct && (matchedProduct.isReturnable === false || matchedProduct.returnEligibleDays === 0)) {
+    } else if (
+      matchedProduct &&
+      (matchedProduct.openBoxDeliveryEnabled === true ||
+        matchedProduct.isReturnable === false ||
+        matchedProduct.returnEligibleDays === 0)
+    ) {
       return {
         success: false,
-        message: 'This product is marked as Non-Returnable and is not eligible for return or replacement.',
+        message:
+          matchedProduct.openBoxDeliveryEnabled === true
+            ? 'Open-Box Delivery SKU. Return, refund, exchange, and complaints are disabled.'
+            : 'This product is marked as Non-Returnable and is not eligible for return or replacement.',
+      };
+    }
+
+    if (!reqData.reasonDescription || !reqData.reasonDescription.trim()) {
+      return {
+        success: false,
+        message: 'A customer complaint or request reason is required before creating a return, refund, or exchange.',
       };
     }
 
@@ -9342,6 +9411,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     staffName?: string,
     assignedRider?: { id: string; name: string }
   ): { success: boolean; message: string } => {
+    const target = returnExchangeRequests.find((r) => r.id === requestId);
+    if (!target) {
+      return { success: false, message: 'Return request not found. A customer complaint or request is required.' };
+    }
+    const linkedOrder = orders.find((o) => o.id === target.orderId);
+    const linkedProduct = products.find((p) => p.id === target.productId);
+    if (
+      status !== 'rejected' &&
+      linkedOrder &&
+      getOrderItemReturnBlockInfo(linkedOrder, linkedProduct).isOpenBoxAutoClosed
+    ) {
+      return {
+        success: false,
+        message: 'Open-Box Delivery SKU: Return, refund, exchange, and pickup actions are disabled.',
+      };
+    }
+    if (status !== 'rejected' && (!target.reasonDescription || !target.reasonDescription.trim())) {
+      return {
+        success: false,
+        message: 'Cannot process without a customer complaint or request.',
+      };
+    }
     const updater = staffName || currentUser.name || 'Store Staff';
     const nowIso = new Date().toISOString();
 
@@ -9382,9 +9473,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const target = returnExchangeRequests.find((r) => r.id === requestId);
     if (!target) return { success: false, message: 'Return request not found.' };
 
+    const linkedOrderCheck = orders.find((o) => o.id === target.orderId);
+    const linkedProductCheck = products.find((p) => p.id === target.productId);
+    if (linkedOrderCheck && getOrderItemReturnBlockInfo(linkedOrderCheck, linkedProductCheck).isOpenBoxAutoClosed) {
+      return {
+        success: false,
+        message: 'Open-Box Delivery SKU: Refund is disabled.',
+      };
+    }
+    if (!target.reasonDescription || !target.reasonDescription.trim()) {
+      return {
+        success: false,
+        message: 'Cannot refund without a customer complaint or request.',
+      };
+    }
+
     const isSuperAdminActor = currentRole === 'super_admin' && currentUser?.role === 'super_admin';
     const isAuthorizedRole = isSuperAdminActor || ['store_manager', 'outlet_owner'].includes(currentRole);
-    const linkedOrder = orders.find((o) => o.id === target.orderId);
+    const linkedOrder = linkedOrderCheck;
     if (
       !isAuthorizedRole ||
       (linkedOrder &&
@@ -9520,6 +9626,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ): { success: boolean; message: string } => {
     const target = returnExchangeRequests.find((r) => r.id === requestId);
     if (!target) return { success: false, message: 'Return request not found.' };
+
+    const linkedOrder = orders.find((o) => o.id === target.orderId);
+    const linkedProduct = products.find((p) => p.id === target.productId);
+    if (linkedOrder && getOrderItemReturnBlockInfo(linkedOrder, linkedProduct).isOpenBoxAutoClosed) {
+      return {
+        success: false,
+        message: 'Open-Box Delivery SKU: Replacement/exchange dispatch is disabled.',
+      };
+    }
+    if (!target.reasonDescription || !target.reasonDescription.trim()) {
+      return {
+        success: false,
+        message: 'Cannot dispatch replacement without a customer complaint or request.',
+      };
+    }
 
     const approver = approverName || currentUser.name || 'Store Manager';
     const repId = replacementOrderId || `REP-${Date.now().toString().slice(-6)}`;
@@ -13508,6 +13629,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const pollMs = isOperational ? 30_000 : 5 * 60 * 1000;
     const minIntervalMs = isOperational ? 20_000 : 5 * 60 * 1000;
 
+    // Ensure restored sessions / newly opened tabs detect and register this device automatically
+    if (currentUser?.id && currentUser.id !== 'guest' && !getStoredDeviceSessionToken()) {
+      void registerDeviceLoginSession({
+        userId: currentUser.id,
+        userName: currentUser.name || 'User',
+        userEmail: currentUser.email || '',
+        userRole: currentRole || 'customer',
+        eventKind: 'login',
+      });
+    }
+
     const verifySession = async (force = false) => {
       const meta = isOperational ? readOperationalLockMeta() : null;
       const isRecentlyActive = Boolean(
@@ -13564,7 +13696,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
-  }, [isAuthenticated, currentRole]);
+  }, [isAuthenticated, currentRole, currentUser?.id, currentUser?.name, currentUser?.email]);
 
   // Delivery Pincode & Area Coverage Management
   const addDeliveryZone = (data: Omit<DeliveryPincodeZone, 'id' | 'createdAt' | 'updatedAt'>) => {
@@ -14276,6 +14408,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     commissionStructure?: CategoryCommissionStructure;
     subCategories?: SubCategoryItem[];
   }): { success: boolean; message: string; category?: CategoryItem } => {
+    if (
+      !isAuthenticated ||
+      currentRole === 'customer' ||
+      !checkPermission('catalogue', 'create').allowed
+    ) {
+      return {
+        success: false,
+        message: 'Unauthorized: Customers cannot create categories.',
+      };
+    }
+
     const cleanName = data.name.trim();
     if (!cleanName) {
       return { success: false, message: 'Please enter a valid category name.' };
@@ -14770,12 +14913,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       const grossSaleAmount = itemSaleSum > 0 ? itemSaleSum : order.subtotal || order.finalTotal;
       const isPromoOrder = order.items.some((it) => it.isPromoOrSalePrice || it.unitPrice < it.mrp);
-      const commPct = resolveCommissionPercent(storeChargeSettings, undefined, outlet.commissionRate);
-      const commissionAmount = Math.round((grossSaleAmount * commPct) / 100);
-      const handlingCharge = Math.max(0, storeChargeSettings.handlingChargePerOrder || 0);
-      const platformCharge =
-        Math.max(0, storeChargeSettings.platformChargePerOrder || 0) +
-        Math.round((grossSaleAmount * Math.max(0, storeChargeSettings.platformChargePercent || 0)) / 100);
+      const isPosCounterSale = order.deliverySlot === 'Immediate POS Counter Delivery';
+      const commPct = isPosCounterSale
+        ? 0
+        : resolveCommissionPercent(storeChargeSettings, undefined, outlet.commissionRate);
+      const commissionAmount = isPosCounterSale ? 0 : Math.round((grossSaleAmount * commPct) / 100);
+      const handlingCharge = isPosCounterSale
+        ? 0
+        : Math.max(0, storeChargeSettings.handlingChargePerOrder || 0);
+      const platformCharge = isPosCounterSale
+        ? 0
+        : Math.max(0, storeChargeSettings.platformChargePerOrder || 0) +
+          Math.round((grossSaleAmount * Math.max(0, storeChargeSettings.platformChargePercent || 0)) / 100);
       const netOrderSettlement = Math.max(
         0,
         grossSaleAmount - commissionAmount - handlingCharge - platformCharge
@@ -29205,6 +29354,339 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setAccounts((prev) => prev.filter((a) => a.id !== id));
     return { success: true, message: `Catalogue Staff "${existing.name}" deleted.` };
   };
+
+  // ============================================================================
+  // EXTENDED SUPABASE HYDRATION & SYNC FOR ALL REMAINING BUSINESS MODULES
+  // Covers: Service Store, Homepage/Promotions, Combos/Rules/Config, Payments &
+  // POS, Delivery Riders & SLA, Referrals/Growth/CRM, Trust/RBAC/Audit.
+  // ============================================================================
+  const extOpsHydratedRef = useRef(false);
+  const extOpsSyncedSnapshotsRef = useRef<Record<string, string>>({});
+
+  // Public safe storefront hydration for extended modules
+  useEffect(() => {
+    let active = true;
+    void fetchPublicOpsBootstrap()
+      .then((res) => {
+        if (!active || !res?.collections) return;
+        const c = res.collections;
+        const applyArr = <T,>(key: string, setter: React.Dispatch<React.SetStateAction<T[]>>) => {
+          const remote = c[key];
+          if (Array.isArray(remote) && remote.length > 0) setter(remote as unknown as T[]);
+        };
+        const applyObj = <T,>(key: string, setter: React.Dispatch<React.SetStateAction<T>>) => {
+          const remote = c[key];
+          if (Array.isArray(remote) && remote.length > 0 && remote[0] && typeof remote[0] === 'object') {
+            setter(remote[0] as unknown as T);
+          }
+        };
+
+        applyArr('serviceCategories', setServiceCategories);
+        applyArr('serviceListings', setServiceListings);
+        applyObj('homepageSettings', setHomepageSettings);
+        applyArr('promotionalPages', setPromotionalPages);
+        applyArr('promotionTypes', setPromotionTypes);
+        applyArr('promotionSlots', setPromotionSlots);
+        applyArr('storeSlotProductBanners', setStoreSlotProductBanners);
+        applyArr('mahaSaleSlots', setMahaSaleSlots);
+        applyArr('campaigns', setCampaigns);
+        applyArr('festivalCampaigns', setFestivalCampaigns);
+        applyArr('buyTogetherCombos', setBuyTogetherCombos);
+        applyArr('smartSuggestionRules', setSmartSuggestionRules);
+        applyArr('bulkDiscountRules', setBulkDiscountRules);
+        applyArr('categoryReturnPolicies', setCategoryReturnPolicies);
+        applyArr('businessCategories', setBusinessCategories);
+        applyArr('deliveryZones', setDeliveryZones);
+        applyObj('jeAssuredSopConfig', setJeAssuredSopConfig);
+        applyObj('settings', setSettings);
+      })
+      .catch(() => {
+        // Keep local fallback when offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Admin / Staff full hydration for all extended modules
+  useEffect(() => {
+    if (!isAuthenticated || currentRole === 'customer') {
+      extOpsHydratedRef.current = false;
+      return;
+    }
+    let active = true;
+    void fetchAdminOpsBootstrap()
+      .then((res) => {
+        if (!active) return;
+        if (!res?.collections) {
+          extOpsHydratedRef.current = true;
+          return;
+        }
+        const c = res.collections;
+        const applyArr = <T,>(
+          key: string,
+          setter: React.Dispatch<React.SetStateAction<T[]>>,
+          current: T[]
+        ) => {
+          const remote = c[key];
+          if (Array.isArray(remote) && remote.length > 0) {
+            extOpsSyncedSnapshotsRef.current[key] = JSON.stringify(remote);
+            setter(remote as unknown as T[]);
+          } else {
+            extOpsSyncedSnapshotsRef.current[key] = JSON.stringify(current);
+          }
+        };
+        const applyObj = <T,>(
+          key: string,
+          setter: React.Dispatch<React.SetStateAction<T>>,
+          current: T
+        ) => {
+          const remote = c[key];
+          if (Array.isArray(remote) && remote.length > 0 && remote[0] && typeof remote[0] === 'object') {
+            const val = remote[0] as unknown as T;
+            extOpsSyncedSnapshotsRef.current[key] = JSON.stringify([val]);
+            setter(val);
+          } else {
+            extOpsSyncedSnapshotsRef.current[key] = JSON.stringify([current]);
+          }
+        };
+        const applyWrapped = <T,>(
+          key: string,
+          setter: React.Dispatch<React.SetStateAction<T>>,
+          current: T
+        ) => {
+          const remote = c[key];
+          if (
+            Array.isArray(remote) &&
+            remote.length > 0 &&
+            remote[0] &&
+            typeof remote[0] === 'object' &&
+            'data' in remote[0]
+          ) {
+            const val = (remote[0] as { data: T }).data;
+            extOpsSyncedSnapshotsRef.current[key] = JSON.stringify([{ data: val }]);
+            setter(val);
+          } else {
+            extOpsSyncedSnapshotsRef.current[key] = JSON.stringify([{ data: current }]);
+          }
+        };
+
+        // Service Store
+        applyArr('serviceCategories', setServiceCategories, serviceCategories);
+        applyArr('serviceListings', setServiceListings, serviceListings);
+        applyArr('serviceRequests', setServiceRequests, serviceRequests);
+
+        // Homepage & Promotions
+        applyObj('homepageSettings', setHomepageSettings, homepageSettings);
+        applyArr('promotionalPages', setPromotionalPages, promotionalPages);
+        applyArr('promotionTypes', setPromotionTypes, promotionTypes);
+        applyArr('promotionSlots', setPromotionSlots, promotionSlots);
+        applyArr('storeSlotProductBanners', setStoreSlotProductBanners, storeSlotProductBanners);
+        applyArr('storePromotionRequests', setStorePromotionRequests, storePromotionRequests);
+        applyArr('mahaSaleParticipations', setMahaSaleParticipations, mahaSaleParticipations);
+        applyArr('mahaSaleSlots', setMahaSaleSlots, mahaSaleSlots);
+        applyArr('campaigns', setCampaigns, campaigns);
+        applyArr('festivalCampaigns', setFestivalCampaigns, festivalCampaigns);
+
+        // Combos, Rules & Store Config
+        applyArr('buyTogetherCombos', setBuyTogetherCombos, buyTogetherCombos);
+        applyArr('smartSuggestionRules', setSmartSuggestionRules, smartSuggestionRules);
+        applyArr('bulkDiscountRules', setBulkDiscountRules, bulkDiscountRules);
+        applyArr('categoryReturnPolicies', setCategoryReturnPolicies, categoryReturnPolicies);
+        applyArr('businessRules', setBusinessRules, businessRules);
+        applyArr('businessCategories', setBusinessCategories, businessCategories);
+        applyArr('deliveryZones', setDeliveryZones, deliveryZones);
+        applyObj('jeAssuredSopConfig', setJeAssuredSopConfig, jeAssuredSopConfig);
+        applyWrapped('storeDiscountGuardrails', setStoreDiscountGuardrails, storeDiscountGuardrails);
+        applyWrapped('storeCatalogueCostOverrides', setStoreCatalogueCostOverrides, storeCatalogueCostOverrides);
+        applyArr('platformDocuments', setPlatformDocuments, platformDocuments);
+        applyObj('settings', setSettings, settings);
+
+        // Payments, Wallets & POS
+        applyArr('paymentGateways', setPaymentGateways, paymentGateways);
+        applyArr('paymentTransactions', setPaymentTransactions, paymentTransactions);
+        applyArr('paymentGatewayAuditLogs', setPaymentGatewayAuditLogs, paymentGatewayAuditLogs);
+        applyArr('jeCashTransactions', setJeCashTransactions, jeCashTransactions);
+        applyArr('posStaffMembers', setPosStaffMembers, posStaffMembers);
+
+        // Delivery Riders & SLA
+        applyArr('ridersList', setRidersList, ridersList);
+        applyArr('deliveryPartners', setDeliveryPartners, deliveryPartners);
+        applyObj('riderEarningStructure', setRiderEarningStructure, riderEarningStructure);
+        applyArr('riderPayouts', setRiderPayouts, riderPayouts);
+        applyArr('riderRemittances', setRiderRemittances, riderRemittances);
+        applyArr('riderSlots', setRiderSlots, riderSlots);
+        applyArr('carrierSettlements', setCarrierSettlements, carrierSettlements);
+        applyObj('sopSlaConfig', setSopSlaConfig, sopSlaConfig);
+
+        // Referrals, Growth & CRM
+        applyObj('referralProgramConfig', setReferralProgramConfig, referralProgramConfig);
+        applyArr('referralRecords', setReferralRecords, referralRecords);
+        applyWrapped('customerSegments', setCustomerSegments, customerSegments);
+        applyObj('abandonedCartTracker', setAbandonedCartTracker, abandonedCartTracker);
+        applyArr('whatsAppPaymentSubmissions', setWhatsAppPaymentSubmissions, whatsAppPaymentSubmissions);
+        applyObj('chatbotAiSettings', setChatbotAiSettings, chatbotAiSettings);
+        applyArr('customerChatSessions', setCustomerChatSessions, customerChatSessions);
+        applyArr('storeNotifications', setStoreNotifications, storeNotifications);
+        applyArr('fbaInboundRequests', setFbaInboundRequests, fbaInboundRequests);
+
+        // Trust, RBAC & Audit
+        applyArr('rbacRoles', setRbacRoles, rbacRoles);
+        applyArr('rbacAuditLogs', setRbacAuditLogs, rbacAuditLogs);
+        applyArr('internalStaffApplications', setInternalStaffApplications, internalStaffApplications);
+        applyArr('packerLoginOtps', setPackerLoginOtps, packerLoginOtps);
+        applyArr('trustProfiles', setTrustProfiles, trustProfiles);
+        applyArr('trustAppeals', setTrustAppeals, trustAppeals);
+        applyArr('shopPerformances', setShopPerformances, shopPerformances);
+        applyArr('fraudIncidentLogs', setFraudIncidentLogs, fraudIncidentLogs);
+        applyObj('transactionRetentionStats', setTransactionRetentionStats, transactionRetentionStats);
+
+        extOpsHydratedRef.current = true;
+      })
+      .catch(() => {
+        extOpsHydratedRef.current = false;
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, currentRole]);
+
+  // Debounced sync of changed extended module collections -> Express -> Supabase
+  useEffect(() => {
+    if (!isAuthenticated || currentRole === 'customer' || !extOpsHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      const entries: Array<[string, unknown[]]> = [
+        ['serviceCategories', serviceCategories],
+        ['serviceListings', serviceListings],
+        ['serviceRequests', serviceRequests],
+        ['homepageSettings', [homepageSettings]],
+        ['promotionalPages', promotionalPages],
+        ['promotionTypes', promotionTypes],
+        ['promotionSlots', promotionSlots],
+        ['storeSlotProductBanners', storeSlotProductBanners],
+        ['storePromotionRequests', storePromotionRequests],
+        ['mahaSaleParticipations', mahaSaleParticipations],
+        ['mahaSaleSlots', mahaSaleSlots],
+        ['campaigns', campaigns],
+        ['festivalCampaigns', festivalCampaigns],
+        ['buyTogetherCombos', buyTogetherCombos],
+        ['smartSuggestionRules', smartSuggestionRules],
+        ['bulkDiscountRules', bulkDiscountRules],
+        ['categoryReturnPolicies', categoryReturnPolicies],
+        ['businessRules', businessRules],
+        ['businessCategories', businessCategories],
+        ['deliveryZones', deliveryZones],
+        ['jeAssuredSopConfig', [jeAssuredSopConfig]],
+        ['storeDiscountGuardrails', [{ data: storeDiscountGuardrails }]],
+        ['storeCatalogueCostOverrides', [{ data: storeCatalogueCostOverrides }]],
+        ['platformDocuments', platformDocuments],
+        ['settings', [settings]],
+        ['paymentGateways', paymentGateways],
+        ['paymentTransactions', paymentTransactions],
+        ['paymentGatewayAuditLogs', paymentGatewayAuditLogs],
+        ['jeCashTransactions', jeCashTransactions],
+        ['posStaffMembers', posStaffMembers],
+        ['ridersList', ridersList],
+        ['deliveryPartners', deliveryPartners],
+        ['riderEarningStructure', [riderEarningStructure]],
+        ['riderPayouts', riderPayouts],
+        ['riderRemittances', riderRemittances],
+        ['riderSlots', riderSlots],
+        ['carrierSettlements', carrierSettlements],
+        ['sopSlaConfig', [sopSlaConfig]],
+        ['referralProgramConfig', [referralProgramConfig]],
+        ['referralRecords', referralRecords],
+        ['customerSegments', [{ data: customerSegments }]],
+        ['abandonedCartTracker', [abandonedCartTracker]],
+        ['whatsAppPaymentSubmissions', whatsAppPaymentSubmissions],
+        ['chatbotAiSettings', [chatbotAiSettings]],
+        ['customerChatSessions', customerChatSessions],
+        ['storeNotifications', storeNotifications],
+        ['fbaInboundRequests', fbaInboundRequests],
+        ['rbacRoles', rbacRoles],
+        ['rbacAuditLogs', rbacAuditLogs],
+        ['internalStaffApplications', internalStaffApplications],
+        ['packerLoginOtps', packerLoginOtps],
+        ['trustProfiles', trustProfiles],
+        ['trustAppeals', trustAppeals],
+        ['shopPerformances', shopPerformances],
+        ['fraudIncidentLogs', fraudIncidentLogs],
+        ['transactionRetentionStats', [transactionRetentionStats]],
+      ];
+
+      for (const [key, list] of entries) {
+        let serialized: string;
+        try {
+          serialized = JSON.stringify(list);
+        } catch {
+          continue;
+        }
+        if (extOpsSyncedSnapshotsRef.current[key] === serialized) continue;
+        extOpsSyncedSnapshotsRef.current[key] = serialized;
+        void syncOpsCollectionToServer(key, list);
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [
+    isAuthenticated,
+    currentRole,
+    serviceCategories,
+    serviceListings,
+    serviceRequests,
+    homepageSettings,
+    promotionalPages,
+    promotionTypes,
+    promotionSlots,
+    storeSlotProductBanners,
+    storePromotionRequests,
+    mahaSaleParticipations,
+    mahaSaleSlots,
+    campaigns,
+    festivalCampaigns,
+    buyTogetherCombos,
+    smartSuggestionRules,
+    bulkDiscountRules,
+    categoryReturnPolicies,
+    businessRules,
+    businessCategories,
+    deliveryZones,
+    jeAssuredSopConfig,
+    storeDiscountGuardrails,
+    storeCatalogueCostOverrides,
+    platformDocuments,
+    settings,
+    paymentGateways,
+    paymentTransactions,
+    paymentGatewayAuditLogs,
+    jeCashTransactions,
+    posStaffMembers,
+    ridersList,
+    deliveryPartners,
+    riderEarningStructure,
+    riderPayouts,
+    riderRemittances,
+    riderSlots,
+    carrierSettlements,
+    sopSlaConfig,
+    referralProgramConfig,
+    referralRecords,
+    customerSegments,
+    abandonedCartTracker,
+    whatsAppPaymentSubmissions,
+    chatbotAiSettings,
+    customerChatSessions,
+    storeNotifications,
+    fbaInboundRequests,
+    rbacRoles,
+    rbacAuditLogs,
+    internalStaffApplications,
+    packerLoginOtps,
+    trustProfiles,
+    trustAppeals,
+    shopPerformances,
+    fraudIncidentLogs,
+    transactionRetentionStats,
+  ]);
 
   return (
     <StoreContext.Provider

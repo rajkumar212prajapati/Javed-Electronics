@@ -219,7 +219,7 @@ export const RegulatoryAuditSection: React.FC = () => {
             className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export Inspection Bundle (.JSON)</span>
+            <span>Export Bundle</span>
           </button>
         </div>
       </div>

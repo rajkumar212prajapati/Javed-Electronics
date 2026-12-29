@@ -62,13 +62,13 @@ const SAMPLE_POD_IMAGES = [
 ];
 
 const COMPLIMENT_TAGS = [
-  '⚡ Fast & On-Time',
-  '😊 Polite & Courteous',
-  '📦 Box in Pristine Condition',
-  '🛡️ Safe & Contactless Handover',
-  '📱 Smooth OTP Verification',
-  '💵 Quick Payment Handling',
-  '🗺️ Easily Found Address',
+  'Fast & On-Time',
+  'Polite & Courteous',
+  'Box in Pristine Condition',
+  'Safe & Contactless Handover',
+  'Smooth OTP Verification',
+  'Quick Payment Handling',
+  'Easily Found Address',
 ];
 
 export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModalProps> = ({
@@ -168,9 +168,9 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
   // Step 4: Customer Feedback State
   const [customerRating, setCustomerRating] = useState<number>(5);
   const [selectedTags, setSelectedTags] = useState<string[]>([
-    '⚡ Fast & On-Time',
-    '😊 Polite & Courteous',
-    '📦 Box in Pristine Condition',
+    'Fast & On-Time',
+    'Polite & Courteous',
+    'Box in Pristine Condition',
   ]);
   const [customerComments, setCustomerComments] = useState<string>('');
   const [hoveredStar, setHoveredStar] = useState<number>(0);
@@ -426,15 +426,15 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
   const getRatingLabel = (score: number) => {
     switch (score) {
       case 5:
-        return { emoji: '🌟', text: 'Exceptional & Polite!', color: 'text-amber-500' };
+        return { emoji: '', text: 'Exceptional & Polite!', color: 'text-amber-500' };
       case 4:
-        return { emoji: '😊', text: 'Very Good Delivery', color: 'text-emerald-500' };
+        return { emoji: '', text: 'Very Good Delivery', color: 'text-emerald-500' };
       case 3:
-        return { emoji: '🙂', text: 'Satisfactory', color: 'text-blue-500' };
+        return { emoji: '', text: 'Satisfactory', color: 'text-blue-500' };
       case 2:
-        return { emoji: '😐', text: 'Fair Experience', color: 'text-amber-600' };
+        return { emoji: '', text: 'Fair Experience', color: 'text-amber-600' };
       default:
-        return { emoji: '😞', text: 'Needs Improvement', color: 'text-rose-500' };
+        return { emoji: '', text: 'Needs Improvement', color: 'text-rose-500' };
     }
   };
 
@@ -906,7 +906,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                     className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                   >
                     <Camera className="w-3.5 h-3.5 text-white" />
-                    <span>Customer Denied OTP → Request Store Approval (Compulsory POD)</span>
+                    <span>Request Approval</span>
                   </button>
 
                   <a
@@ -956,9 +956,6 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                     <h4 className="font-bold text-sm text-emerald-900">
                       Step 3: Capture Proof of Delivery (POD) Image
                     </h4>
-                    <p className="text-[11px] text-emerald-800 mt-0.5">
-                      Take a clear photo of the delivered parcel at the customer's doorstep or during handover.
-                    </p>
                   </div>
                 </div>
               )}
@@ -1046,8 +1043,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                         onClick={handleSnapSamplePod}
                         className="w-full sm:w-auto px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200"
                       >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        <span>📸 Snap Quick Doorstep POD</span>
+                        <span>Snap POD</span>
                       </button>
                     </div>
                   </div>
@@ -1110,7 +1106,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                     className="flex-1 py-3 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer text-xs sm:text-sm"
                   >
                     <ShieldCheck className="w-4 h-4" />
-                    <span>Submit Delivery Request to Store (Compulsory POD Attached) →</span>
+                    <span>Submit Request</span>
                   </button>
                 ) : (
                   <button
@@ -1138,7 +1134,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
 
                   <div className="space-y-1">
                     <span className="text-[10px] font-black uppercase tracking-wider text-amber-800 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
-                      OTP Denied by Customer
+                      OTP Denied
                     </span>
                     <h4 className="text-lg font-black text-slate-900 mt-1">
                       Request Submitted
@@ -1153,7 +1149,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                     <div className="flex justify-between items-center pb-2 border-b border-slate-200">
                       <span className="text-slate-500">Status:</span>
                       <span className="font-extrabold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-300">
-                        PENDING STORE APPROVAL ⏳
+                        PENDING STORE APPROVAL
                       </span>
                     </div>
 
@@ -1244,7 +1240,7 @@ export const RiderDeliveryCompletionModal: React.FC<RiderDeliveryCompletionModal
                   onClick={onClose}
                   className="w-full sm:w-auto px-8 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs cursor-pointer shadow-xs transition-colors"
                 >
-                  Return to Active Deliveries
+                  Back to Orders
                 </button>
               </div>
             </div>

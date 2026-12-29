@@ -36,7 +36,7 @@ export const HandwrittenCaptcha: React.FC<HandwrittenCaptchaProps> = ({
   onRefresh,
   error,
   disabled = false,
-  label = 'Human Verification (Type the handwritten text & numbers)',
+  label = 'Verification Code',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -158,18 +158,15 @@ export const HandwrittenCaptcha: React.FC<HandwrittenCaptchaProps> = ({
   return (
     <div className="space-y-2 p-3.5 rounded-xl bg-slate-50 border border-slate-200/90">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-          <Keyboard className="w-3.5 h-3.5 text-slate-600" />
-          <span>{label}</span>
+        <label className="text-xs font-semibold text-slate-800 truncate">
+          {label}
         </label>
         <button
           type="button"
           onClick={onRefresh}
           disabled={disabled}
-          className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:text-blue-800 bg-white px-2 py-1 rounded-lg border border-slate-200 hover:border-blue-300 transition cursor-pointer disabled:opacity-50"
-          title="Generate a new handwritten code"
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-200 hover:border-slate-300 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
         >
-          <RefreshCw className="w-3 h-3" />
           <span>Refresh</span>
         </button>
       </div>
@@ -199,7 +196,7 @@ export const HandwrittenCaptcha: React.FC<HandwrittenCaptchaProps> = ({
             autoCorrect="off"
             spellCheck={false}
             maxLength={10}
-            placeholder="Type characters shown"
+            placeholder="Enter code"
             className={`w-full px-3 py-2.5 text-sm font-mono font-bold tracking-widest bg-white border rounded-xl text-slate-900 focus:outline-none focus:ring-2 transition ${
               error
                 ? 'border-rose-400 focus:ring-rose-500/30 focus:border-rose-500'
@@ -207,9 +204,6 @@ export const HandwrittenCaptcha: React.FC<HandwrittenCaptchaProps> = ({
             }`}
             required
           />
-          <p className="text-[10px] text-slate-500 mt-1">
-            Enter the handwritten letters &amp; numbers using your keyboard.
-          </p>
         </div>
       </div>
 

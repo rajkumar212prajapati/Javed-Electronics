@@ -162,7 +162,7 @@ const MASTER_MENU_HIERARCHY: MainMenuDef[] = [
       {
         id: 'sub_studio_approvals',
         label: 'Studio & approvals',
-        icon: Sparkles,
+        icon: Layers,
         miniMenus: [
           { id: 'ai_assistant', label: 'Catalogue uploader', keywords: ['uploader', 'bulk', 'assistant', 'studio'] },
           { id: 'approvals_queue', label: 'Approvals queue', keywords: ['approval', 'pending', 'moderation', 'review'] },
@@ -402,6 +402,7 @@ export interface AdminSidebarNavProps {
   onSwitchAccount: () => void;
   onLogout: () => void;
   onQuickCreateProduct?: () => void;
+  headerActions?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -464,6 +465,7 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
   onSwitchAccount,
   onLogout,
   onQuickCreateProduct,
+  headerActions,
   children,
 }) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -1270,9 +1272,9 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
       {/* Right Workspace Column */}
       <div className="flex-1 flex flex-col min-w-0 w-full">
         {/* Clean Minimal Top Bar (matching reference screenshot) */}
-        <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200/80 px-3 sm:px-5 flex items-center justify-between gap-3 no-print">
+        <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200/80 px-2.5 sm:px-5 flex items-center justify-between gap-1.5 sm:gap-3 no-print">
           {/* Left: Menu Trigger + Global Search Bar */}
-          <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-xl">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 flex-1 min-w-0 max-w-xl">
             <button
               type="button"
               onClick={() => {
@@ -1289,7 +1291,7 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
             </button>
 
             <div ref={topSearchContainerRef} className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={topSearchInputRef}
                 type="text"
@@ -1300,7 +1302,7 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
                   setTopSearchFocused(true);
                 }}
                 placeholder="Search menus, orders, products..."
-                className="w-full h-9 pl-9 pr-16 rounded-lg bg-[#F7F8F9] hover:bg-slate-50 focus:bg-white border border-slate-200/90 text-xs sm:text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-400 transition-colors"
+                className="w-full min-w-0 h-9 pl-8 sm:pl-9 pr-2 sm:pr-16 rounded-lg bg-[#F7F8F9] hover:bg-slate-50 focus:bg-white border border-slate-200/90 text-xs sm:text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-400 transition-colors"
               />
               {searchQuery ? (
                 <button
@@ -1434,17 +1436,41 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
               </div>
             )}
 
+            {headerActions}
+
+            {authorizedMap.has(activeTab) && (
+              <button
+                type="button"
+                onClick={() => togglePinModule(activeTab)}
+                aria-pressed={isActiveModulePinned}
+                aria-label={isActiveModulePinned ? 'Unpin module' : 'Pin module'}
+                title={isActiveModulePinned ? 'Unpin module' : 'Pin module'}
+                className={`h-9 w-9 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  isActiveModulePinned
+                    ? 'bg-[#E6EFEA] border-[#0F7652]/35 text-[#0F5A3F] hover:bg-[#DAE7E0]'
+                    : 'bg-white border-slate-200/90 text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                {isActiveModulePinned ? (
+                  <PinOff className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Pin className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+            )}
+
             {/* Primary "+ New" Dropdown */}
             {quickNewActions.length > 0 && (
               <div ref={newMenuRef} className="relative">
                 <button
                   type="button"
                   onClick={() => setNewMenuOpen((o) => !o)}
-                  className="h-9 px-3 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  aria-label="Create new"
+                  className="h-9 px-2.5 sm:px-3 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>New</span>
-                  <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">New</span>
+                  <ChevronDown className="hidden sm:inline w-3.5 h-3.5 opacity-80" />
                 </button>
                 {newMenuOpen && (
                   <div className="absolute right-0 top-full mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50">
@@ -1621,57 +1647,8 @@ export const AdminSidebarNav: React.FC<AdminSidebarNavProps> = ({
           </div>
         </header>
 
-        {/* Main Content Area with Clean Breadcrumb */}
+        {/* Main Content Area */}
         <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-5 min-w-0 box-border">
-          {activePath && (
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 no-print">
-              <nav
-                aria-label="Breadcrumb"
-                className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 min-w-0"
-              >
-                <span>{portalSubtitle}</span>
-                <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
-                <span>{activePath.main.label}</span>
-                <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
-                <span className={activePath.mini ? 'text-slate-500' : 'text-slate-900 font-medium'}>
-                  {activePath.sub.label}
-                </span>
-                {activePath.mini && (
-                  <>
-                    <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
-                    <span className="text-slate-900 font-medium">{activePath.mini.label}</span>
-                  </>
-                )}
-              </nav>
-
-              {authorizedMap.has(activeTab) && (
-                <button
-                  type="button"
-                  onClick={() => togglePinModule(activeTab)}
-                  aria-pressed={isActiveModulePinned}
-                  title={isActiveModulePinned ? 'Unpin this module from favorites' : 'Pin this module as favorite'}
-                  className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-[11.5px] font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-                    isActiveModulePinned
-                      ? 'bg-[#E6EFEA] border-[#0F7652]/35 text-[#0F5A3F] hover:bg-[#DAE7E0]'
-                      : 'bg-white border-slate-200/90 text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  {isActiveModulePinned ? (
-                    <>
-                      <PinOff className="w-3.5 h-3.5 shrink-0" />
-                      <span>Pinned</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pin className="w-3.5 h-3.5 shrink-0" />
-                      <span>Pin module</span>
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-          )}
-
           {/* Pinned Favorites & Recently Used Module History Bar */}
           {(pinnedModules.length > 0 || recentModules.length > 0) && (
             <div

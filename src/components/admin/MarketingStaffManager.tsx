@@ -48,7 +48,7 @@ const MARKETING_MODULES: {
     key: 'saleAndFestiveCampaigns',
     label: 'Sale & Festive Campaigns',
     shortLabel: 'Festive Campaigns',
-    icon: <Sparkles className="w-3.5 h-3.5 text-amber-500" />,
+    icon: null,
   },
   {
     key: 'promotionSaleAndJeAssured',
@@ -318,9 +318,6 @@ URL: ${window.location.origin}`;
             <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 mt-1">
               StudioOS Staff &amp; Customer Executives
             </h2>
-            <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-              Create Customer Executives for live AI Chatbot handoffs, plus operators for MahaSale slots, Festive Campaigns, Homepage Builder, SEO, Branding, Bulk Discounts, Coupons &amp; Referrals.
-            </p>
           </div>
 
           {canManageTeam && (
@@ -398,9 +395,6 @@ URL: ${window.location.origin}`;
               <ShieldCheck className="w-4 h-4 text-indigo-600" />
               <span>StudioOS Main Users ({portalManagers.length})</span>
             </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              StudioOS Main Users created by Super Admin have unrestricted access to all growth modules, AI Chatbot Training, and Customer Executive governance.
-            </p>
           </div>
         </div>
 

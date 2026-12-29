@@ -366,7 +366,7 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   {
     id: 'store_supervisor',
     name: 'Store Supervisor',
-    description: 'Branch-isolated floor supervisor authorized for packing exception overrides and counter handover.',
+    description: 'Store staff supervising floor operations, store inventory, orders, and counter POS sales (no WMS access).',
     department: 'store',
     allowedDepartments: ['store'],
     isSystem: true,
@@ -374,7 +374,7 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
     permissions: {
       orders: ['view', 'accept', 'reject', 'assign', 'process', 'override'],
       inventory: ['view', 'edit'],
-      warehouse_wms: ['view', 'assign', 'process', 'override'],
+      pos: ['view', 'create'],
     },
     createdAt: NOW_SEED,
     updatedAt: NOW_SEED,
@@ -383,15 +383,14 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   {
     id: 'store_packer',
     name: 'Store Packer',
-    description: 'Branch-isolated packer restricted to assigned packing tasks and barcode verification.',
+    description: 'Store staff handling packing tasks, store inventory lookup, and order verification (no WMS access).',
     department: 'store',
     allowedDepartments: ['store'],
     isSystem: true,
     isActive: true,
     permissions: {
       orders: ['view'],
-      inventory: ['view'],
-      warehouse_wms: ['view', 'accept', 'process'],
+      inventory: ['view', 'edit'],
     },
     createdAt: NOW_SEED,
     updatedAt: NOW_SEED,
@@ -400,14 +399,15 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   {
     id: 'store_counter_staff',
     name: 'Store Counter Staff',
-    description: 'Branch-isolated counter staff handling handover verification, consolidation scans, and rider dispatch.',
+    description: 'Store staff handling counter POS sales, store inventory updates, handover verification, and rider dispatch (no WMS access).',
     department: 'store',
     allowedDepartments: ['store'],
     isSystem: true,
     isActive: true,
     permissions: {
       orders: ['view', 'accept', 'reject', 'process'],
-      warehouse_wms: ['view'],
+      inventory: ['view', 'edit'],
+      pos: ['view', 'create'],
     },
     createdAt: NOW_SEED,
     updatedAt: NOW_SEED,
@@ -416,7 +416,7 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   {
     id: 'warehouse_manager',
     name: 'Warehouse Manager',
-    description: 'Warehouse-scoped manager for inventory, FEFO batches, picklists, and packing governance.',
+    description: 'Warehouse manager overseeing manpower, picklists, and WMS operations. No POS access; staff salary managed by HR.',
     department: 'warehouse',
     allowedDepartments: ['warehouse'],
     isSystem: true,
@@ -432,8 +432,8 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   },
   {
     id: 'warehouse_operator',
-    name: 'Warehouse Operator',
-    description: 'Warehouse floor operator restricted to assigned picklists, putaway, and packing tasks.',
+    name: 'Warehouse Manpower',
+    description: 'Warehouse manpower executing picklists, putaway, and packing tasks under Warehouse Manager. No POS access; salary managed by HR.',
     department: 'warehouse',
     allowedDepartments: ['warehouse'],
     isSystem: true,
@@ -621,7 +621,7 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   {
     id: 'store_manager',
     name: 'Store Manager',
-    description: 'Branch manager strictly isolated to assigned store outlet orders, POS, inventory, and store payouts view.',
+    description: 'Store staff managing assigned outlet orders, POS counter sales, store inventory, and TAT/SOP payouts (no WMS access).',
     department: 'store',
     allowedDepartments: ['store'],
     isSystem: true,
@@ -633,7 +633,6 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
       pos: ['view', 'create', 'edit', 'approve', 'manage'],
       catalogue: ['view', 'create', 'edit', 'import', 'export'],
       inventory: ['view', 'create', 'edit', 'manage', 'export'],
-      warehouse_wms: ['view', 'create', 'edit', 'assign', 'manage'],
       dispatch: ['view', 'assign'],
       finance: ['view'], // Read-only store payout visibility, no global finance mutations
       marketing_studio: ['view'],
@@ -646,8 +645,8 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   },
   {
     id: 'outlet_owner',
-    name: 'Outlet Franchise Owner',
-    description: 'Branch owner scoped strictly to their assigned franchise outlet operations and payout statements.',
+    name: 'Store Owner',
+    description: 'Store owner scoped to assigned outlet POS, store inventory, orders, and payout settlement after successful delivery per TAT & SOP (no WMS access).',
     department: 'store',
     allowedDepartments: ['store'],
     isSystem: true,
@@ -754,13 +753,13 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   {
     id: 'pos_user',
     name: 'POS Counter User',
-    description: 'Dedicated store-locked POS terminal cashier; cannot access Admin, Finance, or other branches.',
+    description: 'Store counter sales only (0% admin commission). Cannot create products, edit prices, edit inventory manually, or access WMS.',
     department: 'store',
     allowedDepartments: ['store'],
     isSystem: true,
     isActive: true,
     permissions: {
-      pos: ['view', 'create', 'edit'],
+      pos: ['view', 'create'],
     },
     createdAt: NOW_SEED,
     updatedAt: NOW_SEED,
@@ -818,9 +817,9 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   {
     id: 'inventory_manager',
     name: 'Inventory Manager',
-    description: 'Branch inventory controller for stock levels, barcodes, and inter-store stock transfers.',
+    description: 'Manages warehouse inventory, stock levels, barcodes, and inter-facility transfers (no POS access).',
     department: 'warehouse',
-    allowedDepartments: ['warehouse', 'store'],
+    allowedDepartments: ['warehouse'],
     isSystem: true,
     isActive: true,
     permissions: {
@@ -1091,7 +1090,7 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   {
     id: 'hr_manager',
     name: 'HR Manager',
-    description: 'Human resources and shift attendance manager; strictly isolated from financial administration.',
+    description: 'Manages human resources, shift attendance, and warehouse staff salary & payroll processing.',
     department: 'hr',
     allowedDepartments: ['hr'],
     isSystem: true,
@@ -1107,7 +1106,7 @@ export const DEFAULT_RBAC_ROLES: RbacRoleDefinition[] = [
   {
     id: 'hr_staff',
     name: 'HR Staff',
-    description: 'Human resources executive able to search employee profiles, verify KYC uploads, and initiate two-step transfer requests without final approval privileges.',
+    description: 'HR executive managing employee profiles, KYC verification, transfer requests, and warehouse staff salary records.',
     department: 'hr',
     allowedDepartments: ['hr'],
     isSystem: true,

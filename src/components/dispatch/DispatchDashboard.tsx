@@ -251,7 +251,6 @@ export const DispatchDashboard: React.FC = () => {
               }
               className="px-3.5 py-2 rounded-lg bg-[#0F7652] hover:bg-[#0D6546] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <Sparkles className="w-3.5 h-3.5" />
               <span>{isAutoAssignEnabled ? 'Auto-Assign Packed Orders' : 'Auto-Assign Disabled'}</span>
             </button>
             <button
@@ -270,12 +269,8 @@ export const DispatchDashboard: React.FC = () => {
           <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
             <div className="min-w-0">
               <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <span>Auto-Assign Rider Mode</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Automatically assign ready orders to online riders (OTP asked at handover).
-              </p>
             </div>
             <button
               type="button"
@@ -315,9 +310,6 @@ export const DispatchDashboard: React.FC = () => {
                 <UserPlus className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                 <span>Manual Rider Assign Mode</span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Allow staff to manually pick and assign a rider before requesting handover OTP.
-              </p>
             </div>
             <button
               type="button"
@@ -753,9 +745,6 @@ export const DispatchDashboard: React.FC = () => {
             <h2 className="text-sm font-bold text-slate-900">
               Pending Rider RTO Requests ({pendingRtoOrders.length})
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Approve return-to-origin or reject and instruct the rider to re-attempt delivery.
-            </p>
           </div>
           {pendingRtoOrders.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500">
@@ -820,9 +809,6 @@ export const DispatchDashboard: React.FC = () => {
             <h2 className="text-sm font-bold text-slate-900">
               Pending Seller Delivery Requests ({pendingSellerDeliveryOrders.length})
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Marketplace sellers request confirmation here after courier delivery. Verify AWB / tracking link before marking Delivered.
-            </p>
           </div>
           {pendingSellerDeliveryOrders.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500">
@@ -952,9 +938,6 @@ export const DispatchDashboard: React.FC = () => {
                 <h2 className="text-sm font-bold text-slate-900">
                   Add Dispatch Manager / Staff Login
                 </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  All staff &amp; manager accounts require <strong>Super Admin Approval</strong> before login is activated.
-                </p>
               </div>
             </div>
 
@@ -980,9 +963,6 @@ export const DispatchDashboard: React.FC = () => {
                 <h3 className="text-sm font-bold text-slate-900">
                   Dispatch Department Accounts ({dispatchTeamAccounts.length})
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Use Operational Login with email &amp; password once approved by Super Admin.
-                </p>
               </div>
               <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-bold">
                 Admin Approval Enforced

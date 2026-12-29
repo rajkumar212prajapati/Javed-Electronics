@@ -258,9 +258,6 @@ export const DeliveryZoneManager: React.FC = () => {
         <h2 className="text-base font-bold text-slate-900">
           Super Admin Only — Delivery Boundaries & Pincode Controls
         </h2>
-        <p className="text-xs text-slate-500 max-w-md mx-auto">
-          Delivery polygon boundaries, geofence uploads, and serviceable delivery zones can only be created or modified by Super Admin.
-        </p>
       </div>
     );
   }
@@ -641,9 +638,6 @@ export const DeliveryZoneManager: React.FC = () => {
                 {editingZone ? `Edit Delivery Zone: PIN ${editingZone.pincode}` : 'Add Serviceable Pincode & Area'}
               </h3>
             </div>
-            <p className="text-xs text-slate-500 mb-5 leading-relaxed">
-              Define the PIN code, covered localities, and assign whether orders are dispatched by <strong>Any Store</strong> or a <strong>specific store outlet</strong>.
-            </p>
 
             <form onSubmit={handleSubmitForm} className="space-y-4 text-xs">
               {/* Row 1: Pincode & Store Scope */}

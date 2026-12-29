@@ -96,9 +96,6 @@ export const WarrantyPolicyFormSection: React.FC<WarrantyPolicyFormSectionProps>
             <h2 className="text-sm font-extrabold text-slate-900">
               Warranty, Return Policy &amp; Open-Box Delivery Rules
             </h2>
-            <p className="text-[11px] text-slate-500">
-              Warranty status, claim method, service center details, and return eligibility automatically appear in the product description.
-            </p>
           </div>
         </div>
 
@@ -482,7 +479,6 @@ export const WarrantyPolicyFormSection: React.FC<WarrantyPolicyFormSectionProps>
                 onClick={onSyncNowToDescription}
                 className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
               >
-                <Sparkles className="w-3 h-3" />
                 <span>Sync to Description Now</span>
               </button>
             )}

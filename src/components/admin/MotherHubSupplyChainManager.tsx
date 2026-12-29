@@ -3147,9 +3147,6 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
                 <h2 className="text-sm font-bold text-slate-900">
                   HubOS Packers {myMotherHub ? `— ${myMotherHub.shortName}` : ''}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Create and manage packers dedicated to HubOS PO picking, FBA receiving &amp; pallet putaway.
-                </p>
               </div>
               <button
                 type="button"
@@ -3783,7 +3780,6 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">B2B Brand Distributors & Wholesalers</h2>
-                <p className="text-xs text-slate-500">Authorized external vendor accounts</p>
               </div>
               <div className="flex items-center gap-2">
                 {selectedDealerIds.length > 0 && (
@@ -3933,7 +3929,6 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Inbound Shipments Arrived at Dock</h2>
-                <p className="text-xs text-slate-500">QC verification, GRN issuance, and automated stock receipt</p>
               </div>
 
               {scopedPOs.filter((p) => p.status === 'dispatched').length > 1 && (
@@ -4045,7 +4040,6 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Financial Settlements & Reconciliation</h2>
-                <p className="text-xs text-slate-500">Accounts payable to Mother Hub and B2B Dealers</p>
               </div>
 
               {selectedUnpaidPoIds.length > 0 && (
@@ -4210,9 +4204,6 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">HubOS &amp; B2B Staff Logins</h2>
-                <p className="text-xs text-slate-500">
-                  Admin manages username and password credentials for HubOS Admins, HubOS Operators, B2B Dealer Admins, and Dealer Staff.
-                </p>
               </div>
               <button
                 type="button"
@@ -5464,7 +5455,7 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
                   type="submit"
                   className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-lg cursor-pointer"
                 >
-                  Issue GRN & Update Inventory
+                  Issue GRN
                 </button>
               </div>
             </form>
@@ -5498,7 +5489,6 @@ export const MotherHubSupplyChainManager: React.FC<MotherHubSupplyChainManagerPr
               <div className="border-b border-slate-200 pb-3 flex justify-between items-start">
                 <div>
                   <h4 className="font-bold text-sm">JAVED ELECTRONICS PRIVATE LIMITED</h4>
-                  <p className="text-[11px] text-slate-500">Central Distribution & Supply Chain</p>
                 </div>
                 <div className="text-right font-mono font-bold">
                   {showPrintVoucherModal.settlementDetails?.settlementVoucherNo || showPrintVoucherModal.id}

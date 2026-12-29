@@ -1304,7 +1304,6 @@ export const ComplianceGovernancePanels: React.FC<ComplianceGovernancePanelsProp
             onClick={() => void handleRunLiveCatalogScan()}
             className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5" />
             <span>{scannerBusy ? 'Scanning...' : 'Scan Live Product Catalog'}</span>
           </button>
         </div>

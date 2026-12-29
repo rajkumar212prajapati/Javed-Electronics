@@ -776,9 +776,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               <h1 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
                 DB π SAP Partner
               </h1>
-              <p className="text-xs text-slate-500 truncate">
-                Operational Login &amp; Partner Registration Directory
-              </p>
             </div>
           </div>
 
@@ -833,9 +830,6 @@ export const DbSapPartnerPortal: React.FC = () => {
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900">Operational Employee Registration &amp; KYC</h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Register personal details, requested working location, KYC documents, and bank payout proof. Official role &amp; access are assigned by HR/Admin during approval.
-              </p>
             </div>
           </div>
           <button
@@ -868,9 +862,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Super Admin Login</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Master console, settings, outlets &amp; approvals
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900 group-hover:underline">
                 <LogIn className="w-3.5 h-3.5" />
@@ -888,9 +879,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Store Manager Login</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Orders, store stock, billing &amp; branch dispatch
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 group-hover:underline">
                 <LogIn className="w-3.5 h-3.5" />
@@ -908,9 +896,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Catalogue Manager Login</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Category approvals, SKU catalogue &amp; pricing
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 group-hover:underline">
                 <LogIn className="w-3.5 h-3.5" />
@@ -938,9 +923,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">POS Counter Terminal</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Walk-in billing, counter pickup &amp; GST receipts (POS User Login required)
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 group-hover:underline">
                 {isAuthenticated &&
@@ -968,9 +950,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">StudioOS Portal</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  MahaSale, Campaigns, Homepage CMS, SEO, Theme, Bulk Discounts, Coupons &amp; Executive Chat
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 group-hover:underline">
                 <LogIn className="w-3.5 h-3.5" />
@@ -1000,9 +979,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Packer Login (Mobile + OTP)</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  FullfilmentOS &amp; HubOS packer login with Desk OTP
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 group-hover:underline">
                 <LogIn className="w-3.5 h-3.5" />
@@ -1020,9 +996,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">New Packer Registration</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Onboard COCO Store or HubOS packer with KYC docs
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 group-hover:underline">
                 <UserPlus className="w-3.5 h-3.5" />
@@ -1040,9 +1013,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">FullfilmentOS</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  COCO Store Supervisor desk, picklists, bin floor map &amp; OTP verification
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900 group-hover:underline">
                 <span>Open FullfilmentOS</span>
@@ -1072,9 +1042,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">HubOS Login</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  FBA receiving, Auto-GRN, Pallet putaway &amp; PO fulfillment
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 group-hover:underline">
                 <LogIn className="w-3.5 h-3.5" />
@@ -1092,9 +1059,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">HubOS Registration</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Register new HubOS central facility &amp; admin credentials
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 group-hover:underline">
                 <UserPlus className="w-3.5 h-3.5" />
@@ -1112,9 +1076,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">B2B Dealer Login</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Distributor procurement, PO acceptance &amp; billing
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-violet-700 group-hover:underline">
                 <LogIn className="w-3.5 h-3.5" />
@@ -1132,9 +1093,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">B2B Dealer Registration</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Onboard authorized brand distributor or B2B dealer
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-violet-700 group-hover:underline">
                 <UserPlus className="w-3.5 h-3.5" />
@@ -1164,9 +1122,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Delivery Rider Login</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Assigned deliveries, route map, COD &amp; POD
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 group-hover:underline">
                 <LogIn className="w-3.5 h-3.5" />
@@ -1184,9 +1139,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">New Rider Registration</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Register delivery partner with vehicle, KYC &amp; bank
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 group-hover:underline">
                 <UserPlus className="w-3.5 h-3.5" />
@@ -1204,9 +1156,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Store Partner Registration</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Apply for COCO / FOCO / FOFO franchise store onboarding
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 group-hover:underline">
                 <UserPlus className="w-3.5 h-3.5" />
@@ -1224,9 +1173,6 @@ export const DbSapPartnerPortal: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Seller / Vendor Registration</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Register marketplace seller or brand supplier account
-                </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-800 group-hover:underline">
                 <UserPlus className="w-3.5 h-3.5" />

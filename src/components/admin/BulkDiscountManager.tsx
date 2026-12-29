@@ -318,31 +318,18 @@ export const BulkDiscountManager: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Banner & Action Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-indigo-100 text-indigo-700 rounded-2xl shrink-0">
-              <Percent className="w-6 h-6 text-indigo-600" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-                  Bulk Order Discounts & Tiered Rules
-                </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  {metrics.activeRules} Active Rules
-                </span>
-                <span className="px-2.5 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  Volume Engine Enabled
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Configure progressive quantity brackets, B2B wholesale pricing slabs, and cart milestone discounts with live storefront calculations.
-              </p>
-            </div>
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight truncate">
+              Bulk Discounts
+            </h2>
+            <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700 whitespace-nowrap shrink-0">
+              {metrics.activeRules} Active
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => {
                 void confirmAction({
@@ -358,19 +345,16 @@ export const BulkDiscountManager: React.FC = () => {
                   },
                 });
               }}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold border border-slate-300 transition-colors cursor-pointer"
-              title="Reset all rules to factory templates"
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset Presets</span>
+              Reset
             </button>
 
             <button
               onClick={handleOpenCreateModal}
-              className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+              className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition-all shadow-xs cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
-              <span>Create Bulk Rule</span>
+              + New Rule
             </button>
           </div>
         </div>
@@ -399,53 +383,40 @@ export const BulkDiscountManager: React.FC = () => {
         )}
 
         {/* 4 KPI Metrics Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mt-6">
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Active Bulk Rules
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block truncate">
+              Active Rules
             </span>
-            <div className="text-xl sm:text-2xl font-extrabold text-slate-900 font-mono mt-1">
+            <div className="text-xl font-extrabold text-slate-900 font-mono mt-1 truncate">
               {metrics.activeRules} <span className="text-xs text-slate-400 font-sans">/ {metrics.totalRules}</span>
             </div>
-            <div className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1 mt-1">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Evaluated live in cart</span>
-            </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block truncate">
               Orders Benefited
             </span>
-            <div className="text-xl sm:text-2xl font-extrabold text-blue-700 font-mono mt-1">
+            <div className="text-xl font-extrabold text-blue-700 font-mono mt-1 truncate">
               {metrics.totalTimesApplied}
             </div>
-            <div className="text-[11px] text-slate-500 mt-1">
-              Volume orders processed
-            </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block truncate">
               Customer Savings
             </span>
-            <div className="text-xl sm:text-2xl font-extrabold text-emerald-700 font-mono mt-1">
+            <div className="text-xl font-extrabold text-emerald-700 font-mono mt-1 truncate">
               {formatINR(metrics.totalSavingsGranted)}
-            </div>
-            <div className="text-[11px] text-emerald-600 font-semibold mt-1">
-              Granted via bulk tiers
             </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Avg Savings / Order
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block truncate">
+              Avg / Order
             </span>
-            <div className="text-xl sm:text-2xl font-extrabold text-indigo-700 font-mono mt-1">
+            <div className="text-xl font-extrabold text-indigo-700 font-mono mt-1 truncate">
               {formatINR(metrics.avgSavingsPerOrder)}
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1">
-              Per bulk qualified order
             </div>
           </div>
         </div>
@@ -530,9 +501,6 @@ export const BulkDiscountManager: React.FC = () => {
               <Percent className="w-6 h-6" />
             </div>
             <h4 className="text-sm font-bold text-slate-800">No Bulk Discount Rules Found</h4>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              No rules match your active filters. Create a new volume rule or reset to pre-configured store templates.
-            </p>
             <button
               onClick={handleOpenCreateModal}
               className="px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold"
@@ -553,56 +521,44 @@ export const BulkDiscountManager: React.FC = () => {
                     : 'border-slate-200 bg-slate-50/70 opacity-75'
                 }`}
               >
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div className="space-y-1.5 flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-extrabold text-sm sm:text-base text-slate-900">
-                        {rule.name}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                    <span
+                      className="font-bold text-sm text-slate-900 truncate whitespace-nowrap"
+                      title={rule.name}
+                    >
+                      {rule.name}
+                    </span>
+
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase whitespace-nowrap shrink-0 ${
+                        rule.isActive
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {rule.isActive ? 'Active' : 'Paused'}
+                    </span>
+
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 capitalize whitespace-nowrap shrink-0 max-w-[160px] truncate">
+                      {rule.targetType === 'entire_order'
+                        ? 'Storewide'
+                        : rule.targetType === 'category'
+                        ? rule.targetCategoryId?.replace(/_/g, ' ')
+                        : rule.targetProductName || 'Selected'}
+                    </span>
+
+                    {rule.applicableToCustomerType === 'b2b_only' && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 whitespace-nowrap shrink-0">
+                        B2B Only
                       </span>
+                    )}
 
-                      {/* Active Status Badge */}
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                          rule.isActive
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {rule.isActive ? 'Active' : 'Paused'}
+                    {rule.stackWithCoupons && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 whitespace-nowrap shrink-0">
+                        Stackable
                       </span>
-
-                      {/* Target Scope Badge */}
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 capitalize flex items-center gap-1">
-                        {rule.targetType === 'entire_order' && <ShoppingBag className="w-3 h-3" />}
-                        {rule.targetType === 'category' && <Layers className="w-3 h-3" />}
-                        {rule.targetType === 'product' && <Package className="w-3 h-3" />}
-                        <span>
-                          {rule.targetType === 'entire_order'
-                            ? 'Storewide'
-                            : rule.targetType === 'category'
-                            ? `Category: ${rule.targetCategoryId?.replace(/_/g, ' ')}`
-                            : `Product: ${rule.targetProductName || 'Selected'}`}
-                        </span>
-                      </span>
-
-                      {/* Customer Type Badge */}
-                      {rule.applicableToCustomerType === 'b2b_only' && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1">
-                          <Building2 className="w-3 h-3" />
-                          <span>B2B ITC Customers Only</span>
-                        </span>
-                      )}
-
-                      {rule.stackWithCoupons && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                          Stacks with Coupons
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
-                      {rule.description}
-                    </p>
+                    )}
                   </div>
 
                   {/* Quick Toggle & Edit Actions */}
@@ -664,9 +620,8 @@ export const BulkDiscountManager: React.FC = () => {
 
                 {/* Slabs / Progressive Tiers Visualization */}
                 <div className="pt-2 border-t border-slate-100">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-                    <Tag className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Configured Volume Discount Tiers</span>
+                  <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5 truncate">
+                    Tiers
                   </div>
 
                   {hasTiers ? (
@@ -719,22 +674,15 @@ export const BulkDiscountManager: React.FC = () => {
                   )}
                 </div>
 
-                {/* Footer Analytics & Timestamps */}
-                <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 flex-wrap gap-2">
-                  <div className="flex items-center gap-3">
-                    <span className="flex items-center gap-1 text-slate-600 font-semibold">
-                      <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
-                      <span>{rule.timesApplied || 0} times applied</span>
-                    </span>
-                    <span>•</span>
-                    <span className="text-slate-600">
-                      Savings granted: <strong className="text-emerald-700 font-mono">{formatINR(rule.totalSavingsGranted || 0)}</strong>
+                {/* Footer Analytics */}
+                <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-100 gap-2 whitespace-nowrap">
+                  <div className="flex items-center gap-2 truncate">
+                    <span className="font-semibold text-slate-700">{rule.timesApplied || 0} used</span>
+                    <span>·</span>
+                    <span>
+                      Saved <strong className="text-emerald-700 font-mono">{formatINR(rule.totalSavingsGranted || 0)}</strong>
                     </span>
                   </div>
-
-                  <span className="font-mono text-[10px]">
-                    ID: {rule.id}
-                  </span>
                 </div>
               </div>
             );
@@ -752,9 +700,6 @@ export const BulkDiscountManager: React.FC = () => {
                 <h3 className="text-base font-bold text-slate-900">
                   {editingRuleId ? 'Edit Bulk Discount Rule' : 'Create New Bulk Discount Rule'}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Configure volume pricing slabs, thresholds, and customer constraints.
-                </p>
               </div>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -767,9 +712,8 @@ export const BulkDiscountManager: React.FC = () => {
             {/* Quick Templates Toolbar (Only when creating new) */}
             {!editingRuleId && (
               <div className="bg-indigo-50/70 border-b border-indigo-100 p-3 flex items-center justify-between gap-2 overflow-x-auto text-xs shrink-0">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900 shrink-0 flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Load Preset:</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900 shrink-0 whitespace-nowrap">
+                  Presets:
                 </span>
                 <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
                   <button

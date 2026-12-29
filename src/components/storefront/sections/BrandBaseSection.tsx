@@ -76,7 +76,7 @@ export const BrandBaseSection: React.FC = () => {
             <button
               type="button"
               onClick={() => setSelectedBrand('all')}
-              className="text-xs font-bold text-rose-600 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1 rounded-xl flex items-center gap-1 cursor-pointer transition-colors"
+              className="text-xs font-bold text-rose-600 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1 rounded-xl flex items-center gap-1 cursor-pointer clickable-shadow"
             >
               <span>{selectedBrand}</span>
               <X className="w-3.5 h-3.5" />
@@ -86,7 +86,7 @@ export const BrandBaseSection: React.FC = () => {
 
         {/* Slidable Brands Carousel */}
         <div
-          className="flex items-stretch gap-2.5 sm:gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth scrollbar-none pb-1"
+          className="flex items-stretch gap-2.5 sm:gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth scrollbar-none pt-0.5 pb-2 px-0.5"
         >
           {mergedBrands.map((brand) => {
             const isSelected = selectedBrand.toLowerCase() === brand.name.toLowerCase();
@@ -103,13 +103,13 @@ export const BrandBaseSection: React.FC = () => {
                 key={brand.id}
                 type="button"
                 onClick={() => handleSelectBrand(brand.name)}
-                className={`group w-[118px] sm:w-[142px] shrink-0 snap-start rounded-xl p-2.5 flex flex-col items-center justify-center transition-colors cursor-pointer border text-center select-none ${
+                className={`group w-[118px] sm:w-[142px] shrink-0 snap-start rounded-xl p-2.5 flex flex-col items-center justify-center cursor-pointer border text-center select-none clickable-shadow ${
                   isSelected
-                    ? 'bg-slate-900 border-slate-900 text-white'
+                    ? 'bg-slate-900 border-slate-900 text-white shadow-md'
                     : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-900 hover:border-slate-300'
                 }`}
               >
-                <div className="w-12 h-12 sm:w-14 sm:h-14 mx-auto rounded-lg bg-slate-100 overflow-hidden flex items-center justify-center mb-2">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 mx-auto rounded-lg bg-slate-100 overflow-hidden flex items-center justify-center mb-2 shadow-inner">
                   {brandImg ? (
                     <img
                       src={brandImg}

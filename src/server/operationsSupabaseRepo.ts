@@ -19,7 +19,7 @@ export type OpsPersistenceMode = 'supabase' | 'local';
 
 type TableStrategy =
   | { kind: 'direct'; table: string; idField?: string }
-  | { kind: 'typed'; table: string; recordType: string; scopeCol?: 'warehouse_id' | 'hub_id' | 'outlet_id' | 'branch_id'; scopeField?: string };
+  | { kind: 'typed'; table: string; recordType: string; scopeCol?: 'warehouse_id' | 'hub_id' | 'outlet_id' | 'branch_id' | 'scope_id'; scopeField?: string };
 
 export const OPS_COLLECTIONS = {
   // Stores / Outlets & Marketplace Sellers
@@ -66,6 +66,76 @@ export const OPS_COLLECTIONS = {
   productReviews: { kind: 'typed', table: 'commerce_records', recordType: 'product_reviews' },
   financialLedger: { kind: 'typed', table: 'commerce_records', recordType: 'financial_ledger', scopeCol: 'branch_id', scopeField: 'outletId' },
   payoutItems: { kind: 'typed', table: 'commerce_records', recordType: 'payout_items', scopeCol: 'branch_id', scopeField: 'outletId' },
+
+  // Service Store
+  serviceCategories: { kind: 'typed', table: 'app_module_records', recordType: 'service_categories' },
+  serviceListings: { kind: 'typed', table: 'app_module_records', recordType: 'service_listings', scopeCol: 'scope_id', scopeField: 'categoryId' },
+  serviceRequests: { kind: 'typed', table: 'app_module_records', recordType: 'service_requests', scopeCol: 'scope_id', scopeField: 'customerId' },
+
+  // Homepage & Promotions
+  homepageSettings: { kind: 'typed', table: 'app_module_records', recordType: 'homepage_settings' },
+  promotionalPages: { kind: 'typed', table: 'app_module_records', recordType: 'promotional_pages' },
+  promotionTypes: { kind: 'typed', table: 'app_module_records', recordType: 'promotion_types' },
+  promotionSlots: { kind: 'typed', table: 'app_module_records', recordType: 'promotion_slots' },
+  storeSlotProductBanners: { kind: 'typed', table: 'app_module_records', recordType: 'store_slot_product_banners', scopeCol: 'scope_id', scopeField: 'slotId' },
+  storePromotionRequests: { kind: 'typed', table: 'app_module_records', recordType: 'store_promotion_requests', scopeCol: 'scope_id', scopeField: 'storeId' },
+  mahaSaleParticipations: { kind: 'typed', table: 'app_module_records', recordType: 'maha_sale_participations', scopeCol: 'scope_id', scopeField: 'storeId' },
+  mahaSaleSlots: { kind: 'typed', table: 'app_module_records', recordType: 'maha_sale_slots' },
+  campaigns: { kind: 'typed', table: 'app_module_records', recordType: 'campaigns' },
+  festivalCampaigns: { kind: 'typed', table: 'app_module_records', recordType: 'festival_campaigns' },
+
+  // Combos, Rules & Store Config
+  buyTogetherCombos: { kind: 'typed', table: 'app_module_records', recordType: 'buy_together_combos' },
+  smartSuggestionRules: { kind: 'typed', table: 'app_module_records', recordType: 'smart_suggestion_rules' },
+  bulkDiscountRules: { kind: 'typed', table: 'app_module_records', recordType: 'bulk_discount_rules' },
+  categoryReturnPolicies: { kind: 'typed', table: 'app_module_records', recordType: 'category_return_policies' },
+  businessRules: { kind: 'typed', table: 'app_module_records', recordType: 'business_rules' },
+  businessCategories: { kind: 'typed', table: 'app_module_records', recordType: 'business_categories' },
+  deliveryZones: { kind: 'typed', table: 'app_module_records', recordType: 'delivery_zones' },
+  jeAssuredSopConfig: { kind: 'typed', table: 'app_module_records', recordType: 'je_assured_sop_config' },
+  storeDiscountGuardrails: { kind: 'typed', table: 'app_module_records', recordType: 'store_discount_guardrails' },
+  storeCatalogueCostOverrides: { kind: 'typed', table: 'app_module_records', recordType: 'store_catalogue_cost_overrides' },
+  platformDocuments: { kind: 'typed', table: 'app_module_records', recordType: 'platform_documents' },
+  settings: { kind: 'typed', table: 'app_module_records', recordType: 'store_settings' },
+
+  // Payments, Wallets & POS (Admin-only)
+  paymentGateways: { kind: 'typed', table: 'app_module_records', recordType: 'payment_gateways' },
+  paymentTransactions: { kind: 'typed', table: 'app_module_records', recordType: 'payment_transactions', scopeCol: 'scope_id', scopeField: 'orderId' },
+  paymentGatewayAuditLogs: { kind: 'typed', table: 'app_module_records', recordType: 'payment_gateway_audit_logs' },
+  jeCashTransactions: { kind: 'typed', table: 'app_module_records', recordType: 'je_cash_transactions', scopeCol: 'scope_id', scopeField: 'userId' },
+  posStaffMembers: { kind: 'typed', table: 'app_module_records', recordType: 'pos_staff_members', scopeCol: 'scope_id', scopeField: 'outletId' },
+
+  // Delivery Riders & SLA (Admin-only)
+  ridersList: { kind: 'typed', table: 'app_module_records', recordType: 'inhouse_riders', scopeCol: 'scope_id', scopeField: 'outletId' },
+  deliveryPartners: { kind: 'typed', table: 'app_module_records', recordType: 'delivery_partners' },
+  riderEarningStructure: { kind: 'typed', table: 'app_module_records', recordType: 'rider_earning_structure' },
+  riderPayouts: { kind: 'typed', table: 'app_module_records', recordType: 'rider_payouts', scopeCol: 'scope_id', scopeField: 'riderId' },
+  riderRemittances: { kind: 'typed', table: 'app_module_records', recordType: 'rider_remittances', scopeCol: 'scope_id', scopeField: 'riderId' },
+  riderSlots: { kind: 'typed', table: 'app_module_records', recordType: 'rider_slots' },
+  carrierSettlements: { kind: 'typed', table: 'app_module_records', recordType: 'carrier_settlements' },
+  sopSlaConfig: { kind: 'typed', table: 'app_module_records', recordType: 'sop_sla_config' },
+
+  // Referrals, Growth & CRM
+  referralProgramConfig: { kind: 'typed', table: 'app_module_records', recordType: 'referral_program_config' },
+  referralRecords: { kind: 'typed', table: 'app_module_records', recordType: 'referral_records' },
+  customerSegments: { kind: 'typed', table: 'app_module_records', recordType: 'customer_segments' },
+  abandonedCartTracker: { kind: 'typed', table: 'app_module_records', recordType: 'abandoned_cart_tracker' },
+  whatsAppPaymentSubmissions: { kind: 'typed', table: 'app_module_records', recordType: 'whatsapp_payment_submissions' },
+  chatbotAiSettings: { kind: 'typed', table: 'app_module_records', recordType: 'chatbot_ai_settings' },
+  customerChatSessions: { kind: 'typed', table: 'app_module_records', recordType: 'customer_chat_sessions' },
+  storeNotifications: { kind: 'typed', table: 'app_module_records', recordType: 'store_notifications' },
+  fbaInboundRequests: { kind: 'typed', table: 'app_module_records', recordType: 'fba_inbound_requests' },
+
+  // Trust, RBAC & Audit (Admin-only)
+  rbacRoles: { kind: 'typed', table: 'app_module_records', recordType: 'rbac_roles' },
+  rbacAuditLogs: { kind: 'typed', table: 'app_module_records', recordType: 'rbac_audit_logs' },
+  internalStaffApplications: { kind: 'typed', table: 'app_module_records', recordType: 'internal_staff_applications' },
+  packerLoginOtps: { kind: 'typed', table: 'app_module_records', recordType: 'packer_login_otps' },
+  trustProfiles: { kind: 'typed', table: 'app_module_records', recordType: 'trust_profiles' },
+  trustAppeals: { kind: 'typed', table: 'app_module_records', recordType: 'trust_appeals' },
+  shopPerformances: { kind: 'typed', table: 'app_module_records', recordType: 'shop_performances' },
+  fraudIncidentLogs: { kind: 'typed', table: 'app_module_records', recordType: 'fraud_incident_logs' },
+  transactionRetentionStats: { kind: 'typed', table: 'app_module_records', recordType: 'transaction_retention_stats' },
 } as const satisfies Record<string, TableStrategy>;
 
 export type OpsCollectionKey = keyof typeof OPS_COLLECTIONS;
@@ -76,6 +146,24 @@ export const PUBLIC_OPS_COLLECTIONS: OpsCollectionKey[] = [
   'pickupCounters',
   'coupons',
   'productReviews',
+  'serviceCategories',
+  'serviceListings',
+  'homepageSettings',
+  'promotionalPages',
+  'promotionTypes',
+  'promotionSlots',
+  'storeSlotProductBanners',
+  'mahaSaleSlots',
+  'campaigns',
+  'festivalCampaigns',
+  'buyTogetherCombos',
+  'smartSuggestionRules',
+  'bulkDiscountRules',
+  'categoryReturnPolicies',
+  'businessCategories',
+  'deliveryZones',
+  'jeAssuredSopConfig',
+  'settings',
 ];
 
 function isValidCollection(key: string): key is OpsCollectionKey {
@@ -147,15 +235,40 @@ function sanitizeId(raw: unknown): string | null {
   return clean.length > 0 ? clean : null;
 }
 
+const SINGLETON_COLLECTIONS = new Set<OpsCollectionKey>([
+  'storeChargeSettings',
+  'homepageSettings',
+  'settings',
+  'jeAssuredSopConfig',
+  'chatbotAiSettings',
+  'riderEarningStructure',
+  'sopSlaConfig',
+  'referralProgramConfig',
+  'abandonedCartTracker',
+  'customerSegments',
+  'storeDiscountGuardrails',
+  'storeCatalogueCostOverrides',
+  'transactionRetentionStats',
+]);
+
 function extractItemId(collection: OpsCollectionKey, item: Record<string, unknown>): string | null {
-  if (collection === 'storeChargeSettings') return 'singleton';
+  if (SINGLETON_COLLECTIONS.has(collection)) return 'singleton';
   if (collection === 'ownershipModels') {
     return sanitizeId(item.model || item.id || item.code);
   }
   if (collection === 'outletCompliance') {
     return sanitizeId(item.outletId || item.id);
   }
-  return sanitizeId(item.id || item.code || item.orderId || item.sku || item.outletId);
+  if (collection === 'categoryReturnPolicies') {
+    return sanitizeId(item.categoryId || item.id);
+  }
+  if (collection === 'shopPerformances') {
+    return sanitizeId(item.outletId || item.id);
+  }
+  if (collection === 'deliveryZones') {
+    return sanitizeId(item.pincode || item.id);
+  }
+  return sanitizeId(item.id || item.code || item.orderId || item.sku || item.outletId || item.slug || item.key || item.role);
 }
 
 function strVal(v: unknown, maxLen = 200): string {

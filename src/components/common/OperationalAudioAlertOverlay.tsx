@@ -38,7 +38,7 @@ function formatTime(iso?: string): string {
 }
 
 export const OperationalAudioAlertOverlay: React.FC = () => {
-  const { currentUser } = useStore();
+  const { currentUser, isOperationalView } = useStore();
   const {
     isOperationalSession,
     audioPermissionState,
@@ -60,7 +60,7 @@ export const OperationalAudioAlertOverlay: React.FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [trayMinimized, setTrayMinimized] = useState(false);
 
-  if (!isOperationalSession) return null;
+  if (!isOperationalView || !isOperationalSession) return null;
 
   const permissionLabel =
     audioPermissionState === 'enabled'

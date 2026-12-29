@@ -392,7 +392,7 @@ export const ChatbotAiTrainingManager: React.FC = () => {
           const rider = foundOrder.deliveryStaffName || 'In-House Courier Specialist';
           const itemsSummary = foundOrder.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ');
 
-          const replyText = `📦 **Order Found: ${foundOrder.id}**\n\n• **Status:** ${statusText}\n• **Total Amount:** ₹${foundOrder.finalTotal.toLocaleString('en-IN')}\n• **Items:** ${itemsSummary}\n• **Assigned Rider:** ${rider}\n• **Destination:** ${foundOrder.customer.address}, ${foundOrder.customer.area}`;
+          const replyText = `**Order Found: ${foundOrder.id}**\n\n• **Status:** ${statusText}\n• **Total Amount:** ₹${foundOrder.finalTotal.toLocaleString('en-IN')}\n• **Items:** ${itemsSummary}\n• **Assigned Rider:** ${rider}\n• **Destination:** ${foundOrder.customer.address}, ${foundOrder.customer.area}`;
 
           setSimMessages((prev) => [
             ...prev,
@@ -608,7 +608,7 @@ export const ChatbotAiTrainingManager: React.FC = () => {
           </div>
           <div className="text-sm font-black text-purple-700 mt-2 truncate">Gemini 2.5 Flash</div>
           <div className="text-[10px] text-purple-600 font-semibold mt-0.5">
-            {chatbotAiSettings.enableGeminiAi ? '🟢 Hybrid Gemini Enabled' : '🟡 Rule-Engine Only'}
+            {chatbotAiSettings.enableGeminiAi ? 'Hybrid Gemini Enabled' : 'Rule-Engine Only'}
           </div>
         </div>
 
@@ -636,7 +636,6 @@ export const ChatbotAiTrainingManager: React.FC = () => {
               : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5" />
           <span>Q&amp;A Knowledge Base ({filteredKnowledge.length})</span>
         </button>
 
@@ -749,10 +748,6 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                 <HelpCircle className="w-6 h-6" />
               </div>
               <h3 className="text-sm font-bold text-slate-800">No training items match your filters</h3>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                Try clearing search terms, selecting &quot;All Categories&quot;, or click &quot;Add Training Q&amp;A&quot; to
-                teach the chatbot new answers.
-              </p>
               <button
                 type="button"
                 onClick={handleOpenAddModal}
@@ -792,7 +787,7 @@ export const ChatbotAiTrainingManager: React.FC = () => {
 
                           {item.timesAnswered ? (
                             <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold font-mono">
-                              ⚡ {item.timesAnswered} hits
+                              {item.timesAnswered} hits
                             </span>
                           ) : null}
 
@@ -918,9 +913,6 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                 <Sliders className="w-4 h-4 text-blue-600" />
                 <span>Customer AI Persona &amp; Assistant Voice</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Configure brand name, welcome greeting, response temperature, and fallback numbers.
-              </p>
             </div>
 
             <div className="space-y-4 text-xs">
@@ -1026,7 +1018,6 @@ export const ChatbotAiTrainingManager: React.FC = () => {
               <div className="p-3.5 bg-purple-50/70 border border-purple-200 rounded-xl flex items-center justify-between gap-3">
                 <div>
                   <div className="font-bold text-purple-950 flex items-center gap-1.5 text-xs">
-                    <Sparkles className="w-3.5 h-3.5 text-purple-600" />
                     <span>Gemini 2.5 Flash Generative AI Fallback</span>
                   </div>
                   <p className="text-[11px] text-purple-800 mt-0.5">
@@ -1077,7 +1068,7 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                     type="text"
                     value={newPillLabel}
                     onChange={(e) => setNewPillLabel(e.target.value)}
-                    placeholder="Pill Button Label (e.g. ⚡ 4-Hour Delivery)"
+                    placeholder="Pill Button Label (e.g. 4-Hour Delivery)"
                     className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
                   />
                   <input
@@ -1104,7 +1095,7 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                   className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-extrabold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Save Persona &amp; Bot Settings</span>
+                  <span>Save Settings</span>
                 </button>
 
                 {personaSaveMsg && (
@@ -1176,9 +1167,6 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                 </div>
                 <div>
                   <h4 className="text-sm font-semibold text-slate-900">{chatbotAiSettings.botName} (Test Simulator)</h4>
-                  <p className="text-[11px] text-slate-500">
-                    Live Evaluation · Trained Q&amp;A vs Gemini Model Fallback
-                  </p>
                 </div>
               </div>
               <button
@@ -1252,7 +1240,6 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                       )}
                       {msg.matchType === 'gemini_ai' && (
                         <span className="text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 font-bold flex items-center gap-1">
-                          <Sparkles className="w-3 h-3 text-purple-600" />
                           <span>Gemini Generative AI</span>
                         </span>
                       )}
@@ -1303,9 +1290,6 @@ export const ChatbotAiTrainingManager: React.FC = () => {
                 <Zap className="w-3.5 h-3.5 text-amber-500" />
                 <span>One-Click Test Queries</span>
               </h4>
-              <p className="text-[11px] text-slate-500">
-                Click any chip to immediately simulate how the chatbot answers customer prompts:
-              </p>
 
               <div className="flex flex-col gap-2">
                 {[

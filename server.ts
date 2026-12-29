@@ -4991,7 +4991,8 @@ app.post('/api/devices/session/heartbeat', deviceApiLimiter, async (req, res) =>
 });
 
 // 5. User-Facing Self-Service: My Account -> Security -> My Devices (Strictly User-Scoped)
-app.get('/api/devices/me', deviceApiLimiter, (req, res) => {
+app.get('/api/devices/me', deviceApiLimiter, async (req, res) => {
+  await deviceService.hydrateAllFromPostgres();
   const requestedUserId = req.query.userId ? String(req.query.userId) : undefined;
   const auth = resolveDeviceSelfAuth(req, requestedUserId);
   if (!auth.ok) {
@@ -5059,7 +5060,8 @@ app.post('/api/devices/me/:deviceId/remove', deviceApiLimiter, (req, res) => {
 });
 
 // 6. Admin Security & Access -> Device Management APIs (RBAC Enforced)
-app.post('/api/admin/devices/registry', requireRbacPermission('rbac_security', 'view'), (req, res) => {
+app.post('/api/admin/devices/registry', requireRbacPermission('rbac_security', 'view'), async (req, res) => {
+  await deviceService.hydrateAllFromPostgres();
   const body = req.body || {};
   const result = deviceService.queryAdminRegistry({
     search: body.search ? String(body.search) : undefined,
@@ -5076,17 +5078,20 @@ app.post('/api/admin/devices/registry', requireRbacPermission('rbac_security', '
   return res.json({ ok: true, ...result });
 });
 
-app.get('/api/admin/devices/suspicious', requireRbacPermission('rbac_security', 'view'), (req, res) => {
+app.get('/api/admin/devices/suspicious', requireRbacPermission('rbac_security', 'view'), async (req, res) => {
+  await deviceService.hydrateAllFromPostgres();
   const limit = Number(req.query.limit) || 100;
   return res.json({ ok: true, ...deviceService.getSuspiciousActivities(limit) });
 });
 
-app.get('/api/admin/devices/user/:userId', requireRbacPermission('rbac_security', 'view'), (req, res) => {
+app.get('/api/admin/devices/user/:userId', requireRbacPermission('rbac_security', 'view'), async (req, res) => {
+  await deviceService.hydrateAllFromPostgres();
   const userId = String(req.params.userId || '').trim();
   return res.json({ ok: true, ...deviceService.getAdminUserDevices(userId) });
 });
 
-app.get('/api/admin/devices/:deviceId', requireRbacPermission('rbac_security', 'view'), (req, res) => {
+app.get('/api/admin/devices/:deviceId', requireRbacPermission('rbac_security', 'view'), async (req, res) => {
+  await deviceService.hydrateAllFromPostgres();
   const deviceId = String(req.params.deviceId || '').trim();
   const detail = deviceService.getAdminDeviceDetail(deviceId);
   if (!detail) {
@@ -6584,6 +6589,7 @@ app.get('/api/ops/bootstrap/public', async (_req, res) => {
       ok: true,
       persistenceMode: data.persistenceMode,
       collections: {
+        ...data.collections,
         outlets,
         ownershipModels: data.collections.ownershipModels || [],
         pickupCounters: data.collections.pickupCounters || [],
